@@ -16,13 +16,16 @@ name: build-publish
 on:
   push:
     branches: [main]
+    # A release tag builds the production images. They differ from the
+    # development ones only in the API address the web bundle carries.
+    tags: ['v*']
   workflow_dispatch:
     inputs:
       environment:
         description: Environment to build for
         required: true
         type: choice
-        options: [development]
+        options: [development, production]
         default: development
 
 permissions:
@@ -52,11 +55,15 @@ jobs:
       - name: Resolve environment
         id: env
         run: |
-          ENV="${{ github.event.inputs.environment || 'development' }}"
+          ENV="${{ github.event.inputs.environment || (github.ref_type == 'tag' && 'production') || 'development' }}"
+          echo "environment=$ENV" >> "$GITHUB_OUTPUT"
           case "$ENV" in
             development)
               echo "tag=dev" >> "$GITHUB_OUTPUT"
               echo "api_url=https://api.dev.memoar.dev/v1" >> "$GITHUB_OUTPUT" ;;
+            production)
+              echo "tag=prod" >> "$GITHUB_OUTPUT"
+              echo "api_url=https://api.memoar.dev/v1" >> "$GITHUB_OUTPUT" ;;
             *)
               echo "Unknown environment: '$ENV'" >&2; exit 1 ;;
           esac
@@ -122,7 +129,7 @@ jobs:
       - name: Note that nothing will be deployed
         if: env.HAS_DISPATCH != 'true'
         run: |
-          echo "::warning::Images published, but INFRA_DISPATCH_TOKEN is not set so no deploy was triggered. Run it by hand: gh workflow run deploy-memoar.yml -R almyty-inc/infra -f environment=development"
+          echo "::warning::Images published, but INFRA_DISPATCH_TOKEN is not set so no deploy was triggered. Run it by hand: gh workflow run deploy-memoar.yml -R almyty-inc/infra -f environment=${{ steps.env.outputs.environment }} -f image_tag=${{ steps.env.outputs.tag }}-${{ github.sha }}"
           {
             echo "## Published, NOT deployed"
             echo
@@ -133,7 +140,7 @@ jobs:
             echo "To deploy:"
             echo
             echo '```'
-            echo "gh workflow run deploy-memoar.yml -R almyty-inc/infra -f environment=development"
+            echo "gh workflow run deploy-memoar.yml -R almyty-inc/infra -f environment=${{ steps.env.outputs.environment }} -f image_tag=${{ steps.env.outputs.tag }}-${{ github.sha }}"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -146,14 +153,14 @@ jobs:
             -H "Accept: application/vnd.github+json" \
             -H "Authorization: Bearer $INFRA_DISPATCH_TOKEN" \
             https://api.github.com/repos/almyty-inc/infra/dispatches \
-            -d '{"event_type":"deploy-memoar","client_payload":{"environment":"development","image_tag":"${{ steps.env.outputs.tag }}-${{ github.sha }}"}}'
+            -d '{"event_type":"deploy-memoar","client_payload":{"environment":"${{ steps.env.outputs.environment }}","image_tag":"${{ steps.env.outputs.tag }}-${{ github.sha }}"}}'
           # What was asked for, not what arrived: this only proves the dispatch
           # was accepted. The deploy itself succeeds or fails in the other
           # repository, and that run is the record of it.
           {
             echo "## Deploy requested"
             echo
-            echo "Asked \`almyty-inc/infra\` to roll out \`${{ steps.env.outputs.tag }}-${{ github.sha }}\` to development."
+            echo "Asked \`almyty-inc/infra\` to roll out \`${{ steps.env.outputs.tag }}-${{ github.sha }}\` to ${{ steps.env.outputs.environment }}."
             echo "This says the request was accepted, not that the rollout finished —"
             echo "the deploy run in that repository is the record of what happened."
           } >> "$GITHUB_STEP_SUMMARY"
