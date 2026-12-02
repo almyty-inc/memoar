@@ -50,6 +50,9 @@ npx memoar login --endpoint https://your-archive.example/v1
 npx memoar sync --watch
 ```
 
+Without `--endpoint`, a first login goes to the hosted archive at
+`https://api.memoar.dev/v1`, which is open by invitation only.
+
 `login` registers this computer and stores an **API key** scoped to what the
 agent does: capture, upload, keep its machine record current, and read back what
 it archived. Not what your browser session can do — it cannot share a session,
