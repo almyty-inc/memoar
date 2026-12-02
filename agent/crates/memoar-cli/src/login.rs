@@ -14,8 +14,9 @@ use crate::machine::{
 };
 use crate::revoke::{MINTED_KEY_NAME, revocation_report, revoke_key};
 
-/// Where a first login goes when nobody names an archive.
-const DEFAULT_ENDPOINT: &str = "http://localhost:4000/v1";
+/// Where a first login goes when nobody names an archive: the hosted one.
+/// A self-hosted archive is named with `--endpoint`, once, and remembered.
+const DEFAULT_ENDPOINT: &str = "https://api.memoar.dev/v1";
 
 pub(crate) fn login(args: &LoginArgs, paths: &RuntimePaths) -> Result<CommandOutput, AppError> {
     // A config this cannot read must not stop the login that rewrites it:

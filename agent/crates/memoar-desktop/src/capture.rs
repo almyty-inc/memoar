@@ -236,8 +236,15 @@ pub fn archive_url(endpoint: &str) -> String {
         .to_owned()
 }
 
-/// Where "Open web app" goes: the address the person gave, else the API's
-/// origin.
+/// The hosted archives, whose web app is on its own `app.` host rather than
+/// beside the API.
+const HOSTED: [(&str, &str); 2] = [
+    ("https://api.memoar.dev", "https://app.memoar.dev"),
+    ("https://api.dev.memoar.dev", "https://app.dev.memoar.dev"),
+];
+
+/// Where "Open web app" goes: the address the person gave, else the hosted
+/// archive's web app, else the API's origin.
 ///
 /// The API cannot be relied on to serve the web application. In the Compose
 /// deployment they are separate services on separate ports, and the old
@@ -245,11 +252,14 @@ pub fn archive_url(endpoint: &str) -> String {
 #[must_use]
 pub fn web_app_url(configured: &str, endpoint: &str) -> String {
     let configured = configured.trim().trim_end_matches('/');
-    if configured.is_empty() {
-        archive_url(endpoint)
-    } else {
-        configured.to_owned()
+    if !configured.is_empty() {
+        return configured.to_owned();
     }
+    let origin = archive_url(endpoint);
+    HOSTED
+        .iter()
+        .find(|(api, _)| *api == origin)
+        .map_or(origin, |(_, app)| (*app).to_owned())
 }
 
 /// The tests live beside this file, to keep each under the size rule.

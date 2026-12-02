@@ -184,6 +184,24 @@ fn a_web_address_given_wins_over_the_derived_one() {
     assert_eq!(web_app_url("   ", endpoint), "http://127.0.0.1:4000");
 }
 
+/// The hosted API is api.memoar.dev and its web app app.memoar.dev, so the
+/// API's origin would open a JSON 404.
+#[test]
+fn the_hosted_archive_opens_its_own_web_app() {
+    assert_eq!(
+        web_app_url("", "https://api.memoar.dev/v1"),
+        "https://app.memoar.dev"
+    );
+    assert_eq!(
+        web_app_url("", "https://api.dev.memoar.dev/v1/"),
+        "https://app.dev.memoar.dev"
+    );
+    assert_eq!(
+        web_app_url("https://mine.example", "https://api.memoar.dev/v1"),
+        "https://mine.example"
+    );
+}
+
 #[test]
 fn the_web_app_lives_beside_the_api() {
     assert_eq!(

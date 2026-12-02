@@ -33,9 +33,16 @@ async function signIn(app: Awaited<ReturnType<typeof start>>, endpoint: string, 
   await app.press("id:sign-in");
 }
 
+test("a first sign-in starts at the hosted archive", async () => {
+  const app = await start();
+  await app.waitFor("text:Sign in to your archive", SLOW);
+  expect(app.value("id:endpoint")).toBe("https://api.memoar.dev/v1");
+});
+
 test("an empty form says what is missing", async () => {
   const app = await start();
   await app.waitFor("text:Sign in to your archive", SLOW);
+  await app.clear("id:endpoint");
   await app.press("id:sign-in");
   await app.waitFor("id:sign-in-error");
   expect(app.texts()).toContain("Enter the archive's address.");

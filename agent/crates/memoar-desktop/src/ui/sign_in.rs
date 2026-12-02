@@ -14,10 +14,13 @@ use crate::controller::Controller;
 /// The form's width, centred in the window.
 const WIDTH: f32 = 320.0;
 
+/// The hosted archive, which `memoar login` also uses when none is named.
+const HOSTED_ENDPOINT: &str = "https://api.memoar.dev/v1";
+
 pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
-    // Starts from the address this machine used last, if it has one.
+    // Starts from the address this machine used last, else the hosted one.
     let known = untracked(|| ctl.status.get().and_then(|status| status.endpoint));
-    let endpoint = signal(known.unwrap_or_default());
+    let endpoint = signal(known.unwrap_or_else(|| HOSTED_ENDPOINT.to_owned()));
     let email = signal(String::new());
     let password = signal(String::new());
     let api_key = signal(String::new());
