@@ -52,7 +52,10 @@ fn a_re_login_revokes_the_key_it_replaces() {
             redact_secrets: false,
             redact_email_addresses: false,
             redact_home_paths: false,
+            web: false,
+            no_browser: false,
         },
+        true,
         &paths,
     )
     .unwrap();
@@ -99,7 +102,10 @@ fn a_re_login_keeps_sources_and_redaction() {
             redact_secrets: false,
             redact_email_addresses: true,
             redact_home_paths: false,
+            web: false,
+            no_browser: false,
         },
+        true,
         &paths,
     )
     .unwrap();

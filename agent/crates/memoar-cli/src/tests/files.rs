@@ -56,7 +56,10 @@ fn login_rewrites_a_damaged_config_and_credential() {
             redact_secrets: false,
             redact_email_addresses: false,
             redact_home_paths: false,
+            web: false,
+            no_browser: false,
         },
+        true,
         &paths,
     )
     .unwrap();
@@ -128,7 +131,10 @@ fn the_queue_and_config_directories_are_owner_only() {
             redact_secrets: false,
             redact_email_addresses: false,
             redact_home_paths: false,
+            web: false,
+            no_browser: false,
         },
+        true,
         &paths,
     )
     .unwrap();

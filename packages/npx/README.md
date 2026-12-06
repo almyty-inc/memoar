@@ -53,6 +53,11 @@ npx memoar sync --watch
 Without `--endpoint`, a first login goes to the hosted archive at
 `https://api.memoar.dev/v1`, which is open by invitation only.
 
+`login` signs in through the browser: it opens the web app, prints a code to
+compare, and finishes once you approve there. `--no-browser` prints the
+address instead of opening it. `--email` signs in with a password, and
+`--token` with an API key.
+
 `login` registers this computer and stores an **API key** scoped to what the
 agent does: capture, upload, keep its machine record current, and read back what
 it archived. Not what your browser session can do — it cannot share a session,

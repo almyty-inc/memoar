@@ -69,7 +69,14 @@ fn a_wrong_password_is_refused_and_nothing_is_written() {
     .unwrap_err();
 
     assert_eq!(failure.kind, FailureKind::Rejected);
-    assert!(failure.detail.contains("Email or password is incorrect"));
+    // The CLI names the archive that refused, rather than repeating its words.
+    let host = endpoint
+        .trim_start_matches("http://")
+        .trim_end_matches("/v1");
+    assert_eq!(
+        failure.detail,
+        format!("{host} did not accept that email and password (HTTP 401)")
+    );
     assert!(!paths.credentials_file().exists());
 }
 
@@ -96,6 +103,27 @@ fn an_api_key_signs_in_as_login_token_does() {
     )
     .unwrap_err();
     assert_eq!(refused.kind, FailureKind::Rejected);
+}
+
+/// "Sign in with browser": the archive answers the poll once somebody
+/// approves in the web app, and the machine is signed in as with a password.
+#[test]
+fn signs_in_through_the_browser() {
+    let endpoint = stub::serve("127.0.0.1:0");
+    let (_temp, paths) = scratch();
+
+    let signed = account::sign_in(
+        &paths,
+        &State::default(),
+        &endpoint,
+        &Credentials::Browser {
+            open_browser: false,
+        },
+    )
+    .unwrap();
+
+    assert!(signed.signed_in);
+    assert!(signed.machine_id.is_some());
 }
 
 #[test]

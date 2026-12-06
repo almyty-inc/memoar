@@ -68,6 +68,70 @@ pub(crate) fn http_error(status: u16, body: &str) -> AppError {
     }
 }
 
+/// The archive's host, with its port when it has one: how a person names it.
+pub(crate) fn endpoint_host(endpoint: &str) -> String {
+    reqwest::Url::parse(endpoint)
+        .ok()
+        .and_then(|url| {
+            let host = url.host_str()?.to_owned();
+            Some(match url.port() {
+                Some(port) => format!("{host}:{port}"),
+                None => host,
+            })
+        })
+        .unwrap_or_else(|| endpoint.to_owned())
+}
+
+/// What a sign-in offered the archive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SignInMethod {
+    Password,
+    Token,
+}
+
+/// A 401 while signing in: the archive did not accept what was offered.
+///
+/// The generic 401 says the archive no longer accepts a stored credential and
+/// to run `memoar login`, which is the wrong advice to somebody running
+/// `memoar login` with a mistyped password. This names the archive and what it
+/// refused. Anything other than a 401 is passed through unchanged.
+pub(crate) fn sign_in_refused(
+    endpoint: &str,
+    method: SignInMethod,
+    command: &str,
+    error: AppError,
+) -> AppError {
+    if error.http_status != Some(401) {
+        return error;
+    }
+    let host = endpoint_host(endpoint);
+    // Ends with the status like every other refusal, which is what the desktop
+    // app reads a rejection by.
+    let (message, check, flag) = match method {
+        SignInMethod::Password => (
+            format!("{host} did not accept that email and password (HTTP 401)"),
+            "Check both and try again.",
+            "--email",
+        ),
+        SignInMethod::Token => (
+            format!("{host} did not accept that token (HTTP 401)"),
+            "Check the token and try again.",
+            "--token",
+        ),
+    };
+    // Only `login` has the browser to offer instead.
+    let hint = if command == "login" {
+        format!("{check} Or run memoar login without {flag} to sign in through the browser.")
+    } else {
+        check.to_owned()
+    };
+    AppError {
+        message,
+        hint,
+        ..error
+    }
+}
+
 /// This machine was deregistered from the archive, or never belonged to the
 /// account signed in on it.
 ///

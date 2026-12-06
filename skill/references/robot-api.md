@@ -35,6 +35,10 @@ Failures use one envelope:
 }
 ```
 
+## Signing in
+
+`memoar login --json` needs `--email` and `--password`, or `--token`. It never waits on a browser unasked, so without them it exits 2. `memoar login --web --json` signs in through the browser: it writes one line to standard error, `{"event":"login.device","userCode":...,"verificationUri":...,"verificationUriComplete":...,"expiresIn":...,"browserOpened":...}`, then waits for a person to approve the code in the web app. A denial exits 5 with `MEMOAR_LOGIN_DENIED`, and codes that expire first exit 5 with `MEMOAR_LOGIN_EXPIRED`.
+
 ## Discovery
 
 `memoar capabilities --json` reports the client and contract versions, the capture sources and the conversion targets. `memoar introspect --json` lists every command, whether it needs a login or the network, and the exit codes. `memoar <command> --help` documents each command's flags.

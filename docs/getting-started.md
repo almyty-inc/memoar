@@ -87,7 +87,21 @@ The binary lands at `agent/target/release/memoar`. Put it on your `PATH`, and
 ## 3. Sign the machine in
 
 ```sh
-npx memoar login --endpoint http://localhost:4000/v1 --email you@example.com --password '...'
+npx memoar login --endpoint http://localhost:4000/v1
+```
+
+`login` opens the web app's **/device** page in your browser and prints a code.
+Sign in there if you are not already, check that the code matches the one in
+the terminal, and approve. The terminal finishes on its own and prints who it
+signed in as. Pass `--no-browser` to print the address without opening it,
+which is what you want over SSH. The archive's `WEB_ORIGIN` decides which web
+app the page belongs to.
+
+To sign in with a password instead, pass `--email`. The password is asked for
+when `--password` is left out:
+
+```sh
+npx memoar login --endpoint http://localhost:4000/v1 --email you@example.com
 ```
 
 This registers the computer as a **machine** and stores an API key scoped to

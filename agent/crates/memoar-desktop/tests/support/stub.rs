@@ -151,6 +151,24 @@ fn answer(request: &Request, archive: &Archive) -> (u16, Value) {
     if route == ("POST", "/v1/auth/login") {
         return sign_in(request);
     }
+    // A browser sign-in that somebody approves at once, so the first poll
+    // gets the session.
+    if route == ("POST", "/v1/auth/device") {
+        return (
+            201,
+            json!({
+                "deviceCode": "stub-device-code",
+                "userCode": "BCDF-GHJK",
+                "verificationUri": "http://127.0.0.1:9/device",
+                "verificationUriComplete": "http://127.0.0.1:9/device?code=BCDF-GHJK",
+                "expiresIn": 600,
+                "interval": 1
+            }),
+        );
+    }
+    if route == ("POST", "/v1/auth/device/token") {
+        return (200, json!({ "accessToken": ACCESS_TOKEN }));
+    }
     if let Err(refusal) = authorized(request) {
         return refusal;
     }

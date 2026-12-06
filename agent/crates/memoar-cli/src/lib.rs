@@ -1,6 +1,7 @@
 mod account;
 mod api;
 mod args;
+mod browser;
 mod capture_args;
 mod capture_policy;
 mod capture_state;
@@ -8,6 +9,7 @@ mod capture_step;
 mod config;
 mod convert;
 mod credential;
+mod device_login;
 mod dirs;
 mod doctor;
 mod doctor_contract;
@@ -93,7 +95,7 @@ pub fn tui(json: bool, paths: &RuntimePaths) -> Result<(), AppError> {
 
 pub fn execute(cli: &Cli, paths: &RuntimePaths) -> Result<CommandOutput, AppError> {
     match &cli.command {
-        Command::Login(args) => login(args, paths),
+        Command::Login(args) => login(args, cli.json, paths),
         Command::Logout(args) => logout(args, paths),
         Command::Status => status(paths),
         Command::Service { command } => crate::service::service(command, paths, cli.json),

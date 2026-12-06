@@ -158,6 +158,27 @@ pub(crate) fn spawn_mock(
 
             let (status, response) = match (method.as_str(), path.as_str()) {
                 ("POST", "/v1/auth/login") => (200, json!({"accessToken": "user-token"})),
+                // A browser sign-in somebody approves at once: the first poll
+                // gets the same session a password does.
+                ("POST", "/v1/auth/device") => (
+                    201,
+                    json!({
+                        "deviceCode": "device-code",
+                        "userCode": "BCDF-GHJK",
+                        "verificationUri": "http://127.0.0.1:9/device",
+                        "verificationUriComplete": "http://127.0.0.1:9/device?code=BCDF-GHJK",
+                        "expiresIn": 600,
+                        "interval": 1
+                    }),
+                ),
+                ("POST", "/v1/auth/device/token") => (
+                    200,
+                    json!({
+                        "accessToken": "user-token",
+                        "expiresAt": "2099-01-01T00:00:00Z",
+                        "user": {"id": MACHINE_ID, "email": "person@example.com", "displayName": "Person", "hasPassword": true}
+                    }),
+                ),
                 // A capture key does not hold keys:write, so it may revoke
                 // itself and nothing else. The password session may revoke any.
                 ("DELETE", path)

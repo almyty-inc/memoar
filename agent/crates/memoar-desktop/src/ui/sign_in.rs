@@ -1,5 +1,5 @@
-//! The sign-in screen: one small form with the same two ways in as
-//! `memoar login`.
+//! The sign-in screen: one small form with the same ways in as
+//! `memoar login`, an email and password, an API key, or the browser.
 
 use nsh_core::ui::prelude::*;
 
@@ -26,6 +26,7 @@ pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
     let api_key = signal(String::new());
     let with_key = signal(false);
     let web_url = signal(untracked(|| ctl.web_url.get()));
+    let browser_wait = signal(false);
 
     let submit = move || {
         let credentials = if with_key.get() {
@@ -36,7 +37,17 @@ pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
                 password: password.get(),
             }
         };
+        browser_wait.set(false);
         ctl.sign_in(endpoint.get(), credentials, web_url.get());
+    };
+    // The web app's /device page, signed in there, approves this computer.
+    let with_browser = move || {
+        browser_wait.set(true);
+        ctl.sign_in(
+            endpoint.get(),
+            Credentials::Browser { open_browser: true },
+            web_url.get(),
+        );
     };
     let idle = move || !ctl.signing_in.get();
     let l = look();
@@ -121,21 +132,50 @@ pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
             ctl.sign_in_error
                 .get()
                 .map(|failure| failure_text("sign-in-error", failure))
-        }));
-    let sign_in = view().w(px(WIDTH)).child(button(
-        move || {
-            if ctl.signing_in.get() {
-                "Signing in".to_owned()
-            } else {
-                "Sign in".to_owned()
-            }
-        },
-        "sign-in",
-        || true,
-        idle,
-        None,
-        submit,
-    ));
+        }))
+        .child(when(
+            move || browser_wait.get() && ctl.signing_in.get(),
+            move || {
+                below(
+                    12.0,
+                    note(|| {
+                        "Approve the sign-in in the browser window that opened. The request lasts ten minutes."
+                            .to_owned()
+                    }),
+                )
+            },
+        ));
+    let sign_in = view()
+        .w(px(WIDTH))
+        .gap(px(8.0))
+        .child(button(
+            move || {
+                if ctl.signing_in.get() && !browser_wait.get() {
+                    "Signing in".to_owned()
+                } else {
+                    "Sign in".to_owned()
+                }
+            },
+            "sign-in",
+            || true,
+            idle,
+            None,
+            submit,
+        ))
+        .child(button(
+            move || {
+                if ctl.signing_in.get() && browser_wait.get() {
+                    "Waiting for the browser".to_owned()
+                } else {
+                    "Sign in with browser".to_owned()
+                }
+            },
+            "sign-in-browser",
+            || false,
+            idle,
+            None,
+            with_browser,
+        ));
 
     page_with(
         view().items_center().pt(px(12.0)).child(form),

@@ -20,6 +20,8 @@ fn login_args(endpoint: &str) -> LoginArgs {
         redact_secrets: true,
         redact_email_addresses: false,
         redact_home_paths: false,
+        web: false,
+        no_browser: false,
     }
 }
 
@@ -56,7 +58,10 @@ fn login_trades_the_hour_long_token_for_a_capture_key() {
             redact_secrets: true,
             redact_email_addresses: false,
             redact_home_paths: false,
+            web: false,
+            no_browser: false,
         },
+        true,
         &paths,
     )
     .unwrap();
@@ -136,7 +141,7 @@ fn logging_in_again_reuses_the_machine_this_computer_already_registered() {
     let paths = fixture_paths(&temp);
     fs::create_dir_all(&paths.home).unwrap();
 
-    let first = login(&login_args(&endpoint), &paths).unwrap();
+    let first = login(&login_args(&endpoint), true, &paths).unwrap();
     let enrolled = load_config(&paths).unwrap().installation_id;
     // No --endpoint: signing in again goes back to the archive in the config,
     // not to localhost.
@@ -144,7 +149,7 @@ fn logging_in_again_reuses_the_machine_this_computer_already_registered() {
         endpoint: None,
         ..login_args(&endpoint)
     };
-    let second = login(&again, &paths).unwrap();
+    let second = login(&again, true, &paths).unwrap();
 
     server.join().unwrap();
     let requests = requests.lock().unwrap();
@@ -198,7 +203,7 @@ fn logging_in_registers_again_when_the_archive_no_longer_has_the_machine() {
     )
     .unwrap();
 
-    let result = login(&login_args(&endpoint), &paths).unwrap();
+    let result = login(&login_args(&endpoint), true, &paths).unwrap();
 
     // Asserted before the mock is joined: a login that skips the registration
     // leaves the mock waiting for a request that never comes, and a test that
