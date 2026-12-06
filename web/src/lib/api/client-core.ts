@@ -1,5 +1,9 @@
 import type { AuthMethods } from './contracts';
-import { MemoarApiError, problemError } from './errors';
+import { MemoarApiError, problemError, unreachableError } from './errors';
+
+/** How long one request may take. Ten seconds aborted sign-in on a slow
+    connection where each request took five to eight. */
+const REQUEST_TIMEOUT_MS = 20_000;
 import type { CurrentUser } from '../types';
 
 interface StoredSession {
@@ -95,19 +99,29 @@ export class ApiClientCore {
   protected async fetchWithAuth(path: string, init?: RequestInit): Promise<Response> {
     this.requireArchive();
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 10_000);
+    let timedOut = false;
+    const timer = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, REQUEST_TIMEOUT_MS);
     try {
       const token = this.accessToken();
-      const response = await fetch(`${this.baseUrl}${path}`, {
-        ...init,
-        signal: controller.signal,
-        headers: {
-          Accept: 'application/json',
-          ...(typeof init?.body === 'string' ? { 'Content-Type': 'application/json' } : {}),
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          ...init?.headers,
-        },
-      });
+      let response: Response;
+      try {
+        response = await fetch(`${this.baseUrl}${path}`, {
+          ...init,
+          signal: controller.signal,
+          headers: {
+            Accept: 'application/json',
+            ...(typeof init?.body === 'string' ? { 'Content-Type': 'application/json' } : {}),
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            ...init?.headers,
+          },
+        });
+      } catch {
+        // No response at all: the timer fired or the network failed.
+        throw unreachableError(this.baseUrl, timedOut);
+      }
       if (response.status === 401) {
         this.clearSession();
         window.dispatchEvent(new CustomEvent('memoar:unauthorized'));

@@ -75,3 +75,38 @@ describe('a failed request', () => {
     expect(error.message).toBe('Too many requests. Wait a moment and try again.');
   });
 });
+
+/**
+ * No response at all. The browser's words, "Fetch is aborted" and "Failed to
+ * fetch", were shown under the sign-in button on a slow connection.
+ */
+describe('a request that gets no answer', () => {
+  it('says the archive could not be reached, by name', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+
+    const error = await client().authMethods().catch((reason: unknown) => reason) as MemoarApiError;
+
+    expect(error).toBeInstanceOf(MemoarApiError);
+    expect(error.status).toBe(0);
+    expect(error.code).toBe('unreachable');
+    expect(error.message).toBe('Cannot reach the archive at api.memoar.test. Check your connection and try again.');
+  });
+
+  it('says the archive did not answer in time when the request runs out', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', vi.fn((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
+      init.signal?.addEventListener('abort', () => reject(new DOMException('Fetch is aborted', 'AbortError')));
+    })));
+    try {
+      const pending = client().authMethods().catch((reason: unknown) => reason);
+      await vi.advanceTimersByTimeAsync(20_000);
+      const error = await pending as MemoarApiError;
+
+      expect(error.code).toBe('timeout');
+      expect(error.message).toBe('The archive at api.memoar.test did not answer in time. Check your connection and try again.');
+      expect(error.message).not.toContain('aborted');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
