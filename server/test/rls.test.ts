@@ -58,6 +58,9 @@ suite("row level security is enforced for the runtime role", () => {
     // a token they were given; scoping the row to the issuing tenant would mean
     // nobody could ever accept one.
     share_tokens: "a recipient in a different tenant redeems by token hash",
+    // A device sign-in is found by its codes, and its tenant is only bound
+    // when a browser approves it. It holds no session content.
+    device_authorizations: "a device sign-in is found by its codes before any tenant is bound to it",
     // Which tenants a user belongs to has to be answerable before one is chosen.
     team_members: "membership is resolved by user id before a tenant is picked",
     // Consent, not content. A team read has to know which tenants have agreed

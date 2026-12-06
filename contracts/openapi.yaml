@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Memoar API
-  version: 0.5.1
+  version: 0.5.2
   description: Contract for capture, archive, retrieval, sharing, conversion, and MCP authentication.
 servers:
   - url: http://localhost:4000/v1
@@ -331,6 +331,130 @@ paths:
           content:
             application/json:
               schema: { type: object, required: [token, expiresAt], properties: { token: { type: string }, expiresAt: { type: string, format: date-time } } }
+  /auth/device:
+    post:
+      tags: [Auth]
+      operationId: startDeviceAuthorization
+      security: []
+      description: >-
+        Starts a browser sign-in for a command-line client, the OAuth 2.0 device
+        authorization grant (RFC 8628). The client shows userCode and opens
+        verificationUriComplete, a page of the web app, where a signed-in person
+        approves it. The client then polls /auth/device/token. Every call counts
+        against the caller's device budget (MEMOAR_DEVICE_RATE_LIMIT, 20 per
+        five minutes by default).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeviceAuthorizationRequest' }
+      responses:
+        '201':
+          description: A pending device sign-in
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeviceAuthorization' }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '429': { $ref: '#/components/responses/ProblemResponse' }
+  /auth/device/{userCode}:
+    get:
+      tags: [Auth]
+      operationId: getDeviceAuthorization
+      description: >-
+        What is asking to be signed in, for the page that approves it. Answered
+        for a signed-in browser session only. A code another account already
+        answered is reported as unknown.
+      parameters:
+        - { name: userCode, in: path, required: true, schema: { type: string, maxLength: 32 }, description: 'Case, spaces and dashes are ignored.' }
+      responses:
+        '200':
+          description: The pending request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeviceAuthorizationRequestView' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403':
+          description: The caller is not a browser session (code browser_session_required)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '404':
+          description: No pending request has this code (code device_code_unknown), or it has expired (code device_code_expired)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '409':
+          description: This account already approved or denied this code (code device_code_used)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /auth/device/approve:
+    post:
+      tags: [Auth]
+      operationId: decideDeviceAuthorization
+      description: >-
+        Approves or denies a pending device sign-in from a signed-in browser
+        session. Approving binds it to the caller's own account and tenant, and
+        the client's next poll receives a session for that account. Answers with
+        the same problems as GET /auth/device/{userCode}.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeviceAuthorizationDecision' }
+      responses:
+        '204': { description: Decision recorded }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+  /auth/device/token:
+    post:
+      tags: [Auth]
+      operationId: redeemDeviceCode
+      security: []
+      description: >-
+        Polled by the client at the interval it was given. Answers with a
+        session exactly once after approval, and the device code is spent from
+        then on. The session is what a password sign-in returns, with the same
+        scopes and lifetime. Until then the answer is a problem document whose
+        code is RFC 8628's.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeviceTokenRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/AuthSessionResponse' }
+        '400':
+          description: Unknown device code, or one whose session was already handed out (code invalid_grant)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '403':
+          description: The sign-in was denied in the browser (code access_denied)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '410':
+          description: The codes expired before anybody approved them (code expired_token)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '428':
+          description: Nobody has approved it yet. Poll again after the interval (code authorization_pending)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429':
+          description: >-
+            Polled sooner than the interval (code slow_down). Add five seconds to
+            the interval for this and every later poll. A 429 without that code
+            is the ordinary rate limit, and is handled the same way.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
   /ingest/artifacts/{sha256}:
     put:
       tags: [Ingest]
@@ -1714,6 +1838,47 @@ components:
           minLength: 10
           maxLength: 1024
           description: The same rule registration applies.
+    DeviceAuthorizationRequest:
+      type: object
+      additionalProperties: false
+      required: [clientName]
+      properties:
+        clientName:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: What the approving page names the client, usually the computer's name. Printable text only.
+    DeviceAuthorization:
+      type: object
+      required: [deviceCode, userCode, verificationUri, verificationUriComplete, expiresIn, interval]
+      properties:
+        deviceCode: { type: string, description: 'The secret the client polls with. Never shown to a person.' }
+        userCode: { type: string, pattern: '^[BCDFGHJKMNPQRSTVWXZ]{4}-[BCDFGHJKMNPQRSTVWXZ]{4}$' }
+        verificationUri: { type: string, format: uri, description: "The web app's /device page." }
+        verificationUriComplete: { type: string, format: uri, description: 'verificationUri with the code filled in.' }
+        expiresIn: { type: integer, description: Seconds until both codes expire. }
+        interval: { type: integer, description: Seconds to wait between polls. }
+    DeviceAuthorizationRequestView:
+      type: object
+      required: [userCode, clientName, createdAt, expiresAt]
+      properties:
+        userCode: { type: string }
+        clientName: { type: string }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+    DeviceAuthorizationDecision:
+      type: object
+      additionalProperties: false
+      required: [userCode, approve]
+      properties:
+        userCode: { type: string, maxLength: 32 }
+        approve: { type: boolean }
+    DeviceTokenRequest:
+      type: object
+      additionalProperties: false
+      required: [deviceCode]
+      properties:
+        deviceCode: { type: string, minLength: 1, maxLength: 256 }
     AuthMethods:
       type: object
       required: [password, signup, oauth]
