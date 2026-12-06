@@ -9,6 +9,14 @@ export interface McpStatus {
   tools: string[];
 }
 
+/** What `GET /auth/device/{userCode}` answers: a terminal waiting to be signed in. */
+export interface DeviceSignIn {
+  userCode: string;
+  clientName: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
 /** What `GET /capabilities` answers. */
 export interface ArchiveCapabilities {
   contractVersion: string;

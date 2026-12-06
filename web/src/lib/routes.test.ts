@@ -28,6 +28,13 @@ describe('the address of a screen', () => {
     }
   });
 
+  it('keeps the code a terminal sent on the device page', () => {
+    expect(routeForPath('/device', '?code=BCDF-GHJK')).toEqual({ view: 'device', deviceCode: 'BCDF-GHJK' });
+    expect(routeForPath('/device')).toEqual({ view: 'device' });
+    expect(pathForRoute({ view: 'device', deviceCode: 'BCDF-GHJK' })).toBe('/device?code=BCDF-GHJK');
+    expect(pathForRoute({ view: 'device' })).toBe('/device');
+  });
+
   it('reaches Agent memory, which the old hash list left out', () => {
     // `memory` was a view but not a restorable one: it was missing from the
     // list the hash was checked against, so a reload on it fell to the timeline.

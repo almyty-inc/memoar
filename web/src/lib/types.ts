@@ -10,6 +10,8 @@ export type ViewId =
   | 'settings'
   | 'onboarding'
   | 'signin'
+  /** Approving a `memoar login` started in a terminal. */
+  | 'device'
   | 'session'
   /** An address with no screen behind it. It has no path of its own: it is
       whatever the reader typed, and the address bar keeps saying so. */

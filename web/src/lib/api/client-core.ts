@@ -6,6 +6,9 @@ import { MemoarApiError, problemError, unreachableError } from './errors';
 const REQUEST_TIMEOUT_MS = 20_000;
 import type { CurrentUser } from '../types';
 
+/** Where to land after a provider sign-in, for the length of one tab. */
+const RETURN_TO_KEY = 'memoar.return-to';
+
 interface StoredSession {
   token: string;
   expiresAt: string | null;
@@ -185,7 +188,14 @@ export class ApiClientCore {
     });
   }
 
-  beginOAuth(provider: 'github' | 'google'): void {
+  /**
+   * Leaves for the provider. `returnTo` is where to land once back, kept in
+   * this tab because the provider returns to the web app's root and a page the
+   * reader was sent to, such as /device?code=, would otherwise be lost.
+   */
+  beginOAuth(provider: 'github' | 'google', returnTo?: string): void {
+    if (returnTo) window.sessionStorage.setItem(RETURN_TO_KEY, returnTo);
+    else window.sessionStorage.removeItem(RETURN_TO_KEY);
     window.location.assign(`${this.baseUrl}/auth/oauth/${provider}`);
   }
 
@@ -196,10 +206,15 @@ export class ApiClientCore {
     const expiresAt = parameters.get('expires_at');
     if (!token || !expiresAt || !Number.isFinite(new Date(expiresAt).valueOf())) return false;
     this.setAccessToken(token, expiresAt);
+    const returnTo = window.sessionStorage.getItem(RETURN_TO_KEY);
+    window.sessionStorage.removeItem(RETURN_TO_KEY);
+    // A path on this origin only: anything else would make the sign-in a way
+    // to send somebody to another site.
+    const local = returnTo && /^\/(?![/\\])/u.test(returnTo) ? returnTo : null;
     window.history.replaceState(
       null,
       '',
-      `${window.location.pathname}${window.location.search}#/timeline`,
+      local ?? `${window.location.pathname}${window.location.search}#/timeline`,
     );
     return true;
   }

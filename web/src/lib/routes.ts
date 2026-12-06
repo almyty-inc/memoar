@@ -20,6 +20,7 @@ const VIEW_PATHS: Readonly<Record<Exclude<ViewId, 'session' | 'not-found'>, stri
   settings: '/settings',
   onboarding: '/connect',
   signin: '/login',
+  device: '/device',
 };
 
 export interface Route {
@@ -28,6 +29,11 @@ export interface Route {
   sessionId?: string;
   /** /signup is the sign-in screen already switched to creating an account. */
   creating?: boolean;
+  /**
+   * The code `memoar login` printed, from /device?code=. Part of the route so
+   * that signing in on the way keeps it.
+   */
+  deviceCode?: string;
 }
 
 export const SIGN_UP_PATH = '/signup';
@@ -42,6 +48,7 @@ export function pathForRoute(route: Route): string {
   if (route.view === 'session') return route.sessionId ? `/sessions/${route.sessionId}` : VIEW_PATHS.timeline;
   if (route.view === 'not-found') return window.location.pathname;
   if (route.view === 'signin' && route.creating) return SIGN_UP_PATH;
+  if (route.view === 'device' && route.deviceCode) return `${VIEW_PATHS.device}?code=${encodeURIComponent(route.deviceCode)}`;
   return VIEW_PATHS[route.view];
 }
 
@@ -53,8 +60,12 @@ export function pathForRoute(route: Route): string {
  * since-removed link rendered the archive under an address that did not name
  * it, with no sign anything had gone wrong.
  */
-export function routeForPath(pathname: string): Route {
+export function routeForPath(pathname: string, search = ''): Route {
   const path = pathname.replace(/\/+$/u, '') || '/';
+  if (path === VIEW_PATHS.device) {
+    const code = new URLSearchParams(search).get('code')?.trim();
+    return code ? { view: 'device', deviceCode: code } : { view: 'device' };
+  }
   // The overview dashboard is gone: the session list is the home screen, so a
   // bookmark to it lands there rather than on a 404.
   if (path === '/' || path === '/overview') return { view: 'timeline' };

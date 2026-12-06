@@ -23,7 +23,7 @@ export function routeFromLocation(): Route {
     window.history.replaceState(null, '', legacy);
     return routeForPath(legacy);
   }
-  return routeForPath(window.location.pathname);
+  return routeForPath(window.location.pathname, window.location.search);
 }
 
 /** An address with no screen, or the sign-in screen itself, is nowhere to return to. */

@@ -6,6 +6,7 @@ export { MemoarApiClient } from './client-library';
 export type {
   ArchiveCapabilities,
   AuthMethods,
+  DeviceSignIn,
   DistillationSettings,
   ImportProgress,
   ImportSource,

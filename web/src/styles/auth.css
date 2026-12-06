@@ -11,3 +11,9 @@
 .auth-or::before, .auth-or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .auth-foot { min-height: 20px; margin-top: var(--sp-5); color: var(--text-2); font-size: var(--fs-2); }
 .auth-page > .endorsement { justify-content: center; }
+
+/* Approving a terminal: the code to compare, then the two answers. */
+.device-code { margin-bottom: var(--sp-3); padding: var(--sp-3) 0;font-family: var(--mono); font-size: 24px; letter-spacing: 0.12em; text-align: center; }
+.device-actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); margin-top: var(--sp-5); }
+.device-actions .button { height: 40px; }
+.auth-card .device-actions .button-primary { width: auto; margin-top: 0; }
