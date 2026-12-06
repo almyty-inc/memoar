@@ -11,6 +11,7 @@ import type { CurrentUser, DashboardState, SessionSummary, ViewId } from './lib/
 import { pathForRoute, routeForPath, type Route } from './lib/routes';
 import { CollectionsView } from './views/Collections';
 import { ConnectionError } from './views/ConnectionError';
+import { DeviceView } from './views/Device';
 import { MemoryView, SessionPane, preloadViews } from './app/lazy-views';
 import { ImportView } from './views/Import';
 import { MachinesView } from './views/Machines';
@@ -119,7 +120,7 @@ export function App() {
 
   // Back and forward move between screens, which is what those buttons are for.
   useEffect(() => {
-    const onPopState = () => { setRoute(routeForPath(window.location.pathname)); };
+    const onPopState = () => { setRoute(routeForPath(window.location.pathname, window.location.search)); };
 
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -211,12 +212,15 @@ export function App() {
       <SignInView
         onSignIn={signIn}
         onCreateAccount={createAccount}
-        onOAuth={(provider) => memoarApi.beginOAuth(provider)}
+        onOAuth={(provider) => memoarApi.beginOAuth(provider, intended ? pathForRoute(intended) : undefined)}
         creating={route.creating ?? false}
         onModeChange={(creating) => { go(creating ? { view: 'signin', creating: true } : { view: 'signin' }); }}
       />
     );
   }
+
+  // Approving a terminal is one card, like signing in, and needs no archive loaded.
+  if (view === 'device') return <DeviceView initialCode={route.deviceCode} user={user} />;
 
   let content;
   if (connectionError) {

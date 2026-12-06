@@ -39,6 +39,16 @@ test("a first sign-in starts at the hosted archive", async () => {
   expect(app.value("id:endpoint")).toBe("https://api.memoar.dev/v1");
 });
 
+// Offered beside the password form. Not pressed here: pressing it opens the
+// real browser, which a headless run must not do. The flow behind it is
+// covered in tests/flow.rs.
+test("a browser sign-in is offered", async () => {
+  const app = await start();
+  await app.waitFor("text:Sign in to your archive", SLOW);
+  await app.waitFor("id:sign-in-browser");
+  expect(app.texts()).toContain("Sign in with browser");
+});
+
 test("an empty form says what is missing", async () => {
   const app = await start();
   await app.waitFor("text:Sign in to your archive", SLOW);
@@ -58,11 +68,12 @@ test("an archive that is down fails sign-in and says where it looked", async () 
   expect(app.shows("text:This machine")).toBeFalsy();
 });
 
-test("a wrong password is refused with the archive's reason", async () => {
+// The detail names the archive that refused, as `memoar login` does.
+test("a wrong password is refused and the archive that refused it is named", async () => {
   const app = await start();
   await signIn(app, STUB, "person@example.com", "not the password");
   await app.waitFor("text:The archive did not accept these credentials. Check them and try again.", SLOW);
-  expect(app.texts()).toContain("Email or password is incorrect. (HTTP 401)");
+  expect(app.texts()).toContain("127.0.0.1:47613 did not accept that email and password (HTTP 401)");
 });
 
 test("signing in captures at once and shows what was uploaded", async () => {

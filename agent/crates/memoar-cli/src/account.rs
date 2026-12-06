@@ -7,6 +7,7 @@ use std::io::{BufRead, IsTerminal};
 use crate::api::ApiClient;
 use crate::credential::Credential;
 use crate::error::AppError;
+use crate::http_error::{SignInMethod, sign_in_refused};
 
 /// The account credential named on the command line.
 ///
@@ -22,13 +23,54 @@ pub(crate) fn sign_in(
     token: Option<&str>,
     command: &str,
 ) -> Result<Credential, AppError> {
+    sign_in_session(endpoint, email, password, token, command).map(|session| session.credential)
+}
+
+/// Who signed in, as far as the sign-in says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AccountSession {
+    pub(crate) credential: Credential,
+    /// The account's email, when the archive said. A `--token` says nothing.
+    pub(crate) email: Option<String>,
+}
+
+impl AccountSession {
+    /// Reads `/auth/login`'s answer, which `/auth/device/token` shares.
+    pub(crate) fn from_auth_response(auth: &Value) -> Result<Self, AppError> {
+        let token = auth
+            .get("accessToken")
+            .and_then(Value::as_str)
+            .filter(|token| !token.is_empty())
+            .ok_or_else(|| AppError::network("sign-in response did not include accessToken"))?;
+        Ok(Self {
+            credential: Credential::Bearer(token.to_owned()),
+            email: auth
+                .pointer("/user/email")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+        })
+    }
+}
+
+/// [`sign_in`], keeping the account's email for the line that says who is
+/// signed in.
+pub(crate) fn sign_in_session(
+    endpoint: &str,
+    email: Option<&str>,
+    password: Option<&str>,
+    token: Option<&str>,
+    command: &str,
+) -> Result<AccountSession, AppError> {
     // An email decides it: the token may well be MEMOAR_TOKEN left in the
     // environment by something else, and the person typed the email.
     if let Some(token) = token.filter(|_| email.is_none()) {
         if token.trim().is_empty() {
             return Err(AppError::usage("--token cannot be empty"));
         }
-        return Ok(Credential::classify(token.trim()));
+        return Ok(AccountSession {
+            credential: Credential::classify(token.trim()),
+            email: None,
+        });
     }
     let needed = || {
         AppError::usage(format!(
@@ -50,16 +92,13 @@ pub(crate) fn sign_in(
             .map_err(|error| AppError::usage(format!("could not read the password: {error}")))?,
         None => return Err(needed()),
     };
-    let auth = ApiClient::new(endpoint, None).post(
-        "/auth/login",
-        &json!({ "email": email, "password": password }),
-    )?;
-    Ok(Credential::Bearer(
-        auth.get("accessToken")
-            .and_then(Value::as_str)
-            .ok_or_else(|| AppError::network("login response did not include accessToken"))?
-            .to_owned(),
-    ))
+    let auth = ApiClient::new(endpoint, None)
+        .post(
+            "/auth/login",
+            &json!({ "email": email, "password": password }),
+        )
+        .map_err(|error| sign_in_refused(endpoint, SignInMethod::Password, command, error))?;
+    AccountSession::from_auth_response(&auth)
 }
 
 fn prompt_line(prompt: &str) -> Result<String, AppError> {

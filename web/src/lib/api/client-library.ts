@@ -1,4 +1,4 @@
-import { TeamsApi } from './client-teams';
+import { DeviceApi } from './client-device';
 import { mapCollection, mapSession } from './mappers';
 import type { ListResponse, WireCollection, WireSessionSummary } from './wire';
 import type {
@@ -11,7 +11,7 @@ import type {
   SessionSummary,
 } from '../types';
 
-export class MemoarApiClient extends TeamsApi {
+export class MemoarApiClient extends DeviceApi {
   listMemory(): Promise<{ items: MemoryDocument[] }> {
     return this.request<{ items: MemoryDocument[] }>('/memory');
   }

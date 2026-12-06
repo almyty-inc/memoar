@@ -32,7 +32,8 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// Sign in, register this computer, and store a capture-scoped API key.
+    /// Sign in through the browser (or with --email or --token), register this
+    /// computer, and store a capture-scoped API key.
     Login(LoginArgs),
     /// Sign this computer out: revoke its API key and delete the stored credential.
     Logout(LogoutArgs),
@@ -91,6 +92,16 @@ pub struct LoginArgs {
     /// archive, https://api.memoar.dev/v1.
     #[arg(long)]
     pub endpoint: Option<String>,
+    /// Sign in through the browser. The default when no --email, --password or
+    /// --token is given. With --json it prints the code and address as one
+    /// JSON line on stderr.
+    #[arg(long, conflicts_with = "email")]
+    pub web: bool,
+    /// Print the sign-in address instead of opening a browser.
+    #[arg(long)]
+    pub no_browser: bool,
+    /// Sign in with a password instead of the browser. The password is asked
+    /// for when --password is left out.
     #[arg(long)]
     pub email: Option<String>,
     /// The account password. `-` reads it from standard input, which keeps it
@@ -116,6 +127,15 @@ pub struct LoginArgs {
     /// Redact home directory paths before upload.
     #[arg(long)]
     pub redact_home_paths: bool,
+}
+
+impl LoginArgs {
+    /// Whether this login goes through the browser: asked for with `--web`, or
+    /// nothing else to sign in with was given.
+    #[must_use]
+    pub fn uses_browser(&self) -> bool {
+        self.web || (self.email.is_none() && self.password.is_none() && self.token.is_none())
+    }
 }
 
 /// What `logout` needs. All optional: without an account credential the

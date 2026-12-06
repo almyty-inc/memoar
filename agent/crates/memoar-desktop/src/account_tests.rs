@@ -39,6 +39,32 @@ fn an_api_key_signs_in_as_login_token_does() {
 }
 
 #[test]
+fn the_browser_signs_in_as_login_web_does() {
+    let args = login_args(
+        "https://archive.example/v1",
+        &Credentials::Browser { open_browser: true },
+    );
+
+    assert!(args.web && !args.no_browser);
+    assert!(args.email.is_none() && args.password.is_none() && args.token.is_none());
+    assert!(args.redact_secrets);
+    assert!(
+        validate(
+            "https://archive.example/v1",
+            &Credentials::Browser { open_browser: true }
+        )
+        .is_ok()
+    );
+    let quiet = login_args(
+        "https://archive.example/v1",
+        &Credentials::Browser {
+            open_browser: false,
+        },
+    );
+    assert!(quiet.no_browser);
+}
+
+#[test]
 fn incomplete_input_is_refused_before_anything_is_sent() {
     let empty_key = Credentials::ApiKey("  ".to_owned());
     let no_password = Credentials::Password {

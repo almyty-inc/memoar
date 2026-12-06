@@ -3,12 +3,14 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::CommandOutput;
-use crate::account::{sign_in, validated_endpoint};
+use crate::account::{AccountSession, validated_endpoint};
 use crate::api::ApiClient;
 use crate::args::LoginArgs;
 use crate::config::{Config, RuntimePaths, load_config_optional, save_config};
 use crate::credential::{CAPTURE_SCOPES, Credential, CredentialStore};
+use crate::device_login::login_session;
 use crate::error::{AppError, map_queue_error};
+use crate::http_error::{SignInMethod, endpoint_host, sign_in_refused};
 use crate::machine::{
     machine_exists, machine_name, patch_machine_state, validate_uuid_v7, verify_machine,
 };
@@ -18,7 +20,13 @@ use crate::revoke::{MINTED_KEY_NAME, revocation_report, revoke_key};
 /// A self-hosted archive is named with `--endpoint`, once, and remembered.
 const DEFAULT_ENDPOINT: &str = "https://api.memoar.dev/v1";
 
-pub(crate) fn login(args: &LoginArgs, paths: &RuntimePaths) -> Result<CommandOutput, AppError> {
+/// `memoar login`. `json` is `--json`: the result stays the full object, and a
+/// browser sign-in is never started without `--web`.
+pub(crate) fn login(
+    args: &LoginArgs,
+    json: bool,
+    paths: &RuntimePaths,
+) -> Result<CommandOutput, AppError> {
     // A config this cannot read must not stop the login that rewrites it:
     // refusing here left `login`, the one command that fixes it, broken too.
     let existing = load_config_optional(paths).ok().flatten();
@@ -34,13 +42,10 @@ pub(crate) fn login(args: &LoginArgs, paths: &RuntimePaths) -> Result<CommandOut
     let endpoint = endpoint.as_str();
     // What the user handed us, or what a password buys: either way it is only
     // good enough to register the machine and mint the credential that lasts.
-    let account = sign_in(
-        endpoint,
-        args.email.as_deref(),
-        args.password.as_deref(),
-        args.token.as_deref(),
-        "login",
-    )?;
+    let AccountSession {
+        credential: account,
+        email,
+    } = login_session(args, json, endpoint)?;
     let api = ApiClient::new(endpoint, Some(&account));
     let kept = existing
         .as_ref()
@@ -55,7 +60,17 @@ pub(crate) fn login(args: &LoginArgs, paths: &RuntimePaths) -> Result<CommandOut
     let Enrolment {
         machine_id,
         registered,
-    } = resolve_machine(&api, args, existing.as_ref(), &installation_id)?;
+    } = resolve_machine(&api, args, existing.as_ref(), &installation_id).map_err(|error| {
+        // The first request a `--token` is sent with. A 401 here is the token
+        // being wrong, not a stored credential that stopped working.
+        let signed_in_with_token =
+            !args.uses_browser() && args.email.is_none() && args.token.is_some();
+        if signed_in_with_token {
+            sign_in_refused(endpoint, SignInMethod::Token, "login", error)
+        } else {
+            error
+        }
+    })?;
     validate_uuid_v7("machine id", &machine_id)?;
     let config = Config {
         contract_version: memoar_canonical::CONTRACT_VERSION.to_owned(),
@@ -110,11 +125,12 @@ pub(crate) fn login(args: &LoginArgs, paths: &RuntimePaths) -> Result<CommandOut
         .filter(|(secret, _)| Some(secret.as_str()) != Some(credential.secret()))
         .filter(|_| matches!(account, Credential::Bearer(_)))
         .map(|(secret, id)| revocation_report(revoke_key(&api, &secret, id.as_deref())));
-    Ok(CommandOutput {
-        command: "login".to_owned(),
-        data: json!({
+    let data = json!({
             "initialized": true,
             "endpoint": config.endpoint,
+            // Who signed in, when the archive said: a password or browser
+            // sign-in says, a --token does not.
+            "email": email,
             "machineId": machine_id,
             // Registering is the noteworthy outcome, not the ordinary one: a
             // re-login that quietly enrols a second machine is the bug this
@@ -125,8 +141,39 @@ pub(crate) fn login(args: &LoginArgs, paths: &RuntimePaths) -> Result<CommandOut
             // The key the last `login` stored, revoked now that this one
             // replaces it. Absent when there was none to revoke.
             "previousKey": previous_key
-        }),
+    });
+    Ok(CommandOutput {
+        command: "login".to_owned(),
+        // A person gets a sentence, a program the whole record.
+        data: if json {
+            data
+        } else {
+            Value::String(summary(&data))
+        },
     })
+}
+
+/// What a person reads after `memoar login`: who is signed in where, and a
+/// key the archive still holds, if the last one could not be revoked.
+pub(crate) fn summary(data: &Value) -> String {
+    let host = endpoint_host(data["endpoint"].as_str().unwrap_or_default());
+    let mut text = match data["email"].as_str() {
+        Some(email) => format!("Signed in to {host} as {email}"),
+        None => format!("Signed in to {host}"),
+    };
+    let previous = &data["previousKey"];
+    if previous["revoked"] == Value::Bool(false) {
+        text.push_str(&format!(
+            "\nThe key the last login stored was not revoked: {}",
+            previous["detail"]
+                .as_str()
+                .unwrap_or("the archive did not say why")
+        ));
+        if let Some(hint) = previous["hint"].as_str() {
+            text.push_str(&format!("\nhint: {hint}"));
+        }
+    }
+    text
 }
 
 struct Enrolment {
