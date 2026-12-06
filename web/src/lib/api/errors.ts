@@ -15,6 +15,27 @@ export class MemoarApiError extends Error {
   }
 }
 
+/**
+ * What to say when no response arrived at all.
+ *
+ * The browser's own words are "Fetch is aborted" after a timeout and "Failed
+ * to fetch" or "Load failed" when the network drops, and they went on screen
+ * as they were, under the sign-in button. Status 0 marks a request that never
+ * reached an answer.
+ */
+export function unreachableError(baseUrl: string, timedOut: boolean): MemoarApiError {
+  let host = baseUrl;
+  try {
+    host = new URL(baseUrl).host;
+  } catch {
+    // Keep the address as given.
+  }
+  const message = timedOut
+    ? `The archive at ${host} did not answer in time. Check your connection and try again.`
+    : `Cannot reach the archive at ${host}. Check your connection and try again.`;
+  return new MemoarApiError(0, message, { code: timedOut ? 'timeout' : 'unreachable' });
+}
+
 /** What to say when the server sends a status and nothing worth reading. */
 function statusSentence(status: number): string {
   if (status === 401) return 'You are not signed in.';
