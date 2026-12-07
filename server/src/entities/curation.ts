@@ -1,6 +1,6 @@
 import { Column, CreateDateColumn, Entity, Index, PrimaryColumn, Unique, UpdateDateColumn } from "typeorm";
 
-import type { AnnotationKind } from "../../libs/canonical/src/generated.js";
+import type { AnnotationAuthorKind, AnnotationKind } from "../../libs/canonical/src/generated.js";
 
 import { TenantEntity } from "./base.js";
 
@@ -21,6 +21,16 @@ export class AnnotationEntity extends TenantEntity {
 
   @Column("jsonb")
   value!: Record<string, unknown>;
+
+  /** Who wrote it, stamped from the credential on create. Null for rows written before authors were recorded. */
+  @Column("text", { nullable: true })
+  authorKind!: AnnotationAuthorKind | null;
+
+  @Column("text", { nullable: true })
+  authorId!: string | null;
+
+  @Column("text", { nullable: true })
+  authorName!: string | null;
 
   @CreateDateColumn({ type: "timestamptz" })
   createdAt!: Date;

@@ -2,7 +2,8 @@ import type { Annotation, AnnotationKind } from "../../../libs/canonical/src/gen
 import { AnnotationEntity } from "../../entities.js";
 import { uuidV7 } from "../../ids.js";
 import type { TenantContext } from "../context.js";
-import type { AnnotationStore } from "../interfaces.js";
+import type { AnnotationStore, NoteMatch } from "../interfaces.js";
+import { noteCountsFor, searchNotesFor } from "./note-queries.js";
 import { TenantRunner } from "./runner.js";
 import type { PostgresSessionStore } from "./sessions.js";
 
@@ -27,11 +28,22 @@ function toAnnotation(row: AnnotationEntity): Annotation {
     updatedAt: row.updatedAt.toISOString(),
     ...(row.turnId ? { turnId: row.turnId } : {}),
     ...(row.blockId ? { blockId: row.blockId } : {}),
+    ...(row.authorKind && row.authorId ? { author: { kind: row.authorKind, id: row.authorId, name: row.authorName ?? "" } } : {}),
   };
 }
 
 export class PostgresAnnotationStore implements AnnotationStore {
   constructor(private readonly runner: TenantRunner, private readonly sessions: PostgresSessionStore) {}
+
+  noteCounts(context: TenantContext, sessionIds: readonly string[]): Promise<Map<string, number>> {
+    if (sessionIds.length === 0) return Promise.resolve(new Map<string, number>());
+    return this.runner.inTenant(context, (manager) => noteCountsFor(manager, context.tenantId, sessionIds));
+  }
+
+  searchNotes(context: TenantContext, query: string, limit: number): Promise<NoteMatch[]> {
+    if (query.trim() === "") return Promise.resolve([]);
+    return this.runner.inTenant(context, (manager) => searchNotesFor(manager, context.tenantId, query, limit));
+  }
 
   async listAnnotations(context: TenantContext, sessionId?: string): Promise<Annotation[]> {
     return this.runner.inTenant(context, async (manager) => {
@@ -56,6 +68,9 @@ export class PostgresAnnotationStore implements AnnotationStore {
         blockId: input.blockId ?? null,
         kind: input.kind,
         value: input.value,
+        authorKind: input.author?.kind ?? null,
+        authorId: input.author?.id ?? null,
+        authorName: input.author?.name ?? null,
       }));
       return toAnnotation(row);
     });

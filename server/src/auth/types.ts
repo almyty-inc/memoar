@@ -33,6 +33,8 @@ export interface TokenClaims {
    * token even while other keys on the account stay live.
    */
   credentialId?: string;
+  /** The client name the MCP handshake was given, so what the token writes can name its agent. */
+  clientName?: string;
   /**
    * The connected app this token was issued to, for a token minted by the
    * OAuth token endpoint. It lives as long as that grant does: see

@@ -26,6 +26,12 @@ export interface TenantContext {
    * kills that one token.
    */
   credentialId?: string;
+  /** The OAuth grant (connected app) an MCP token was issued under. */
+  grantId?: string;
+  /** The client name an MCP handshake token was minted for. */
+  clientName?: string;
+  /** Set for a request that arrived on the MCP endpoint, so a key used there is attributed to an agent. */
+  viaMcp?: boolean;
 }
 
 export interface ArchivedSession extends Session {

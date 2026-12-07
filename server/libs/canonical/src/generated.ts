@@ -66,6 +66,14 @@ export interface Turn {
 
 export type AnnotationKind = "tag" | "collection" | "pin" | "note" | "summary" | "redaction_mask";
 
+export type AnnotationAuthorKind = "user" | "api_key" | "agent";
+
+export interface AnnotationAuthor {
+  kind: AnnotationAuthorKind;
+  id: string;
+  name: string;
+}
+
 export interface Annotation {
   id: Uuid;
   sessionId: Uuid;
@@ -73,6 +81,7 @@ export interface Annotation {
   blockId?: Uuid;
   kind: AnnotationKind;
   value: Record<string, unknown>;
+  author?: AnnotationAuthor;
   createdAt: string;
   updatedAt: string;
 }

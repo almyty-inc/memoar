@@ -1,4 +1,4 @@
-import type { Annotation, AnnotationKind, MemoryDocument, MemoryRevision, ProvenanceEntry, Visibility } from "../../libs/canonical/src/generated.js";
+import type { Annotation, AnnotationAuthor, AnnotationKind, MemoryDocument, MemoryRevision, ProvenanceEntry, Visibility } from "../../libs/canonical/src/generated.js";
 import type { ArchivedSession, SessionFacetCounts, SessionFilter, SessionHeader, SessionHeaderPage, SessionPage, SessionTurnPage, TenantContext } from "./context.js";
 import type { LineageRow } from "./lineage.js";
 import type {
@@ -94,12 +94,28 @@ export interface SessionStore {
   deleteSession(context: TenantContext, sessionId: string): Promise<boolean>;
 }
 
+/** A note or summary whose text matched a search, with the text it matched in. */
+export interface NoteMatch {
+  annotationId: string;
+  sessionId: string;
+  kind: "note" | "summary";
+  text: string;
+}
+
 export interface AnnotationStore {
   listAnnotations(context: TenantContext, sessionId?: string): Promise<Annotation[]>;
+  /** The author is stamped by the caller from the request's credential. Absent, it stays unknown. */
   createAnnotation(
     context: TenantContext,
-    input: { sessionId: string; turnId?: string; blockId?: string; kind: AnnotationKind; value: Record<string, unknown> },
+    input: { sessionId: string; turnId?: string; blockId?: string; kind: AnnotationKind; value: Record<string, unknown>; author?: AnnotationAuthor },
   ): Promise<Annotation>;
+  /**
+   * Notes and summaries per session, for a page of list rows, in one grouped
+   * query. Sessions without any are absent from the map.
+   */
+  noteCounts(context: TenantContext, sessionIds: readonly string[]): Promise<Map<string, number>>;
+  /** Notes and summaries whose text matches the query, newest first. */
+  searchNotes(context: TenantContext, query: string, limit: number): Promise<NoteMatch[]>;
   /**
    * Replaces every annotation of one kind on a session.
    *

@@ -2,7 +2,8 @@ import { Body, Controller, Get, HttpCode, Inject, Injectable, Optional, Post, Qu
 import type { ArchivedSession, RedactionStatus, TenantContext } from "../archive-store.js";
 import { Tenant } from "../auth.js";
 import { sessionSummary } from "../sessions.js";
-import { SEARCH_BACKEND, SEMANTIC_SEARCH_PROVIDER } from "../tokens.js";
+import { ARCHIVE_STORE, SEARCH_BACKEND, SEMANTIC_SEARCH_PROVIDER } from "../tokens.js";
+import { augmentWithNotes, type NoteAugment, type NoteSearchStore } from "./note-hits.js";
 import type { SearchBackend, SearchCandidate, SearchFilters } from "./backends.js";
 import type { SemanticSearchProvider } from "./embeddings.js";
 import { BuildPackDto, SearchQueryDto } from "./search.dto.js";
@@ -50,6 +51,8 @@ export class SearchService {
   constructor(
     @Inject(SEARCH_BACKEND) private readonly backend: SearchBackend,
     @Inject(SEMANTIC_SEARCH_PROVIDER) private readonly semantic: SemanticSearchProvider,
+    /** Where notes are searched. Absent, a search reads transcripts only. */
+    @Optional() @Inject(ARCHIVE_STORE) private readonly notes: NoteSearchStore | null = null,
   ) {}
 
   /**
@@ -105,7 +108,9 @@ export class SearchService {
 
   async response(context: TenantContext, query: string, mode: "hybrid" | "lexical" | "semantic", filters: SearchFilters, limit: number): Promise<Record<string, unknown>> {
     const started = performance.now();
-    return searchResponseBody(await this.execute(context, query, mode, filters, limit), started);
+    const result = await this.execute(context, query, mode, filters, limit);
+    const notes = this.notes ? await augmentWithNotes(this.notes, context, query, filters, limit, result.candidates) : undefined;
+    return searchResponseBody(result, started, notes);
   }
 }
 
@@ -115,15 +120,25 @@ export class SearchService {
  * renders one result list and not two, and so a field added here cannot appear
  * on one route and be forgotten on the other.
  */
-export function searchResponseBody(result: SearchResult, startedAt: number): Record<string, unknown> {
+export function searchResponseBody(result: SearchResult, startedAt: number, notes?: NoteAugment): Record<string, unknown> {
   const agents: Record<string, number> = {};
   const workspaces: Record<string, number> = {};
-  for (const candidate of result.candidates) {
+  const candidates = notes ? [...result.candidates, ...notes.extra] : result.candidates;
+  for (const candidate of candidates) {
     agents[candidate.session.source.tool] = (agents[candidate.session.source.tool] ?? 0) + 1;
     workspaces[candidate.session.workspace.path] = (workspaces[candidate.session.workspace.path] ?? 0) + 1;
   }
   return {
-    items: result.candidates.map((candidate) => ({ ...sessionSummary(candidate.session), score: candidate.score, highlight: candidate.highlight })),
+    items: candidates.map((candidate) => {
+      const noteHit = notes?.hits.get(candidate.session.id);
+      return {
+        ...sessionSummary(candidate.session),
+        score: candidate.score,
+        highlight: candidate.highlight,
+        ...(notes ? { noteCount: notes.counts.get(candidate.session.id) ?? 0 } : {}),
+        ...(noteHit ? { noteHit } : {}),
+      };
+    }),
     nextCursor: null,
     aggregations: { agents, workspaces },
     meta: {

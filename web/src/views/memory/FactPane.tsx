@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Markdown } from '../../components/Markdown';
 import { Button } from '../../components/ui';
 import { memoarApi } from '../../lib/api';
+import { authorLabel } from '../../lib/notes';
 import { MEMORY_FACT_KINDS, type MemoryFact, type MemoryFactKind } from '../../lib/types';
 import { ChangedAt } from './ChangedAt';
 import { FACT_KIND_LABELS, FACT_ORIGIN_LABELS } from './fact-labels';
@@ -70,8 +71,9 @@ export function FactPane({ fact, project, onOpenSession, onChanged, onDeleted }:
         </div>
         <p className="memory-detail-meta">
           <span className="tag" title={project.path ?? undefined}>{project.name}</span>
-          <span className="tag">{FACT_KIND_LABELS[fact.kind]}</span>
+          <span className="tag">{fact.noteKind === 'summary' ? 'Summary' : FACT_KIND_LABELS[fact.kind]}</span>
           <span>{FACT_ORIGIN_LABELS[fact.origin]}</span>
+          <span className="inline-note-author">By {authorLabel(fact.author)}</span>
           <ChangedAt at={fact.updatedAt} />
         </p>
         <p className="meta">From the session {fact.sessionTitle ? <strong>{fact.sessionTitle}</strong> : fact.sessionId}{turns}. Agents connected to memoar read it with the project memory of {project.name}.</p>

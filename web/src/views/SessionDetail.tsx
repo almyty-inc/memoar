@@ -10,6 +10,7 @@ import { PackModal } from './session-detail/PackModal';
 import { isWritable, resumeTargets } from '../lib/resume-targets';
 import { SaveToMemoryModal } from './session-detail/SaveToMemoryModal';
 import { SelectionToMemory } from './session-detail/SelectionToMemory';
+import { NotesPanel } from './session-detail/NotesPanel';
 import { SessionDetails } from './session-detail/SessionDetails';
 import { SessionStatsStrip } from './session-detail/SessionStatsStrip';
 import { useSessionStats, type LoadStats } from './session-detail/use-session-stats';
@@ -69,7 +70,7 @@ export function SessionDetailView({ detail, collections, machines, onBack, onBui
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const session = detail.session;
   const machineName = machines.find((machine) => machine.id === session.machineId)?.name ?? null;
-  const { pinId, tags, togglePin } = useSessionAnnotations(session.id, setBusyAction, setActionError);
+  const { pinId, tags, notes, reload: reloadNotes, togglePin } = useSessionAnnotations(session.id, setBusyAction, setActionError);
 
   const exportSession = async () => {
     setBusyAction('export');
@@ -212,6 +213,7 @@ export function SessionDetailView({ detail, collections, machines, onBack, onBui
         <SessionStatsStrip stats={stats} session={session} loadedTurns={detail.turns.length} />
         {onOpenSession ? <SessionRelations session={session} load={loadRelated} onOpen={onOpenSession} /> : null}
         <SessionDetails detail={detail} tags={tags} />
+        <NotesPanel notes={notes} />
 
         {/* Pinning and exporting happen with every dialog closed, so their
             failures are said here, on the page. */}
@@ -220,7 +222,7 @@ export function SessionDetailView({ detail, collections, machines, onBack, onBui
         ) : null}
         {notice ? <p className="toast" role="status">{notice}</p> : null}
 
-        <Transcript detail={detail} showThinking={showThinking} setShowThinking={setShowThinking} onLoadMore={onLoadMore} />
+        <Transcript detail={detail} notes={notes} showThinking={showThinking} setShowThinking={setShowThinking} onLoadMore={onLoadMore} />
       </div>
 
       <ShareReviewModal
@@ -244,7 +246,7 @@ export function SessionDetailView({ detail, collections, machines, onBack, onBui
         sessionId={session.id}
         initialText={memoryDraft?.text}
         onClose={() => setMemoryDraft(null)}
-        onSaved={(facts) => { setMemoryDraft(null); setNotice(facts.length === 1 ? 'Saved to memory.' : `Saved ${facts.length} facts to memory.`); }}
+        onSaved={(facts) => { setMemoryDraft(null); reloadNotes(); setNotice(facts.length === 1 ? 'Saved to memory.' : `Saved ${facts.length} facts to memory.`); }}
       />
       {memoryDraft === null ? <SelectionToMemory container=".session-body" onSave={(text) => setMemoryDraft({ text })} /> : null}
       <DeleteSessionModal deleteOpen={deleteOpen} setDeleteOpen={setDeleteOpen} deleting={deleting} setDeleting={setDeleting} setActionError={setActionError} session={session} onDeleted={onDeleted} />

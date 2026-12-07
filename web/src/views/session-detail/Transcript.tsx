@@ -1,9 +1,14 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, memo, useCallback, useEffect, useRef, useState } from 'react';
 import { AgentMark } from '../../components/AgentMark';
 import { Button, cn, formatNumber, formatTime } from '../../components/ui';
+import { turnAnchor, type SessionNote } from '../../lib/notes';
 import type { SessionDetailData } from '../../lib/types';
 import { BlockView } from './BlockView';
+import { InlineNotes } from './InlineNotes';
 import { buildTurnViews, type TurnView } from './transcript-model';
+import { placeNotes, type TurnNotes } from './transcript-notes';
+
+const NO_NOTES: readonly SessionNote[] = [];
 
 function roleLabel(role: string, sourceLabel: string): string {
   if (role === 'user') return 'You';
@@ -21,17 +26,23 @@ function roleLabel(role: string, sourceLabel: string): string {
  * because another transcript arrived in the cache, draws only the rows that
  * changed rather than parsing every message's markdown again.
  */
-export function Transcript({ detail, showThinking, setShowThinking, onLoadMore }: {
+export function Transcript({ detail, notes = NO_NOTES, showThinking, setShowThinking, onLoadMore }: {
   detail: SessionDetailData;
+  /** Notes on the session. Those bound to a turn or block are drawn at that place. */
+  notes?: readonly SessionNote[] | undefined;
   showThinking: boolean;
   setShowThinking: (value: boolean) => void;
   onLoadMore?: (() => Promise<void>) | undefined;
 }) {
-  const [model, setModel] = useState(() => ({ turns: detail.turns, views: buildTurnViews(detail.turns) }));
-  let views = model.views;
-  if (model.turns !== detail.turns) {
-    views = buildTurnViews(detail.turns, model.views);
-    setModel({ turns: detail.turns, views });
+  const [model, setModel] = useState(() => {
+    const views = buildTurnViews(detail.turns);
+    return { turns: detail.turns, notes, views, placed: placeNotes(views, notes) };
+  });
+  let { views, placed } = model;
+  if (model.turns !== detail.turns || model.notes !== notes) {
+    views = model.turns === detail.turns ? model.views : buildTurnViews(detail.turns, model.views);
+    placed = placeNotes(views, notes, model.placed);
+    setModel({ turns: detail.turns, notes, views, placed });
   }
   const { source, sourceLabel } = detail.session;
 
@@ -39,7 +50,7 @@ export function Transcript({ detail, showThinking, setShowThinking, onLoadMore }
     <>
     <ol className="transcript">
       {views.map((view) => (
-        <TurnRow key={view.turn.id} view={view} source={source} sourceLabel={sourceLabel} showThinking={showThinking} setShowThinking={setShowThinking} />
+        <TurnRow key={view.turn.id} view={view} notes={placed.get(view.turn.id)} source={source} sourceLabel={sourceLabel} showThinking={showThinking} setShowThinking={setShowThinking} />
       ))}
     </ol>
     {detail.nextCursor && onLoadMore ? (
@@ -49,8 +60,10 @@ export function Transcript({ detail, showThinking, setShowThinking, onLoadMore }
   );
 }
 
-const TurnRow = memo(function TurnRow({ view, source, sourceLabel, showThinking, setShowThinking }: {
+const TurnRow = memo(function TurnRow({ view, notes, source, sourceLabel, showThinking, setShowThinking }: {
   view: TurnView;
+  /** Absent for a turn without notes, and the same object while its notes do not change. */
+  notes: TurnNotes | undefined;
   source: string;
   sourceLabel: string;
   showThinking: boolean;
@@ -58,7 +71,7 @@ const TurnRow = memo(function TurnRow({ view, source, sourceLabel, showThinking,
 }) {
   const { turn, blocks, results } = view;
   return (
-    <li className={cn('turn', `turn-${turn.role}`)}>
+    <li id={turnAnchor(turn.id)} className={cn('turn', `turn-${turn.role}`, notes && 'turn-has-notes')}>
       <div className="turn-head">
         {turn.role === 'assistant' ? <AgentMark source={source} label={sourceLabel} size={22} /> : null}
         <span className={turn.role === 'user' ? 'turn-role sr-only' : 'turn-role'}>{roleLabel(turn.role, sourceLabel)}</span>
@@ -67,9 +80,12 @@ const TurnRow = memo(function TurnRow({ view, source, sourceLabel, showThinking,
         {turn.tokens ? <span className="turn-tokens">{formatNumber(turn.tokens.input)} in, {formatNumber(turn.tokens.output)} out</span> : null}
       </div>
       <div className="turn-body">
-        {blocks.map((block) => (
-          <BlockView key={block.id} block={block} results={results} showThinking={showThinking} onShowThinking={setShowThinking} />
-        ))}
+        {blocks.map((block) => {
+          const atBlock = notes?.byBlock.get(block.id);
+          const drawn = <BlockView key={block.id} block={block} results={results} showThinking={showThinking} onShowThinking={setShowThinking} />;
+          return atBlock ? <Fragment key={block.id}>{drawn}<InlineNotes notes={atBlock} /></Fragment> : drawn;
+        })}
+        {notes && notes.atEnd.length > 0 ? <InlineNotes notes={notes.atEnd} /> : null}
       </div>
     </li>
   );

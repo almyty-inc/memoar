@@ -1,7 +1,7 @@
 import type { DataSource } from "typeorm";
 import type { Annotation, AnnotationKind, MemoryDocument, MemoryRevision, Visibility } from "../../../libs/canonical/src/generated.js";
 import type { ArchivedSession, SessionFacetCounts, SessionFilter, SessionHeader, SessionHeaderPage, SessionPage, SessionTurnPage, TenantContext } from "../context.js";
-import type { AnnotationStore, ArchiveStore, MemoryCapture, SessionParse } from "../interfaces.js";
+import type { AnnotationStore, ArchiveStore, MemoryCapture, NoteMatch, SessionParse } from "../interfaces.js";
 import type {
   CollectionRecord, DistillationSettings, JobRecord, MachineCommandRecord, MachineRecord,
   RawArtifactRecord, RedactionReviewRecord, ShareGrantRecord, ShareTokenLookup,
@@ -83,6 +83,8 @@ export class PostgresArchiveStore implements ArchiveStore {
 
   listAnnotations(context: TenantContext, sessionId?: string): Promise<Annotation[]> { return this.annotations.listAnnotations(context, sessionId); }
   createAnnotation(context: TenantContext, input: Parameters<AnnotationStore["createAnnotation"]>[1]): Promise<Annotation> { return this.annotations.createAnnotation(context, input); }
+  noteCounts(context: TenantContext, sessionIds: readonly string[]): Promise<Map<string, number>> { return this.annotations.noteCounts(context, sessionIds); }
+  searchNotes(context: TenantContext, query: string, limit: number): Promise<NoteMatch[]> { return this.annotations.searchNotes(context, query, limit); }
   replaceAnnotations(context: TenantContext, sessionId: string, kind: AnnotationKind, values: Record<string, unknown>[], origin?: string): Promise<Annotation[]> { return this.annotations.replaceAnnotations(context, sessionId, kind, values, origin); }
   updateAnnotation(context: TenantContext, annotationId: string, value: Record<string, unknown>): Promise<Annotation | null> { return this.annotations.updateAnnotation(context, annotationId, value); }
   deleteAnnotation(context: TenantContext, annotationId: string): Promise<boolean> { return this.annotations.deleteAnnotation(context, annotationId); }

@@ -106,6 +106,22 @@ pub enum AnnotationKind {
     RedactionMask,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AnnotationAuthorKind {
+    User,
+    ApiKey,
+    Agent,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnnotationAuthor {
+    pub kind: AnnotationAuthorKind,
+    pub id: String,
+    pub name: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Annotation {
@@ -115,6 +131,7 @@ pub struct Annotation {
     pub block_id: Option<Uuid>,
     pub kind: AnnotationKind,
     pub value: BTreeMap<String, serde_json::Value>,
+    pub author: Option<AnnotationAuthor>,
     pub created_at: String,
     pub updated_at: String,
 }

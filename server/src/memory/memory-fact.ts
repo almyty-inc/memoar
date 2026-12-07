@@ -1,4 +1,5 @@
-import type { Annotation } from "../../libs/canonical/src/generated.js";
+import type { Annotation, AnnotationAuthor } from "../../libs/canonical/src/generated.js";
+import { noteText, type NoteKind } from "../annotations/note-text.js";
 
 /** What a fact is about. The first four are what distillation produces. */
 export const MEMORY_FACT_KINDS = ["decision", "solution", "environment", "convention", "fact"] as const;
@@ -19,8 +20,23 @@ export interface MemoryFact {
   turnStart: number | null;
   turnEnd: number | null;
   origin: MemoryFactOrigin;
+  /** Every note and summary is listed, so a reader can tell which this is. */
+  noteKind: NoteKind;
+  turnId?: string;
+  blockId?: string;
+  /** The agent of the cited session. */
+  source: string | null;
+  /** Null for a note written before authors were recorded. */
+  author: AnnotationAuthor | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** The session a fact cites, as far as a list row needs it. */
+export interface FactSession {
+  title: string;
+  workspace: string;
+  source: string;
 }
 
 /**
@@ -59,7 +75,7 @@ export function factKind(value: Record<string, unknown>): MemoryFactKind {
 }
 
 /** The fact an annotation holds, joined to the session it cites. */
-export function toMemoryFact(annotation: Annotation, session: { title: string; workspace: string } | undefined): MemoryFact {
+export function toMemoryFact(annotation: Annotation, session: FactSession | undefined): MemoryFact {
   const value = annotation.value;
   const source = sourceOf(value);
   return {
@@ -69,10 +85,15 @@ export function toMemoryFact(annotation: Annotation, session: { title: string; w
     workspace: session?.workspace ?? text(value.workspace),
     topic: text(value.topic),
     kind: factKind(value),
-    markdown: typeof value.markdown === "string" ? value.markdown : "",
+    markdown: noteText(value),
     turnStart: turn(source.turnStart),
     turnEnd: turn(source.turnEnd),
-    origin: factOrigin(value),
+    origin: factOrigin(value) === "manual" && annotation.author?.kind === "agent" ? "agent" : factOrigin(value),
+    noteKind: annotation.kind === "summary" ? "summary" : "note",
+    ...(annotation.turnId ? { turnId: annotation.turnId } : {}),
+    ...(annotation.blockId ? { blockId: annotation.blockId } : {}),
+    source: session?.source ?? null,
+    author: annotation.author ?? null,
     createdAt: annotation.createdAt,
     updatedAt: annotation.updatedAt,
   };

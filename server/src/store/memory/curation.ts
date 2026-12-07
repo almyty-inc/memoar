@@ -2,7 +2,8 @@
 import type { Annotation, AnnotationKind } from "../../../libs/canonical/src/generated.js";
 import { uuidV7 } from "../../ids.js";
 import type { TenantContext } from "../context.js";
-import type { AnnotationStore, CollectionStore } from "../interfaces.js";
+import { isNoteKind, noteText, type NoteKind } from "../../annotations/note-text.js";
+import type { AnnotationStore, CollectionStore, NoteMatch } from "../interfaces.js";
 import type { CollectionRecord } from "../records.js";
 import type { MemorySessionStore } from "./sessions.js";
 import { copy, key, type MemoryTables } from "./tables.js";
@@ -23,9 +24,31 @@ export class MemoryAnnotationStore implements AnnotationStore {
       .map(publicAnnotation);
   }
 
+  async noteCounts(context: TenantContext, sessionIds: readonly string[]): Promise<Map<string, number>> {
+    const wanted = new Set(sessionIds);
+    const counts = new Map<string, number>();
+    for (const annotation of this.tables.annotations.values()) {
+      if (annotation.tenantId !== context.tenantId || !wanted.has(annotation.sessionId) || !isNoteKind(annotation.kind)) continue;
+      counts.set(annotation.sessionId, (counts.get(annotation.sessionId) ?? 0) + 1);
+    }
+    return counts;
+  }
+
+  async searchNotes(context: TenantContext, query: string, limit: number): Promise<NoteMatch[]> {
+    const terms = query.toLocaleLowerCase("en-US").match(/[\p{L}\p{N}_-]+/gu) ?? [];
+    if (terms.length === 0) return [];
+    return [...this.tables.annotations.values()]
+      .filter((annotation) => annotation.tenantId === context.tenantId && isNoteKind(annotation.kind))
+      .map((annotation) => ({ annotation, text: noteText(annotation.value) }))
+      .filter(({ text }) => terms.every((term) => text.toLocaleLowerCase("en-US").includes(term)))
+      .sort((left, right) => right.annotation.createdAt.localeCompare(left.annotation.createdAt) || right.annotation.id.localeCompare(left.annotation.id))
+      .slice(0, limit)
+      .map(({ annotation, text }) => ({ annotationId: annotation.id, sessionId: annotation.sessionId, kind: annotation.kind as NoteKind, text }));
+  }
+
   async createAnnotation(
     context: TenantContext,
-    input: { sessionId: string; turnId?: string; blockId?: string; kind: AnnotationKind; value: Record<string, unknown> },
+    input: Parameters<AnnotationStore["createAnnotation"]>[1],
   ): Promise<Annotation> {
     if (!await this.sessions.getSession(context, input.sessionId)) throw new Error("session_not_found");
     const now = new Date().toISOString();
@@ -39,6 +62,7 @@ export class MemoryAnnotationStore implements AnnotationStore {
       updatedAt: now,
       ...(input.turnId ? { turnId: input.turnId } : {}),
       ...(input.blockId ? { blockId: input.blockId } : {}),
+      ...(input.author ? { author: { ...input.author } } : {}),
     };
     this.tables.annotations.set(key(context.tenantId, annotation.id), annotation);
     return publicAnnotation(annotation);

@@ -1,7 +1,7 @@
 import { BadRequestException, Controller, Delete, Get, HttpCode, Inject, Injectable, NotFoundException, Param, ParseUUIDPipe, Query, Res } from "@nestjs/common";
 import type { Response } from "express";
 import { CONTRACT_VERSION, type Session } from "../libs/canonical/src/generated.js";
-import type { ArchivedSession, SessionFilter, SessionHeader, SessionStats, SessionStore, SessionTurnPage, TenantContext } from "./archive-store.js";
+import type { AnnotationStore, ArchivedSession, SessionFilter, SessionHeader, SessionStats, SessionStore, SessionTurnPage, TenantContext } from "./archive-store.js";
 import { headerOf } from "./store/session-header.js";
 import { SessionLineage } from "./store/lineage.js";
 import { renderSessionHtml } from "./session-html.js";
@@ -10,6 +10,7 @@ import { linksFor, type SessionLinks } from "./session-links.js";
 export { renderSessionHtml };
 import { Tenant } from "./auth.js";
 import { sourceLabel } from "./source-labels.js";
+import { withNoteCounts } from "./session-note-counts.js";
 import { ARCHIVE_STORE } from "./tokens.js";
 
 function positiveInt(value: string | undefined, fallback: number, maximum: number): number {
@@ -101,7 +102,7 @@ function chunkBody(page: SessionTurnPage, offset: number, links: SessionLinks = 
 
 @Injectable()
 export class SessionsService {
-  constructor(@Inject(ARCHIVE_STORE) private readonly store: SessionStore) {}
+  constructor(@Inject(ARCHIVE_STORE) private readonly store: SessionStore & AnnotationStore) {}
 
   async list(context: TenantContext, query: Record<string, string | undefined>): Promise<Record<string, unknown>> {
     const workspaces = queryTerms((query as Record<string, unknown>).workspace);
@@ -121,7 +122,8 @@ export class SessionsService {
     const page = await this.store.listSessionHeaders(context, { ...filter, excludeIds: lineage.hidden() });
     // The total, so a reader can be told how many sessions there are rather
     // than only how many arrived in this page.
-    return { items: page.items.map((item) => linkedSummary(item, linksFor(lineage, item))), total: page.total, nextCursor: page.nextCursor };
+    const items = await withNoteCounts(this.store, context, page.items.map((item) => linkedSummary(item, linksFor(lineage, item))));
+    return { items, total: page.total, nextCursor: page.nextCursor };
   }
 
   private async lineage(context: TenantContext): Promise<SessionLineage> {
@@ -142,7 +144,9 @@ export class SessionsService {
       const header = headers.get(id);
       return header ? [linkedSummary(header, linksFor(lineage, header))] : [];
     });
-    return { chain: summaries(chain), subagents: summaries(subagents) };
+    const parts = summaries(chain);
+    const counted = await withNoteCounts(this.store, context, [...parts, ...summaries(subagents)]);
+    return { chain: counted.slice(0, parts.length), subagents: counted.slice(parts.length) };
   }
 
   /** What a list filter offers: every agent and project in the archive, not in one page. */
@@ -162,9 +166,10 @@ export class SessionsService {
       excludeIds: lineage.hidden(),
     });
     const groups = new Map<string, Record<string, unknown>[]>();
-    for (const session of page.items) {
+    const rows = await withNoteCounts(this.store, context, page.items.map((session) => linkedSummary(session, linksFor(lineage, session))));
+    for (const [index, session] of page.items.entries()) {
       const date = session.updatedAt.slice(0, 10);
-      groups.set(date, [...(groups.get(date) ?? []), linkedSummary(session, linksFor(lineage, session))]);
+      groups.set(date, [...(groups.get(date) ?? []), rows[index]!]);
     }
     return {
       groups: [...groups].map(([date, sessions]) => ({ date, sessions })),
