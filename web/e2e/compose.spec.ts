@@ -150,10 +150,16 @@ async function signIn(page: Page): Promise<void> {
   await expect(page.getByText('Demo archive', { exact: true })).toHaveCount(0);
 }
 
+/** Enter on a query in the sidebar's search box opens the Search page with it. */
+async function searchAll(page: Page, query: string): Promise<void> {
+  const box = page.getByRole('combobox', { name: 'Search or jump to' });
+  await box.fill(query);
+  await box.press('Enter');
+  await expect(page.getByRole('searchbox', { name: 'Search sessions' })).toHaveValue(query);
+}
+
 async function openFixture(page: Page): Promise<void> {
-  await page.getByRole('link', { name: 'Search', exact: true }).click();
-  const search = page.getByRole('searchbox', { name: 'Search sessions' });
-  await search.fill('parent reference');
+  await searchAll(page, 'parent reference');
   const result = page.locator('.result-row').first();
   await expect(result).toBeVisible();
   await result.click();
@@ -250,10 +256,8 @@ test.describe('Memoar live Compose browser acceptance', () => {
 
   test('renders live search highlighting, aggregations, and realized retrieval mode', async ({ page }) => {
     await signIn(page);
-    await page.getByRole('link', { name: 'Search', exact: true }).click();
-    const search = page.getByRole('searchbox', { name: 'Search sessions' });
     const responsePromise = page.waitForResponse((response) => response.url().includes('/v1/search?') && response.request().method() === 'GET');
-    await search.fill('parent reference');
+    await searchAll(page, 'parent reference');
     const response = await responsePromise;
     expect(response.ok()).toBeTruthy();
     await expect(page.locator('.result-row').first()).toBeVisible();
@@ -399,14 +403,18 @@ test.describe('Memoar live Compose browser acceptance', () => {
     expect(items.find((item) => item.id === transfer.id)?.status).toBe('pending');
   });
 
-  test('jumps to a session from the command palette and moves with j and k', async ({ page }) => {
+  test('jumps to a session from the search box and moves with j and k', async ({ page }) => {
     await signIn(page);
     await page.keyboard.press('ControlOrMeta+k');
-    const palette = page.getByRole('dialog', { name: 'Command palette' });
-    await expect(palette).toBeVisible();
-    await page.getByRole('combobox', { name: 'Command' }).fill(fixtureTitle.slice(0, 12));
+    const box = page.getByRole('combobox', { name: 'Search or jump to' });
+    await expect(box).toBeFocused();
+    await box.fill(fixtureTitle.slice(0, 12));
+    const results = page.getByRole('listbox', { name: 'Results' });
+    await expect(results.getByRole('option').first()).toContainText('Search all sessions for');
+    // The first row opens the Search page. The next is the session itself.
+    await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
-    await expect(palette).toHaveCount(0);
+    await expect(box).toHaveAttribute('aria-expanded', 'false');
     await expect(page).toHaveURL(/\/sessions\//);
 
     // The list and the transcript are both live: j moves the selection and

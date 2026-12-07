@@ -44,6 +44,44 @@ export function fuzzyScore(query: string, text: string): number | null {
   return score / needle.length >= 2.5 ? score : null;
 }
 
+/** Results that need a request, such as full-text session search. */
+export type LiveSource = (query: string, signal: AbortSignal) => Promise<Command[]>;
+
+/**
+ * The order the search box lists its groups in: the full Search page for the
+ * query first, so Enter on a query opens it, then what was found, then the
+ * places and actions. A group not named here follows in the order it ranked.
+ */
+export const GROUP_ORDER = ['Search', 'Sessions', 'Projects', 'Memory', 'This session', 'Go to', 'Theme'];
+
+/** At most this many results per group, so one group cannot push out the rest. */
+const PER_GROUP = 8;
+
+/**
+ * Ranked commands and live results as the box lists them: one block per
+ * group in `GROUP_ORDER`, a live result after the ranked ones of its group,
+ * and a result found both ways listed once.
+ */
+export function arrange(ranked: readonly Command[], live: readonly Command[]): Command[] {
+  const seen = new Set<string>();
+  const groups = new Map<string, Command[]>();
+  for (const command of [...ranked, ...live]) {
+    if (seen.has(command.id)) continue;
+    seen.add(command.id);
+    const list = groups.get(command.group) ?? [];
+    if (list.length < PER_GROUP) list.push(command);
+    groups.set(command.group, list);
+  }
+  const position = (group: string) => {
+    const index = GROUP_ORDER.indexOf(group);
+    return index < 0 ? GROUP_ORDER.length : index;
+  };
+  return [...groups.entries()]
+    .map(([group, list], index) => ({ group, list, index }))
+    .sort((left, right) => (position(left.group) - position(right.group)) || (left.index - right.index))
+    .flatMap(({ list }) => list);
+}
+
 /** The commands that match, best first, groups kept together in order of their best member. */
 export function rank(commands: Command[], query: string, limit = 60): Command[] {
   const typed = query.trim();

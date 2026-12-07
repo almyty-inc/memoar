@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { memoarApi } from '../lib/api';
 import type { ProjectList, ProjectPatch } from '../lib/api/client-projects';
 import { groupProjects, type ProjectSummary } from '../lib/project-index';
-import { setProjectOverrides } from '../lib/projects';
+import { setKnownWorkspaces, setProjectOverrides } from '../lib/projects';
 
 export interface ProjectsState {
   /** Null until the archive has answered. */
@@ -30,6 +30,7 @@ export function useProjects(enabled: boolean, refresh: unknown, load: LoadProjec
     load().then((loaded) => {
       if (!active) return;
       setProjectOverrides(loaded.overrides);
+      setKnownWorkspaces(loaded.paths.map((entry) => entry.path));
       setList(loaded);
     }).catch(() => undefined);
     return () => { active = false; };

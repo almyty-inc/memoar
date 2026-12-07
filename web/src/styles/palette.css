@@ -1,20 +1,5 @@
-/* The command palette: a card over a soft scrim. */
+/* The search box's results: grouped rows in the card under the box (shell.css). */
 
-.palette-backdrop { position: fixed; inset: 0; z-index: 150; display: grid; place-items: start center; padding: 14vh var(--sp-5) var(--sp-5); background: rgb(16 24 39 / 28%); backdrop-filter: blur(3px); animation: fade-in var(--t-fast) var(--ease); }
-.palette {
-  display: flex;
-  flex-direction: column;
-  width: min(100%, 640px);
-  max-height: min(70vh, 540px);
-  overflow: hidden;
-  background: var(--bg);
-  border-radius: var(--r-card);
-  box-shadow: var(--shadow-pop);
-  animation: pop-in var(--t-med) var(--ease);
-}
-.palette-input { display: flex; gap: var(--sp-3); align-items: center; height: 56px; padding: 0 var(--sp-5); color: var(--text-2); border-bottom: 1px solid var(--line); }
-.palette-input input { flex: 1; height: 100%; padding: 0; background: transparent; border: 0; font-size: 16px; font-weight: var(--fw-medium); }
-.palette-input input:hover, .palette-input input:focus-visible { box-shadow: none; border: 0; }
 .palette-list { flex: 1; overflow-y: auto; padding: var(--sp-3); overscroll-behavior: contain; }
 .palette-group { padding: var(--sp-3) var(--sp-4) var(--sp-1); color: var(--text-2); font-size: var(--fs-meta); font-weight: var(--fw-bold); }
 .palette-option { display: flex; gap: var(--sp-4); align-items: center; height: 40px; padding: 0 var(--sp-4); border-radius: 10px; font-weight: var(--fw-medium); cursor: pointer; transition: background-color 80ms var(--ease); }

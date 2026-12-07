@@ -1,7 +1,7 @@
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { isPlainClick } from '../../components/Shell';
 import { formatDate, formatTime, plural } from '../../components/ui';
-import { compactionLabel, hasRelations } from '../../lib/relations';
+import { hasRelations } from '../../lib/relations';
 import type { RelatedSessions, SessionSummary } from '../../lib/types';
 
 function SessionLink({ id, onOpen, children }: { id: string; onOpen: (id: string) => void; children: ReactNode }) {
@@ -41,7 +41,9 @@ export function SessionRelations({ session, load, onOpen }: {
     return () => { active = false; };
   }, [linked, load, session.id]);
 
-  if (!linked && !session.compactionCount) return null;
+  // Compactions are a figure in the stats strip. This section is only the
+  // way to the linked sessions, so it shows only when there are some.
+  if (!linked) return null;
   const chain = related?.chain ?? [];
   const position = chain.findIndex((part) => part.id === session.id);
   const earlier = position > 0 ? chain[position - 1] : undefined;
@@ -53,10 +55,9 @@ export function SessionRelations({ session, load, onOpen }: {
       {session.parentSessionId ? (
         <p>Subagent session. <SessionLink id={session.parentSessionId} onOpen={onOpen}>Open the session that ran it</SessionLink></p>
       ) : null}
-      {chain.length > 1 || session.compactionCount ? (
+      {chain.length > 1 ? (
         <p className="session-relations-chain">
-          {session.compactionCount ? <span>{compactionLabel(session.compactionCount)}</span> : null}
-          {chain.length > 1 ? <span>Part {position + 1} of {chain.length}</span> : null}
+          <span>Part {position + 1} of {chain.length}</span>
           {earlier ? <SessionLink id={earlier.id} onOpen={onOpen}>Earlier part</SessionLink> : null}
           {later ? <SessionLink id={later.id} onOpen={onOpen}>Later part</SessionLink> : null}
         </p>

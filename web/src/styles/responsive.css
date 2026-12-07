@@ -6,8 +6,6 @@
   .split-has-selection .split-list { display: none; }
   .split-empty .split-detail { display: none; }
   .session-back { display: inline-grid; }
-  .session-header { flex-direction: column; }
-  .session-side { justify-items: start; }
 }
 
 @media (max-width: 900px) {
@@ -37,12 +35,13 @@
   .topbar { position: sticky; top: 0; z-index: 20; display: flex; gap: var(--sp-3); align-items: center; height: 56px; padding: 0 var(--sp-4); background: var(--side); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
   .menu-button { display: inline-grid; }
   .topbar-search { margin-left: auto; }
+  .search-pop { left: 8px; width: calc(100vw - 16px); }
   .main-content, .main-content:has(> .split) { padding: 0 8px 8px; }
   .split { height: calc(100vh - 64px); }
   .page { min-height: calc(100vh - 64px); padding: 22px 18px 32px; }
   .page-header h1 { font-size: 22px; }
   .session-header { padding: 18px 18px 14px; }
-  .session-header h1 { font-size: 21px; }
+  .session-title, .session-header-compact .session-title { font-size: 21px; }
   .session-actions { flex-wrap: wrap; }
   .session-body { padding: 16px 18px 36px; }
   .turn-user .turn-body { max-width: 92%; }

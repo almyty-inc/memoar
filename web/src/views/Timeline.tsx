@@ -188,7 +188,7 @@ export function TimelineView({ groups, machines, archived, asOf, selectedId, ini
                           {friendlyDate(item.date, asOf)} <span>{plural(item.count, 'session')}</span>
                         </div>
                       ) : (
-                        <SelectableRow id={item.session.id} title={item.session.title} checked={selection.has(item.session.id)} selecting={selection.selected.size > 0} onToggle={selection.toggle}>
+                        <SelectableRow id={item.session.id} title={item.session.title} checked={selection.has(item.session.id)} selecting={selection.selected.size > 0} open={selectedIndex === virtualItem.index} onToggle={selection.toggle}>
                           <SessionRow
                             session={item.session}
                             machineName={item.session.machineId ? machineNames.get(item.session.machineId) : undefined}

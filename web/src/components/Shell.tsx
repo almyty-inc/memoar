@@ -1,6 +1,7 @@
 import { ChevronsUpDown, FolderGit2, Menu as MenuIcon, Search, X } from 'lucide-react';
 import type { ProjectLink } from '../app/commands';
-import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type MouseEvent, type ReactNode } from 'react';
+import { focusSearchBox } from './CommandPalette';
 import { shortcutLabel } from '../lib/platform';
 import { pathForRoute } from '../lib/routes';
 import type { CurrentUser, ViewId } from '../lib/types';
@@ -13,7 +14,8 @@ import { IconButton, cn } from './ui';
 const NAV: Array<{ view: ViewId; label: string; also?: ViewId[] }> = [
   { view: 'timeline', label: 'Sessions', also: ['session', 'import'] },
   { view: 'projects', label: 'Projects', also: ['project'] },
-  { view: 'search', label: 'Search' },
+  // Search has no item of its own. The box above the list is the one way in,
+  // and Enter there opens the Search page.
   { view: 'memory', label: 'Memory' },
   { view: 'agents', label: 'Connect agents' },
   { view: 'collections', label: 'Collections' },
@@ -35,7 +37,12 @@ export function isPlainClick(event: MouseEvent): boolean {
   return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 }
 
-export function Shell({ view, user, children, onNavigate, onOpenPalette, sessionCount, memoryCount, agents = [], onAgent, onSignOut, projects = [], projectCount, onProject }: {
+/** Narrow enough that the sidebar is a drawer. Matches responsive.css. */
+function drawerLayout(): boolean {
+  return typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 760px)').matches;
+}
+
+export function Shell({ view, user, children, onNavigate, search, sessionCount, memoryCount, agents = [], onAgent, onSignOut, projects = [], projectCount, onProject }: {
   /** The most recently active projects, for quick access. */
   projects?: ProjectLink[];
   /** Projects in the archive, shown beside the Projects destination. */
@@ -46,8 +53,11 @@ export function Shell({ view, user, children, onNavigate, onOpenPalette, session
   user: CurrentUser | null;
   children: ReactNode;
   onNavigate: (view: ViewId) => void;
-  /** Cmd-K, or Ctrl-K off Apple platforms. Without it, Cmd-K goes to search. */
-  onOpenPalette?: () => void;
+  /**
+   * The search box at the top of the sidebar. Cmd-K, Ctrl-K and / focus it.
+   * Without it those keys open the Search page.
+   */
+  search?: ReactNode;
   /** Sessions in the archive, shown beside the Sessions destination. */
   sessionCount?: number;
   /** Memory files and saved facts, shown beside the Memory destination. */
@@ -60,29 +70,41 @@ export function Shell({ view, user, children, onNavigate, onOpenPalette, session
   onSignOut?: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  // A result picked in the search box moves to another screen. The drawer
+  // it was typed in closes with it.
+  const [drawerView, setDrawerView] = useState(view);
+  if (drawerView !== view) {
+    setDrawerView(view);
+    setMenuOpen(false);
+  }
 
-  // Cmd-K and Ctrl-K open the palette everywhere. / goes to transcript search
-  // unless it is being typed.
+  // Puts focus in the search box, opening the drawer first on a narrow
+  // window. Without a box the Search page stands in.
+  const openSearch = useCallback(() => {
+    if (!search) { onNavigate('search'); return; }
+    if (drawerLayout()) setMenuOpen(true);
+    if (!focusSearchBox()) window.requestAnimationFrame(() => focusSearchBox());
+  }, [onNavigate, search]);
+
+  // Cmd-K, Ctrl-K, and / unless it is being typed, go to the search box
+  // everywhere. A dialog keeps its keys.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const commandK = (event.metaKey || event.ctrlKey) && event.key.toLocaleLowerCase() === 'k';
       const slash = event.key === '/' && !event.metaKey && !event.ctrlKey && !isTyping(event.target);
       if (!commandK && !slash) return;
-      if (slash && document.querySelector('[aria-modal="true"]')) return;
+      if (document.querySelector('[aria-modal="true"]')) return;
       event.preventDefault();
-      if (commandK && onOpenPalette) { onOpenPalette(); return; }
-      if (view === 'search') document.querySelector<HTMLInputElement>('#search-input')?.focus();
-      else onNavigate('search');
+      openSearch();
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [onNavigate, onOpenPalette, view]);
+  }, [openSearch]);
 
   const navigate = (next: ViewId) => {
     onNavigate(next);
     setMenuOpen(false);
   };
-  const openPalette = () => { setMenuOpen(false); if (onOpenPalette) onOpenPalette(); else navigate('search'); };
 
   return (
     <div className="app-shell">
@@ -97,10 +119,12 @@ export function Shell({ view, user, children, onNavigate, onOpenPalette, session
           </IconButton>
         </div>
 
-        <button className="sidebar-search" type="button" aria-keyshortcuts="Meta+K Control+K" onClick={openPalette}>
-          <span>Search or jump to</span>
-          <kbd aria-hidden="true">{shortcutLabel('K')}</kbd>
-        </button>
+        {search ?? (
+          <button className="sidebar-search" type="button" aria-keyshortcuts="Meta+K Control+K" onClick={openSearch}>
+            <span>Search or jump to</span>
+            <kbd aria-hidden="true">{shortcutLabel('K')}</kbd>
+          </button>
+        )}
 
         <nav className="sidebar-nav" aria-label="Sections">
           {NAV.map((item) => {
@@ -181,7 +205,7 @@ export function Shell({ view, user, children, onNavigate, onOpenPalette, session
             <MenuIcon size={18} />
           </IconButton>
           <Wordmark size={20} />
-          <IconButton className="topbar-search" label="Search or run a command" onClick={openPalette}>
+          <IconButton className="topbar-search" label="Search or jump to" onClick={openSearch}>
             <Search size={17} />
           </IconButton>
         </header>
