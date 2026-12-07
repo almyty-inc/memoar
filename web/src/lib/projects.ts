@@ -64,6 +64,22 @@ export function setProjectOverrides(list: readonly ProjectOverride[]): void {
   for (const item of list) for (const alias of item.aliases) aliasOf.set(normalise(alias), item.key);
 }
 
+let encodedHome = new Map<string, string>();
+
+/**
+ * The folders the archive knows by their real path. A Claude Code folder
+ * whose encoded name is one of them, `-workspace-app` for `/workspace/app`,
+ * then belongs to that folder's project rather than to a second one.
+ */
+export function setKnownWorkspaces(paths: Iterable<string>): void {
+  encodedHome = new Map();
+  for (const path of paths) {
+    if (isNoProject(path)) continue;
+    const key = detectProject(path).key;
+    if (!encodedDirOf(key)) encodedHome.set(claudeProjectDirName(normalise(path)), key);
+  }
+}
+
 export function projectOverride(key: string): ProjectOverride | undefined {
   return overrides.get(key);
 }
@@ -98,6 +114,26 @@ function decodeClaudeDir(name: string): string {
   return name.split('-').filter(Boolean).at(-1) ?? name;
 }
 
+/** A folder Claude Code names after a path, `-workspace-memoar`. */
+function isEncodedDir(segment: string): boolean {
+  return segment.length > 1 && segment.startsWith('-');
+}
+
+/**
+ * A folder name a reader can recognise. An encoded Claude Code folder is
+ * decoded to the folder it stands for, so "-workspace-session-1" reads
+ * "session-1". Every other name is kept as it is.
+ */
+export function readableFolder(segment: string): string {
+  return isEncodedDir(segment) ? decodeClaudeDir(segment) : segment;
+}
+
+/** The encoded Claude Code folder a project key ends in, if it does. */
+export function encodedDirOf(key: string): string | null {
+  const leaf = segmentsOf(key).at(-1);
+  return leaf && isEncodedDir(leaf) ? leaf : null;
+}
+
 interface Detected { key: string; name: string; context?: string }
 
 /** The project a folder belongs to, from the path alone. */
@@ -121,14 +157,17 @@ export function detectProject(workspace: string): Detected {
     if (repo) return { key: join(segments.slice(0, repoIndex + 1), absolute), name: repo, ...(tree ? { context: `worktree ${tree}` } : {}) };
   }
   // Claude Code files sessions under the path with every slash made a dash.
-  if (leaf.startsWith('-') && /^-(users|home)-/iu.test(leaf)) return { key: path, name: decodeClaudeDir(leaf) };
+  // That folder is the project, whatever sits inside it, such as a session
+  // file named by its id.
+  const encoded = segments.findLastIndex(isEncodedDir);
+  if (encoded >= 0) return { key: join(segments.slice(0, encoded + 1), absolute), name: decodeClaudeDir(segments[encoded]!) };
   const parent = segments.at(-2);
   if (parent && GENERIC.has(leaf.toLocaleLowerCase())) return { key: join(segments.slice(0, -1), absolute), name: parent, context: leaf };
   if (slugLike(leaf)) {
     // Agent task folders, named after the request: one project per folder
     // that holds them, so a hundred tasks are not a hundred projects.
     const holder = join(segments.slice(0, -1), absolute) || '/';
-    return { key: `${holder}/*`, name: 'Agent tasks', context: parent ?? leaf };
+    return { key: `${holder}/*`, name: 'Agent tasks', ...(parent ? { context: parent } : {}) };
   }
   return { key: path, name: leaf };
 }
@@ -137,7 +176,9 @@ export function detectProject(workspace: string): Detected {
 export function projectOf(workspace: string): Project {
   const detected = detectProject(workspace);
   const path = isNoProject(workspace) ? NO_PROJECT_LABEL : workspace;
-  const merged = aliasOf.get(normalise(workspace)) ?? aliasOf.get(detected.key);
+  const encoded = encodedDirOf(detected.key);
+  const home = encoded ? encodedHome.get(encoded) : undefined;
+  const merged = aliasOf.get(normalise(workspace)) ?? aliasOf.get(detected.key) ?? (home ? aliasOf.get(home) ?? home : undefined);
   const key = merged ?? detected.key;
   const override = overrides.get(key);
   const detectedName = merged ? detectProject(key).name : detected.name;

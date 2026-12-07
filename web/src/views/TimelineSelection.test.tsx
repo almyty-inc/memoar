@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -97,5 +100,34 @@ describe('selecting sessions in the list', () => {
     expect(create).toHaveBeenCalledWith('Fresh', '');
     expect(add).toHaveBeenCalledWith('c-new', ['c']);
     expect(await screen.findByText('Added 1 session to Fresh.')).toBeInTheDocument();
+  });
+});
+
+describe('the checkbox over the agent mark', () => {
+  const rowOf = (title: string) => screen.getByRole('checkbox', { name: `Select ${title}` }).closest('.selectable-row');
+
+  it('leaves the open row its agent mark until something is selected', async () => {
+    const user = userEvent.setup();
+    view({ selectedId: 'b' });
+    expect(rowOf('Session b')).toHaveClass('is-open');
+    expect(rowOf('Session b')).not.toHaveClass('is-selecting');
+    expect(rowOf('Session a')).not.toHaveClass('is-open');
+
+    await user.click(screen.getByRole('checkbox', { name: 'Select Session a' }));
+    for (const title of ['Session a', 'Session b', 'Session c']) expect(rowOf(title)).toHaveClass('is-selecting');
+  });
+
+  it('shows on hover or keyboard focus for other rows, and never for the open row by itself', () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../styles/collections.css'), 'utf8');
+    const rules = [...css.matchAll(/([^{}]*)\{\s*opacity: 1;\s*\}/gu)].map((match) => match[1]!.replaceAll(/\/\*[\s\S]*?\*\//gu, ''));
+    const selectors = (rules.find((rule) => rule.includes('.row-check')) ?? '').split(',').map((part) => part.trim());
+    expect(selectors).toEqual([
+      '.selectable-row:not(.is-open):hover .row-check',
+      '.selectable-row:not(.is-open):has(:focus-visible) .row-check',
+      '.selectable-row.is-selecting .row-check',
+      '.row-check:hover',
+      '.row-check:has(:focus-visible)',
+    ]);
+    expect(css).toMatch(/\.row-check \{[^}]*opacity: 0;/u);
   });
 });

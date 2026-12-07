@@ -43,7 +43,13 @@
 .selectable-row { position: relative; }
 .row-check { position: absolute; z-index: 1; top: 15px; left: 15px; display: grid; place-items: center; width: 26px; height: 26px; background: var(--bg); border-radius: 8px; opacity: 0; transition: opacity var(--t-fast) var(--ease); }
 .row-check input { width: 16px; height: 16px; margin: 0; cursor: pointer; }
-.selectable-row:hover .row-check, .selectable-row.is-selecting .row-check, .row-check:focus-within { opacity: 1; }
+/* Shown on hover and keyboard focus in the row, and always in selection mode.
+   The open row keeps its agent mark unless the pointer is on the box itself. */
+.selectable-row:not(.is-open):hover .row-check,
+.selectable-row:not(.is-open):has(:focus-visible) .row-check,
+.selectable-row.is-selecting .row-check,
+.row-check:hover,
+.row-check:has(:focus-visible) { opacity: 1; }
 .selectable-row.is-selected .session-row { background: var(--accent-soft); }
 
 /* The list header's one column is as wide as the list, not as wide as the row

@@ -1,10 +1,11 @@
 import { ArrowLeft, FolderGit2, GitBranch, MoreHorizontal } from 'lucide-react';
 import { openProject } from '../../app/project-nav';
 import { agentTone } from '../../components/AgentMark';
-import { Menu } from '../../components/Menu';
+import { Menu, type MenuItem } from '../../components/Menu';
 import { Button, IconButton, cn, formatDate, formatTime } from '../../components/ui';
 import { projectOf } from '../../lib/projects';
 import type { SessionStats, SessionSummary } from '../../lib/types';
+import { useWidth } from './use-width';
 
 /** When it started, and when it ended if that was another moment. */
 function when(stats: SessionStats, session: SessionSummary): string {
@@ -17,10 +18,21 @@ function when(stats: SessionStats, session: SessionSummary): string {
 }
 
 /**
- * Which project, the title and when. The project is the first and largest
- * chip because it is the first question a reader has, and it opens the
- * project's page. The three actions a reader reaches for are buttons with
- * their key in the tooltip. The rest sit behind More.
+ * How many of the secondary actions keep a button at a header width. Below
+ * 900 pixels Save to memory and Export move into More, below 640 Share does
+ * too. Continue in… and More always stay. Unmeasured counts as wide.
+ */
+export function visibleActions(width: number | null): 'all' | 'share' | 'none' {
+  if (width === null || width >= 900) return 'all';
+  return width >= 640 ? 'share' : 'none';
+}
+
+/**
+ * Which project, the title and when. The top row holds the chips, which wrap
+ * across the width, and the actions on the right. The title has the whole
+ * width below them, and the date range sits under it. The project is the
+ * first and largest chip because it is the first question a reader has, and
+ * it opens the project's page. Actions that do not fit move into More.
  */
 export function SessionHeader({ session, stats, machineName, busyAction, pinned, collectionsAvailable, showThinking, onShowThinking, onBack, onShare, onExport, onConvert, onPack, onCollection, onPin, onCopyId, onDelete, onSaveToMemory }: {
   session: SessionSummary;
@@ -43,11 +55,19 @@ export function SessionHeader({ session, stats, machineName, busyAction, pinned,
   /** Opens Save to memory. Optional so callers without it still render. */
   onSaveToMemory?: (() => void) | undefined;
 }) {
+  const [headerRef, width] = useWidth<HTMLElement>();
+  const shown = visibleActions(width);
   const project = projectOf(session.workspace);
   const models = stats.models.length ? stats.models : session.model ? [session.model] : [];
+  const exporting = busyAction === 'export';
+  const moved: MenuItem[] = [
+    ...(shown !== 'all' && onSaveToMemory ? [{ label: 'Save to memory', onSelect: onSaveToMemory }] : []),
+    ...(shown === 'none' ? [{ label: 'Share', onSelect: onShare }] : []),
+    ...(shown !== 'all' ? [{ label: exporting ? 'Exporting' : 'Export', onSelect: onExport, disabled: exporting }] : []),
+  ];
   return (
-    <header className="session-header">
-      <div className="session-header-main">
+    <header ref={headerRef} className={cn('session-header', shown !== 'all' && 'session-header-compact')}>
+      <div className="session-header-top">
         <IconButton className="session-back" label="Back to sessions" title="Back to sessions (Esc)" onClick={onBack}><ArrowLeft size={16} /></IconButton>
         <div className="session-tags">
           <button type="button" className="tag project-tag" title={`${project.path}. Open the project`} onClick={() => openProject(project.key)}>
@@ -62,21 +82,18 @@ export function SessionHeader({ session, stats, machineName, busyAction, pinned,
           {machineName ? <span className="tag">{machineName}</span> : null}
           {pinned ? <span className="tag">Pinned</span> : null}
         </div>
-        <h1>{session.title}</h1>
-        <p className="session-meta"><span>{when(stats, session)}</span></p>
-      </div>
-      <div className="session-side">
         <div className="session-actions" role="group" aria-label="Session actions">
-          {onSaveToMemory ? <Button size="sm" title="Save to memory (m)" onClick={onSaveToMemory}>Save to memory</Button> : null}
-          <Button size="sm" title="Share (s)" onClick={onShare}>Share</Button>
-          <Button size="sm" title="Export (e)" disabled={busyAction === 'export'} onClick={onExport}>
-            {busyAction === 'export' ? 'Exporting' : 'Export'}
-          </Button>
+          {shown === 'all' && onSaveToMemory ? <Button size="sm" title="Save to memory (m)" onClick={onSaveToMemory}>Save to memory</Button> : null}
+          {shown !== 'none' ? <Button size="sm" title="Share (s)" onClick={onShare}>Share</Button> : null}
+          {shown === 'all' ? (
+            <Button size="sm" title="Export (e)" disabled={exporting} onClick={onExport}>{exporting ? 'Exporting' : 'Export'}</Button>
+          ) : null}
           <Button size="sm" variant="primary" title="Continue in another agent (c)" onClick={onConvert}>Continue in…</Button>
           <Menu
             label="More actions"
             trigger={<MoreHorizontal size={15} aria-hidden="true" />}
             items={[
+              ...moved,
               { label: 'Preview context pack', onSelect: onPack },
               { label: collectionsAvailable ? 'Add to collection' : 'Add to collection (none yet)', onSelect: onCollection, disabled: !collectionsAvailable },
               { label: pinned ? 'Unpin session' : 'Pin session', onSelect: onPin, disabled: busyAction === 'pin' },
@@ -85,6 +102,10 @@ export function SessionHeader({ session, stats, machineName, busyAction, pinned,
             ]}
           />
         </div>
+      </div>
+      <h1 className="session-title">{session.title}</h1>
+      <div className="session-header-foot">
+        <p className="session-meta"><span>{when(stats, session)}</span></p>
         <label className="thinking-control" title="Show thinking (t)">
           <input type="checkbox" checked={showThinking} onChange={(event) => onShowThinking(event.target.checked)} />
           Show thinking
