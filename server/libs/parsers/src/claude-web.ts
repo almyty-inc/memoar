@@ -35,7 +35,7 @@ function role(message: Record<string, unknown>): Turn["role"] {
 function ordered(messages: Record<string, unknown>[]): Record<string, unknown>[] {
   const index = (message: Record<string, unknown>) => (typeof message.index === "number" ? message.index : Number.MAX_SAFE_INTEGER);
   return [...messages].sort((left, right) => index(left) - index(right)
-    || String(left.created_at ?? "").localeCompare(String(right.created_at ?? "")));
+    || (stringValue(left, "created_at") ?? "").localeCompare(stringValue(right, "created_at") ?? ""));
 }
 
 export class ClaudeWebParser implements VersionedParser {
