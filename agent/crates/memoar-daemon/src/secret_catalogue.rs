@@ -257,7 +257,7 @@ pub(crate) const SECRET_CATALOGUE: &[SecretRule] = &[
         "url-credentials",
         ConnectionString,
         true,
-        r#"\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?|mssql|sqlserver|clickhouse|cockroachdb|https?|s?ftp|smtps?|ldaps?|ssh|git)://(?<user>[^:/@ \t\r\n"'\\\[\]]{0,256}):(?<secret>[^@/ \t\r\n"'\\\[\]]{1,256})@"#,
+        r#"\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?|mssql|sqlserver|clickhouse|cockroachdb|https?|s?ftp|smtps?|ldaps?|ssh|git)://(?<user>[^:/@ \t\r\n"'\\\[\]]{0,256}):(?<secret>[^@/ \t\r\n"'\\\[\]]{1,256})@(?<host>\[[0-9A-Fa-f:.]{1,64}\]|[^/:?#@ \t\r\n"'\\\[\]]{0,256})"#,
         ValueCheck::UrlPassword,
     ),
     checked(

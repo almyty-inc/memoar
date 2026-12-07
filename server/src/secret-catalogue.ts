@@ -148,11 +148,12 @@ export const SECRET_CATALOGUE: readonly SecretRule[] = [
     // Brackets are excluded, as in every value class here, so a token an
     // earlier rule replaced with a marker is not masked and counted twice.
     // A password that repeats the user (`postgres:postgres`), is a local
-    // default or is a placeholder is not kept.
+    // default or is a placeholder is not kept. The host is read too: on a
+    // loopback or compose service host only a generated password is kept.
     id: "url-credentials",
     kind: "connection_string",
     caseInsensitive: true,
-    pattern: String.raw`\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?|mssql|sqlserver|clickhouse|cockroachdb|https?|s?ftp|smtps?|ldaps?|ssh|git)://(?<user>[^:/@ \t\r\n"'\\\[\]]{0,256}):(?<secret>[^@/ \t\r\n"'\\\[\]]{1,256})@`,
+    pattern: String.raw`\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?|mssql|sqlserver|clickhouse|cockroachdb|https?|s?ftp|smtps?|ldaps?|ssh|git)://(?<user>[^:/@ \t\r\n"'\\\[\]]{0,256}):(?<secret>[^@/ \t\r\n"'\\\[\]]{1,256})@(?<host>\[[0-9A-Fa-f:.]{1,64}\]|[^/:?#@ \t\r\n"'\\\[\]]{0,256})`,
     valueCheck: "url-password",
   },
   {

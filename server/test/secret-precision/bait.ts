@@ -93,6 +93,21 @@ export const BAIT_DOCS: { name: string; text: string }[] = [
     "jdbc:postgresql://localhost:5432/db?user=app&password=${DB_PASS}",
     "redis://:$REDIS_PASSWORD@cache:6379",
   ].join("\n") },
+  { name: "local development database URLs", text: [
+    // The shapes production flagged by the thousand, with made-up passwords:
+    // a loopback host, a compose service name or a templated host.
+    "DATABASE_URL=postgres://postgres:devpass123@127.0.0.1:55439/memoar_test",
+    "postgres://memoar:memoar_dev@postgres:5432/memoar",
+    "postgresql://postgres:localpw@localhost:5432/postgres",
+    "postgres://memoar_app:app_password_1@postgres:5432/memoar",
+    "postgres://grpvn:grpvn-local@db/grpvn",
+    "const url = `postgres://memoar:Memoar2026@127.0.0.1:${PORT}/memoar`;",
+    "postgres://memoar:testing123@127.0.0.1:${fixture.port}/memoar",
+    "postgres://haben:haben_dev_pw_2024@localhost:5432/haben",
+    "redis://:cachepass@redis:6379/0",
+    "mysql://app:apppass@0.0.0.0:3306/app",
+    "postgres://app:s3cretpw@${DB_HOST}:5432/app",
+  ].join("\n") },
   { name: "kubernetes and compose", text: [
     "env:",
     "  - name: DB_PASSWORD",

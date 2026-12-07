@@ -224,10 +224,23 @@
     },
     {
       "name": "Database URLs with credentials",
-      "parts": ["DATABASE_URL=postgres://app:", "fakepass", "@db.internal:5432/app\nmongodb+srv://u:", "p4ss", "@cluster0.example.net/db\nredis://:", "fakepass", "@cache:6379/0"],
-      "masked": "DATABASE_URL=postgres://app:[REDACTED]@db.internal:5432/app\nmongodb+srv://u:[REDACTED]@cluster0.example.net/db\nredis://:[REDACTED]@cache:6379/0",
+      "parts": ["DATABASE_URL=postgres://app:", "fakepass", "@db.internal:5432/app\nmongodb+srv://u:", "p4ss", "@cluster0.example.net/db\nredis://:", "fakepass", "@cache.internal:6379/0"],
+      "masked": "DATABASE_URL=postgres://app:[REDACTED]@db.internal:5432/app\nmongodb+srv://u:[REDACTED]@cluster0.example.net/db\nredis://:[REDACTED]@cache.internal:6379/0",
       "count": 3,
       "kinds": ["connection_string", "connection_string", "connection_string"]
+    },
+    {
+      "name": "Local development URLs with a typed password are not credentials",
+      "parts": ["postgres://postgres:fakepw123@127.0.0.1:55439/app\npostgres://memoar:fake_dev@postgres:5432/memoar\npostgresql://postgres:fakelocal@localhost:5432/postgres\npostgres://grpvn:fake-pw@db/grpvn\npostgres://memoar:Fake2026@127.0.0.1:${PORT}/memoar\npostgres://memoar:fakepw42@127.0.0.1:${fixture.port}/memoar\nredis://:fakecache@redis:6379\nmysql://app:fakepw99@0.0.0.0:3306/app\namqp://app:fakepw77@[::1]:5672\nredis://:fakepw55@host.docker.internal:6379\npostgres://app:fakepw11@${DB_HOST}:5432/app\npostgres://app:fakepw66@/app?host=/run/postgresql"],
+      "count": 0,
+      "kinds": []
+    },
+    {
+      "name": "A generated password on a local host is still masked",
+      "parts": ["DATABASE_URL=postgres://memoar:", "Fk9mP2vQ", "7rT4wZ1x", "@127.0.0.1:5432/memoar\nREDIS_URL=redis://:", "9f2c7e1b8d6a3f5e", "0c9b2d7a4f1e8c4f", "@redis:6379/0\nhttps://ci:", "fakeFAKE", "fake00#!", "@localhost/hook\npostgres://app:", "fake_dev", "@db.example.net/app"],
+      "masked": "DATABASE_URL=postgres://memoar:[REDACTED]@127.0.0.1:5432/memoar\nREDIS_URL=redis://:[REDACTED]@redis:6379/0\nhttps://ci:[REDACTED]@localhost/hook\npostgres://app:[REDACTED]@db.example.net/app",
+      "count": 4,
+      "kinds": ["connection_string", "connection_string", "connection_string", "connection_string"]
     },
     {
       "name": "A shell command inside a JSON line stays JSON",
