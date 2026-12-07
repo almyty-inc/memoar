@@ -61,6 +61,9 @@ suite("row level security is enforced for the runtime role", () => {
     // A device sign-in is found by its codes, and its tenant is only bound
     // when a browser approves it. It holds no session content.
     device_authorizations: "a device sign-in is found by its codes before any tenant is bound to it",
+    // A refresh is the request that has no access token yet, so the tenant is
+    // what the presented token answers. It holds no session content.
+    refresh_tokens: "a refresh token is found by its digest before the tenant it belongs to is known",
     // Which tenants a user belongs to has to be answerable before one is chosen.
     team_members: "membership is resolved by user id before a tenant is picked",
     // Consent, not content. A team read has to know which tenants have agreed

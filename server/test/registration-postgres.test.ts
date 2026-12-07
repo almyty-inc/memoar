@@ -4,6 +4,7 @@ import { AuthService } from "../src/auth/auth.service.js";
 import { TokenService } from "../src/auth/tokens.js";
 import { BrowserSessionService } from "../src/auth/browser-sessions.js";
 import { CredentialsService } from "../src/auth/credentials.service.js";
+import { RefreshTokenService } from "../src/auth/refresh-tokens.service.js";
 import { DevArchiveStore } from "../src/dev-archive-store.js";
 import { AuthIdentityEntity, UserEntity } from "../src/entities.js";
 import { dockerAvailable, PostgresFixture, startPostgres, stopPostgres } from "./helpers/postgres.js";
@@ -29,7 +30,10 @@ beforeAll(async () => {
   dataSource = await startPostgres(FIXTURE);
   const tokens = new TokenService();
   const store = new DevArchiveStore();
-  auth = new AuthService(tokens, dataSource, store, new BrowserSessionService(dataSource), new CredentialsService(tokens, dataSource, store));
+  auth = new AuthService(
+    tokens, dataSource, store, new BrowserSessionService(dataSource), new CredentialsService(tokens, dataSource, store),
+    new RefreshTokenService(tokens, dataSource),
+  );
 }, 300_000);
 
 afterAll(async () => {

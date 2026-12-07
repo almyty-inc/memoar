@@ -3,6 +3,7 @@ import { AuthService } from "../src/auth/auth.service.js";
 import { TokenService } from "../src/auth/tokens.js";
 import { BrowserSessionService } from "../src/auth/browser-sessions.js";
 import { CredentialsService } from "../src/auth/credentials.service.js";
+import { RefreshTokenService } from "../src/auth/refresh-tokens.service.js";
 import { DevArchiveStore } from "../src/dev-archive-store.js";
 
 /**
@@ -17,7 +18,9 @@ const environment = { ...process.env };
 function service(): AuthService {
   const tokens = new TokenService();
   const store = new DevArchiveStore();
-  return new AuthService(tokens, null, store, new BrowserSessionService(null), new CredentialsService(tokens, null, store));
+  return new AuthService(
+    tokens, null, store, new BrowserSessionService(null), new CredentialsService(tokens, null, store), new RefreshTokenService(tokens, null),
+  );
 }
 
 beforeEach(() => {
@@ -135,8 +138,9 @@ describe("finishing a provider sign-in", () => {
   });
 
   /** The tenant a returned redirect actually signed the browser in to. */
-  function tenantOf(redirect: string): string {
-    const token = new URLSearchParams(new URL(redirect).hash.slice(1)).get("access_token")!;
+  function tenantOf(redirect: string | { url: string }): string {
+    const url = typeof redirect === "string" ? redirect : redirect.url;
+    const token = new URLSearchParams(new URL(url).hash.slice(1)).get("access_token")!;
     return (JSON.parse(Buffer.from(token.split(".")[1]!, "base64url").toString("utf8")) as { tenantId: string }).tenantId;
   }
 
@@ -198,12 +202,26 @@ describe("finishing a provider sign-in", () => {
     ];
     vi.stubGlobal("fetch", vi.fn().mockImplementation(() => Promise.resolve(responses.shift())));
 
-    const redirect = await auth.completeOAuth("github", "a-code", state, nonce);
+    const { url: redirect, refresh } = await auth.completeOAuth("github", "a-code", state, nonce);
 
     // The redirect carries the session, so the browser lands signed in rather
     // than back on the form it just came from.
     expect(redirect).toContain("token=");
     expect(redirect).not.toContain("provider-token");
+    // The refresh token goes in a cookie on the redirect, never in the address.
+    expect(redirect).not.toContain(refresh.token);
+    expect(refresh.persistent, "nobody asked to stay signed in").toBe(false);
+  });
+
+  it("keeps the sign-in past the browser closing when the start asked to", async () => {
+    const auth = service();
+    const begun = auth.beginOAuth("github", true);
+    const state = new URL(begun.url).searchParams.get("state")!;
+    providerReplies("stays@memoar.test");
+
+    const { refresh } = await auth.completeOAuth("github", "a-code", state, begun.stateNonce);
+
+    expect(refresh.persistent).toBe(true);
   });
 
   /** A Google userinfo reply, which says whether it has checked the address. */
@@ -228,7 +246,7 @@ describe("finishing a provider sign-in", () => {
     const { state, nonce } = begin(auth, "google");
     googleReplies("verified@memoar.test", true);
 
-    expect(await auth.completeOAuth("google", "a-code", state, nonce)).toContain("access_token=");
+    expect((await auth.completeOAuth("google", "a-code", state, nonce)).url).toContain("access_token=");
   });
 
   it("does not hand somebody else's archive to an unverified address", async () => {

@@ -1,4 +1,4 @@
-import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsEmail, IsOptional, IsString, IsUUID, MaxLength, MinLength } from "class-validator";
+import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsBoolean, IsEmail, IsIn, IsOptional, IsString, IsUUID, MaxLength, MinLength } from "class-validator";
 
 import { NewPasswordRule, PASSWORD_MAX_LENGTH } from "./password-rule.js";
 
@@ -20,6 +20,12 @@ export class EmailLoginDto {
   @MinLength(10)
   @MaxLength(1024)
   password!: string;
+
+  // Whether the refresh cookie outlives the browser. Absent means no: an
+  // older client that never asked gets the shorter sign-in.
+  @IsOptional()
+  @IsBoolean()
+  staySignedIn?: boolean;
 }
 
 export class EmailRegisterDto {
@@ -35,6 +41,10 @@ export class EmailRegisterDto {
   @IsString()
   @MaxLength(120)
   displayName?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  staySignedIn?: boolean;
 }
 
 export class ChangePasswordDto {
@@ -61,6 +71,13 @@ export class CreateApiKeyDto {
   @IsString({ each: true })
   @MaxLength(120, { each: true })
   scopes!: string[];
+}
+
+/** The query of GET /auth/oauth/{provider}. A query string carries text, so the flag is spelled out. */
+export class BeginOAuthQueryDto {
+  @IsOptional()
+  @IsIn(["true", "false"])
+  staySignedIn?: "true" | "false";
 }
 
 export class IssueMachineTokenDto {

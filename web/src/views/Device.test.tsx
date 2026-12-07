@@ -158,7 +158,7 @@ describe('arriving signed out', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: /Continue with GitHub/u }));
 
-    expect(begin).toHaveBeenCalledWith('github', '/device?code=BCDF-GHJK');
+    expect(begin).toHaveBeenCalledWith('github', '/device?code=BCDF-GHJK', true);
   });
 
   it('lands there when the provider returns to the root', () => {

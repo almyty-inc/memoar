@@ -54,7 +54,25 @@ describe('the way in', () => {
     await userEvent.type(screen.getByLabelText(/Password/u), 'a-password-of-real-length');
     await userEvent.click(screen.getByRole('button', { name: /Create archive/u }));
 
-    await waitFor(() => { expect(onCreateAccount).toHaveBeenCalledWith('newcomer@example.com', 'a-password-of-real-length'); });
+    await waitFor(() => { expect(onCreateAccount).toHaveBeenCalledWith('newcomer@example.com', 'a-password-of-real-length', true); });
+  });
+
+  it('stays signed in unless asked not to, for the form and the providers alike', async () => {
+    vi.spyOn(memoarApi, 'authMethods').mockResolvedValue(methods({ oauth: ['github'] }));
+    const onSignIn = vi.fn().mockResolvedValue(undefined);
+    const onOAuth = vi.fn();
+    view({ onSignIn, onOAuth });
+
+    const remember = await screen.findByRole('checkbox', { name: 'Stay signed in' });
+    expect(remember).toBeChecked();
+    await userEvent.click(remember);
+    await userEvent.type(screen.getByLabelText(/Email/u), 'someone@example.com');
+    await userEvent.type(screen.getByLabelText(/Password/u), 'the-right-password');
+    await userEvent.click(screen.getByRole('button', { name: /^Sign in$/u }));
+    await userEvent.click(screen.getByRole('button', { name: /Continue with GitHub/u }));
+
+    expect(onSignIn).toHaveBeenCalledWith('someone@example.com', 'the-right-password', false);
+    expect(onOAuth).toHaveBeenCalledWith('github', false);
   });
 
   it('does not invite a sign-up the archive will refuse', async () => {
