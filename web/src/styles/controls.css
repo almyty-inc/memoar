@@ -137,12 +137,14 @@ select {
 
 /* Dialogs: a card on a soft scrim. */
 .modal-backdrop { position: fixed; inset: 0; z-index: 100; display: grid; place-items: start center; padding: 12vh var(--sp-5) var(--sp-5); background: rgb(16 24 39 / 30%); backdrop-filter: blur(2px); overflow-y: auto; animation: fade-in var(--t-fast) var(--ease); }
-.modal-card { width: min(100%, 500px); background: var(--bg); border-radius: var(--r-card); box-shadow: var(--shadow-pop); animation: pop-in var(--t-med) var(--ease); }
+/* Never taller than the window: the body scrolls, the title and the buttons stay. */
+.modal-card { display: flex; flex-direction: column; width: min(100%, 500px); max-height: calc(100vh - 12vh - var(--sp-5)); background: var(--bg); border-radius: var(--r-card); box-shadow: var(--shadow-pop); animation: pop-in var(--t-med) var(--ease); }
 .modal-card:focus { outline: 0; }
 .modal-card > header { display: flex; gap: var(--sp-4); align-items: start; justify-content: space-between; padding: var(--sp-6) var(--sp-6) 0; }
 .modal-card > header h2 { font-size: 19px; letter-spacing: -0.02em; }
 .modal-card > header p { margin-top: var(--sp-1); color: var(--text-2); font-size: var(--fs-2); }
-.modal-body { display: grid; gap: var(--sp-5); padding: var(--sp-5) var(--sp-6); }
+.modal-body { display: grid; flex: 1 1 auto; align-content: start; gap: var(--sp-5); min-height: 0; padding: var(--sp-5) var(--sp-6); overflow-y: auto; overscroll-behavior: contain; }
+.modal-card > header, .modal-actions { flex: none; }
 .modal-actions { display: flex; gap: var(--sp-3); justify-content: flex-end; padding: var(--sp-2) var(--sp-6) var(--sp-6); }
 
 /* Pick one of a few, as soft rows. */
