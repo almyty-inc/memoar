@@ -1,0 +1,192 @@
+{
+  "id": "0191cafe-0000-7000-8000-000000000702",
+  "source": {
+    "vendor": "anthropic",
+    "tool": "claude-web",
+    "version": "2026-12",
+    "machineId": "0191cafe-0000-7000-8000-000000000001",
+    "nativeSessionId": "1f0e2d3c-4b5a-4c69-8778-96a5b4c3d2e1"
+  },
+  "workspace": {
+    "path": "/memoar/no-workspace"
+  },
+  "createdAt": "2025-12-05T08:00:00.000Z",
+  "updatedAt": "2025-12-05T08:03:00.000Z",
+  "title": "Parser fixture checklist",
+  "models": [
+    "claude-sonnet-4-5"
+  ],
+  "tokenTotals": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0
+  },
+  "provenance": [
+    {
+      "kind": "native",
+      "sourceId": "claude-web:2026-12:1",
+      "capturedAt": "2026-12-01T09:00:00.000Z",
+      "parserVersion": "0.1.0",
+      "details": {
+        "fixture": true
+      }
+    }
+  ],
+  "visibility": {
+    "scope": "private",
+    "ownerId": "0191cafe-0000-7000-8000-000000000002"
+  },
+  "turns": [
+    {
+      "id": "1f0e2d3c-4b5a-4c69-8778-96a5b4c3d201",
+      "ordinal": 0,
+      "parentId": null,
+      "role": "user",
+      "createdAt": "2025-12-05T08:00:00.000Z",
+      "blocks": [
+        {
+          "id": "0191cafe-0000-7000-8000-000002000703",
+          "kind": "text",
+          "text": "Write a checklist for adding a parser fixture, and check what the docs say about golden files."
+        },
+        {
+          "id": "0191cafe-0000-7000-8000-000002000704",
+          "kind": "attachment",
+          "text": "Fixtures are synthetic and never real data.",
+          "name": "notes.txt",
+          "mimeType": "text/plain",
+          "data": {
+            "id": "a1b2c3d4-0000-4000-8000-000000000001",
+            "file_name": "notes.txt",
+            "file_size": 42,
+            "file_type": "text/plain",
+            "created_at": "2025-12-05T08:00:00.000000Z"
+          }
+        },
+        {
+          "id": "0191cafe-0000-7000-8000-000002000705",
+          "kind": "attachment",
+          "name": "diagram.png",
+          "artifactRef": "b2c3d4e5-0000-4000-8000-000000000002",
+          "mimeType": "image/*",
+          "data": {
+            "file_kind": "image",
+            "file_uuid": "b2c3d4e5-0000-4000-8000-000000000002",
+            "file_name": "diagram.png",
+            "created_at": "2025-12-05T08:00:00.000000Z",
+            "thumbnail_url": "/api/synthetic/thumbnail",
+            "preview_url": "/api/synthetic/preview"
+          }
+        }
+      ]
+    },
+    {
+      "id": "1f0e2d3c-4b5a-4c69-8778-96a5b4c3d202",
+      "ordinal": 1,
+      "parentId": "1f0e2d3c-4b5a-4c69-8778-96a5b4c3d201",
+      "role": "assistant",
+      "createdAt": "2025-12-05T08:01:00.000Z",
+      "blocks": [
+        {
+          "id": "0191cafe-0000-7000-8000-000002000706",
+          "kind": "thinking",
+          "text": "The person wants a checklist, and a search first.\n\nPlanning the checklist"
+        },
+        {
+          "id": "0191cafe-0000-7000-8000-000002000707",
+          "kind": "tool_call",
+          "name": "web_search",
+          "text": "Searching the web",
+          "data": {
+            "query": "golden file testing parsers"
+          }
+        },
+        {
+          "id": "0191cafe-0000-7000-8000-000002000708",
+          "kind": "tool_result",
+          "text": "Golden files\nhttps://example.invalid/golden\nA golden file records the expected output of a run.",
+          "name": "web_search"
+        },
+        {
+          "id": "0191cafe-0000-7000-8000-000002000709",
+          "kind": "text",
+          "text": "Here is the checklist as an artifact."
+        },
+        {
+          "id": "0191cafe-0000-7000-8000-00000200070a",
+          "kind": "artifact",
+          "text": "1. Write a synthetic input.\n2. Parse it.\n3. Review the expected output.",
+          "name": "Fixture checklist",
+          "mimeType": "text/markdown",
+          "artifactRef": "fixture-checklist",
+          "data": {
+            "id": "fixture-checklist",
+            "type": "text/markdown",
+            "title": "Fixture checklist",
+            "command": "create",
+            "content": "1. Write a synthetic input.\n2. Parse it.\n3. Review the expected output."
+          }
+        }
+      ],
+      "model": "claude-sonnet-4-5",
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "id": "1f0e2d3c-4b5a-4c69-8778-96a5b4c3d203",
+      "ordinal": 2,
+      "parentId": "1f0e2d3c-4b5a-4c69-8778-96a5b4c3d202",
+      "role": "user",
+      "createdAt": "2025-12-05T08:02:00.000Z",
+      "blocks": [
+        {
+          "id": "0191cafe-0000-7000-8000-00000200070b",
+          "kind": "text",
+          "text": "Add a step for the manifest."
+        }
+      ]
+    },
+    {
+      "id": "1f0e2d3c-4b5a-4c69-8778-96a5b4c3d204",
+      "ordinal": 3,
+      "parentId": "1f0e2d3c-4b5a-4c69-8778-96a5b4c3d203",
+      "role": "assistant",
+      "createdAt": "2025-12-05T08:03:00.000Z",
+      "blocks": [
+        {
+          "id": "0191cafe-0000-7000-8000-00000200070c",
+          "kind": "artifact",
+          "text": "3. Review the expected output.\n4. List the fixture in the manifest.",
+          "mimeType": "text/markdown",
+          "artifactRef": "fixture-checklist",
+          "data": {
+            "id": "fixture-checklist",
+            "type": "text/markdown",
+            "command": "update",
+            "old_str": "3. Review the expected output.",
+            "new_str": "3. Review the expected output.\n4. List the fixture in the manifest."
+          }
+        },
+        {
+          "id": "0191cafe-0000-7000-8000-00000200070d",
+          "kind": "error",
+          "text": "The analysis tool timed out.",
+          "name": "repl"
+        },
+        {
+          "id": "0191cafe-0000-7000-8000-00000200070e",
+          "kind": "text",
+          "text": "Added the manifest step."
+        }
+      ],
+      "model": "claude-sonnet-4-5",
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    }
+  ]
+}

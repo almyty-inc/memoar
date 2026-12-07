@@ -28,6 +28,9 @@ const cases = [
   // recorded exchanges, so this is verified against the schema, not a
   // transcript.
   ["copilot", "v1", "native.sqlite3"],
+  // Account sync: one conversation as chatgpt.com and claude.ai answer it.
+  ["chatgpt-web", "2026-12", "conversation.json"],
+  ["claude-web", "2026-12", "conversation.json"],
 ] as const;
 
 /**
@@ -68,6 +71,11 @@ const VERIFIED_AGAINST_THE_TOOL: Readonly<Record<string, string>> = {
   "canonical-bundle": "memoar's own export format",
   "cass-export": "memoar's own import format",
   "chatgpt-export": "mapping tree and content_type confirmed against an open-source export parser",
+  // The site's conversation endpoint answers with the object an export holds,
+  // read by the same code. The body was not captured from a live account here:
+  // account sync fetches only inside the person's own signed-in session.
+  "chatgpt-web": "the export's conversation object, which open-source chatgpt.com exporters read from /backend-api/conversation",
+  "claude-web": "chat_conversations body as open-source claude.ai exporters read it, with rendering_mode=messages content blocks",
 };
 
 /**

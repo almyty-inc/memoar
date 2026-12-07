@@ -89,8 +89,13 @@ for (const [position, fixture] of fixtures.entries()) {
 // written to that shape directly and its expected output is what the parser
 // produces from it. Neither is ever generated here. A missing one is an error,
 // not something to fill in.
+//
+// Account sync's fixtures are written by hand too: one conversation as the
+// service's own endpoint answers it, synthetic, to the shape its site uses.
 const handwritten = [
   { source: "claude-code", version: "v1", slug: "subagent-1", input: "session.jsonl" },
+  { source: "chatgpt-web", version: "2026-12", slug: "session-1", input: "conversation.json" },
+  { source: "claude-web", version: "2026-12", slug: "session-1", input: "conversation.json" },
 ];
 for (const fixture of handwritten) {
   const directory = resolve(fixturesRoot, fixture.source, fixture.version, fixture.slug);

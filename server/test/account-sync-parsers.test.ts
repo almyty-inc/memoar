@@ -1,0 +1,106 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { strToU8, zipSync } from "fflate";
+import { describe, expect, it } from "vitest";
+import type { Session } from "../libs/canonical/src/generated.js";
+import { ParserRegistry, type SessionSeed } from "../libs/parsers/src/index.js";
+import { FormatDetector } from "../src/ingest/format-detection.js";
+import { sourceLabel } from "../src/source-labels.js";
+
+/**
+ * Account sync: conversations the desktop app reads from a person's own
+ * ChatGPT and claude.ai accounts, one conversation per artifact, as the site
+ * answered. The golden fixtures run in parsers.test.ts and
+ * format-detection.test.ts with every other fixture. This holds what they do
+ * not: a changed shape keeps its bytes, and the ChatGPT mapping is the export's.
+ */
+const repository = resolve(process.cwd(), "..");
+const fixture = (source: string) => resolve(repository, "contracts/fixtures", source, "2026-12/session-1");
+
+function input(source: string): Buffer {
+  return readFileSync(resolve(fixture(source), "input/conversation.json"));
+}
+
+function seed(source: string): SessionSeed {
+  const session = JSON.parse(readFileSync(resolve(fixture(source), "expected.canonical.json"), "utf8")) as Session;
+  return Object.fromEntries(Object.entries(session).filter(([key]) => key !== "turns")) as SessionSeed;
+}
+
+const registry = new ParserRegistry();
+const bytes = (value: unknown) => new Uint8Array(Buffer.from(JSON.stringify(value)));
+
+describe("account sync parsers", () => {
+  it("are neither machine connectors nor upload formats", () => {
+    expect(registry.accountFormats()).toEqual(["chatgpt-web", "claude-web"]);
+    for (const source of registry.accountFormats()) {
+      expect(registry.connectors()).not.toContain(source);
+      expect(registry.uploadFormats()).not.toContain(source);
+    }
+  });
+
+  it("name each service for people", () => {
+    expect(sourceLabel("chatgpt-web")).toBe("ChatGPT");
+    expect(sourceLabel("claude-web")).toBe("Claude");
+  });
+
+  it("read a chatgpt.com conversation the way the export parser reads it", () => {
+    const raw = input("chatgpt-web");
+    const web = registry.parse({ source: "chatgpt-web", version: "2026-12", raw, seed: seed("chatgpt-web") });
+    const zip = zipSync({ "conversations.json": strToU8(`[${raw.toString("utf8")}]`) });
+    const exported = registry.parse({ source: "chatgpt-export", version: "2026-08", raw: zip, seed: seed("chatgpt-web") });
+    expect(web.kind).toBe("parsed");
+    expect(exported.kind).toBe("parsed");
+    if (web.kind !== "parsed" || exported.kind !== "parsed") return;
+    expect(web.sessions[0]!.turns).toEqual(exported.sessions[0]!.turns);
+  });
+
+  it.each([
+    ["chatgpt-web", { title: "x", items: [] }, "no `mapping`"],
+    ["claude-web", { uuid: "x", messages: [] }, "no `chat_messages`"],
+    ["chatgpt-web", "not an object", "not a JSON object"],
+  ])("keeps the bytes and names the change when %s changes shape", (source, body, said) => {
+    const raw = bytes(body);
+    const result = registry.parse({ source, version: "2026-12", raw, seed: seed(source) });
+    expect(result.kind).toBe("unknown");
+    if (result.kind !== "unknown") return;
+    expect(result.diagnostic).toContain(said);
+    expect(result.raw).toBe(raw);
+  });
+
+  it("calls a conversation with no message empty, not unreadable", () => {
+    const chatgpt = registry.parse({ source: "chatgpt-web", version: "2026-12", raw: bytes({ title: "t", mapping: {} }), seed: seed("chatgpt-web") });
+    const claude = registry.parse({ source: "claude-web", version: "2026-12", raw: bytes({ uuid: "u", chat_messages: [] }), seed: seed("claude-web") });
+    expect(chatgpt.kind).toBe("empty");
+    expect(claude.kind).toBe("empty");
+  });
+
+  it("keeps every claude.ai branch and links each to its parent", () => {
+    const conversation = JSON.parse(input("claude-web").toString("utf8")) as { chat_messages: Record<string, unknown>[] };
+    const retry = { ...conversation.chat_messages[1]!, uuid: "1f0e2d3c-4b5a-4c69-8778-96a5b4c3d299", index: 1, content: [{ type: "text", text: "A retried answer." }] };
+    conversation.chat_messages.push(retry);
+    const result = registry.parse({ source: "claude-web", version: "2026-12", raw: bytes(conversation), seed: seed("claude-web") });
+    expect(result.kind).toBe("parsed");
+    if (result.kind !== "parsed") return;
+    const turns = result.sessions[0]!.turns;
+    expect(turns).toHaveLength(5);
+    const branch = turns.find((turn) => turn.id === retry.uuid)!;
+    expect(branch.parentId).toBe("1f0e2d3c-4b5a-4c69-8778-96a5b4c3d201");
+    expect(new Set(turns.flatMap((turn) => turn.blocks.map((block) => block.id))).size)
+      .toBe(turns.flatMap((turn) => turn.blocks).length);
+  });
+
+  it("reads a message from before content blocks by its text", () => {
+    const raw = bytes({ uuid: "u", chat_messages: [{ uuid: "m", sender: "human", text: "An older message.", content: [] }] });
+    const result = registry.parse({ source: "claude-web", version: "2026-12", raw, seed: seed("claude-web") });
+    expect(result.kind).toBe("parsed");
+    if (result.kind !== "parsed") return;
+    expect(result.sessions[0]!.turns[0]!.blocks.map((block) => block.text)).toEqual(["An older message."]);
+  });
+
+  it("detects a changed shape as an unknown version rather than guessing", () => {
+    const detector = new FormatDetector();
+    expect(detector.detect("chatgpt-web", input("chatgpt-web"))).toEqual({ source: "chatgpt-web", version: "2026-12" });
+    expect(detector.detect("claude-web", input("claude-web"))).toEqual({ source: "claude-web", version: "2026-12" });
+    expect(detector.detect("claude-web", bytes({ uuid: "u", turns: [] }))).toEqual({ source: "claude-web", version: "unknown" });
+  });
+});

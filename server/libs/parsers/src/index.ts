@@ -3,7 +3,9 @@ import { AntigravityCliV1Parser } from "./antigravity-cli.js";
 import { CanonicalBundleParser } from "./canonical-bundle.js";
 import { CassExportParser } from "./cass-export.js";
 import { ChatgptExportParser } from "./chatgpt-export.js";
+import { ChatgptWebParser } from "./chatgpt-web.js";
 import { ClaudeCodeV1Parser } from "./claude-code.js";
+import { ClaudeWebParser } from "./claude-web.js";
 import { CodexRolloutV1Parser } from "./codex.js";
 import { CopilotV1Parser } from "./copilot.js";
 import { CrushV1Parser } from "./crush.js";
@@ -26,6 +28,13 @@ export { messageArray } from "./task-history.js";
 /** Parsers fed by an upload rather than by reading a store on a machine. */
 const UPLOAD_FORMATS = new Set(["canonical-bundle", "cass-export", "chatgpt-export"]);
 
+/**
+ * Conversations the desktop app reads from a person's own account on a chat
+ * service (account sync). Not a store on the machine, and not a file a person
+ * uploads either.
+ */
+const ACCOUNT_FORMATS = new Set(["chatgpt-web", "claude-web"]);
+
 export class ParserRegistry {
   constructor(private readonly parsers: readonly VersionedParser[] = [
     new ClaudeCodeV1Parser(),
@@ -38,6 +47,8 @@ export class ParserRegistry {
     new CanonicalBundleParser(),
     new CassExportParser(),
     new ChatgptExportParser(),
+    new ChatgptWebParser(),
+    new ClaudeWebParser(),
     new OpencodeV1Parser(),
     new CopilotV1Parser(),
     // Roo keeps the Cline task format. Kilo writes it too, and opencode's
@@ -87,7 +98,15 @@ export class ParserRegistry {
   connectors(): string[] {
     return this.parsers
       .map((parser) => parser.source)
-      .filter((source) => !UPLOAD_FORMATS.has(source))
+      .filter((source) => !UPLOAD_FORMATS.has(source) && !ACCOUNT_FORMATS.has(source))
+      .sort();
+  }
+
+  /** The chat services whose conversations account sync reads. */
+  accountFormats(): string[] {
+    return this.parsers
+      .map((parser) => parser.source)
+      .filter((source) => ACCOUNT_FORMATS.has(source))
       .sort();
   }
 
