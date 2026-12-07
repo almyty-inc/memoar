@@ -166,6 +166,22 @@ async function openFixture(page: Page): Promise<void> {
   await expect(page.getByRole('group', { name: 'Session actions' })).toBeVisible();
 }
 
+/**
+ * Presses Share wherever the header put it. A header narrower than 640 pixels
+ * moves Share into More (visibleActions), which is where it sits beside the
+ * session list at the gate's 1280 pixel viewport.
+ */
+async function pressShare(page: Page): Promise<void> {
+  const actions = page.getByRole('group', { name: 'Session actions' });
+  const button = actions.getByRole('button', { name: 'Share', exact: true });
+  if (await button.isVisible()) {
+    await button.click();
+    return;
+  }
+  await actions.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: 'Share', exact: true }).click();
+}
+
 // Deliberately NOT serial. The config already pins workers to 1 so these run
 // in order against one live stack, but serial mode also SKIPS every remaining
 // test after the first failure — which meant a red run reported one defect and
@@ -325,7 +341,7 @@ test.describe('Memoar live Compose browser acceptance', () => {
       response.url().includes('/v1/annotations?sessionId=') && response.request().method() === 'GET');
     const firstReview = page.waitForResponse((response) =>
       /\/v1\/sessions\/[^/]+\/redaction-reviews$/.test(response.url()) && response.request().method() === 'POST');
-    await page.getByRole('button', { name: 'Share', exact: true }).click();
+    await pressShare(page);
     expect((await findingsRead).ok()).toBeTruthy();
     expect((await firstReview).ok()).toBeTruthy();
     const dialog = page.getByRole('dialog', { name: 'Share this session' });
