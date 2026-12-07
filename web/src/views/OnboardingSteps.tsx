@@ -3,6 +3,9 @@ import { useEffect, useState } from 'react';
 import { memoarApi } from '../lib/api';
 import type { Machine } from '../lib/types';
 import { Button, CopyButton, PageHeader, StatusDot, cn, formatRelative, plural } from '../components/ui';
+import { DesktopDownloads } from './onboarding/DesktopDownloads';
+
+const HOSTED_ENDPOINT = 'https://api.memoar.dev/v1';
 
 /**
  * Getting a machine archiving: two commands, and the machines the archive has
@@ -15,15 +18,21 @@ export function OnboardingView({ machines, onComplete, onRefresh }: {
   onRefresh: () => Promise<void>;
 }) {
   const endpoint = memoarApi.endpoint || 'https://your-memoar-endpoint/v1';
-  const login = `memoar login --endpoint ${endpoint}`;
-  const sync = 'memoar sync --watch';
+  // The CLI goes to the hosted archive by itself. Only a self-hosted one is named.
+  const login = endpoint === HOSTED_ENDPOINT ? 'npx memoar login' : `npx memoar login --endpoint ${endpoint}`;
+  const sync = 'npx memoar service install';
 
   // Null until the archive answers: the sentence drops the number rather than guess.
   const [connectorCount, setConnectorCount] = useState<number | null>(null);
+  const [version, setVersion] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
     void memoarApi.getCapabilities()
-      .then((capabilities) => { if (active) setConnectorCount(capabilities.connectorCount); })
+      .then((capabilities) => {
+        if (!active) return;
+        setConnectorCount(capabilities.connectorCount);
+        setVersion(capabilities.contractVersion);
+      })
       .catch(() => { if (active) setConnectorCount(null); });
     return () => { active = false; };
   }, []);
@@ -66,18 +75,20 @@ export function OnboardingView({ machines, onComplete, onRefresh }: {
         ))}
       </ol>
 
+      <DesktopDownloads version={version} />
+
       <section className="section">
-        <h2 className="section-title">Run these on the machine you code on</h2>
+        <h2 className="section-title">Or from a terminal on the machine you code on</h2>
         <div className="command-stack">
           <div className="command install-command"><span className="prompt" aria-hidden="true">$</span><code>{login}</code><CopyButton value={login} label="Copy sign-in command" /></div>
           <div className="command install-command"><span className="prompt" aria-hidden="true">$</span><code>{sync}</code><CopyButton value={sync} label="Copy sync command" /></div>
         </div>
         <dl className="plain-dl">
-          <dt>login</dt><dd>Registers the machine. The agent keeps a token that can only capture.</dd>
+          <dt>login</dt><dd>Opens the browser to approve this machine. The agent keeps a token that can only capture.</dd>
           {/* The count comes from GET /capabilities, so the sentence and the
               software cannot disagree. Until it answers there is no number. */}
-          <dt>sync</dt><dd>Reads {connectorCount === null ? 'the session stores your coding agents already write' : `${connectorCount} agents' session stores`}, plus the instruction files they read. Nothing else.</dd>
-          <dt>--watch</dt><dd>Keeps going, and re-reads files as they grow. It queues while offline.</dd>
+          <dt>service install</dt><dd>Captures in the background from now on. It reads {connectorCount === null ? 'the session stores your coding agents already write' : `${connectorCount} agents' session stores`}, plus the instruction files they read. Nothing else.</dd>
+          <dt>offline</dt><dd>It re-reads files as they grow and queues while offline.</dd>
         </dl>
       </section>
 

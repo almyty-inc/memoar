@@ -63,4 +63,19 @@ describe('a source the archive reports', () => {
     await user.click(screen.getByText('Capture on'));
     expect(screen.getByText('Capture on')).toBeInTheDocument();
   });
+
+  it('leaves out a tool the agent never found on that machine', () => {
+    // The agent reports every store it knows. Roo Code was listed on a Mac
+    // that never had it installed.
+    const machine = {
+      ...WIRE_MACHINE,
+      sources: [
+        { source: 'claude-code', settings: { enabled: true, detected: true }, sessionCount: 3 },
+        { source: 'roo', settings: { enabled: true, detected: false }, sessionCount: 0 },
+        { source: 'cursor', settings: { enabled: true, detected: false }, sessionCount: 2 },
+      ],
+    };
+
+    expect(mapMachine(machine).sources.map((source) => source.id)).toEqual(['claude-code', 'cursor']);
+  });
 });

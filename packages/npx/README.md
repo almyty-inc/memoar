@@ -33,25 +33,25 @@ It uploads nothing. It only looks.
 
 ## Archiving them needs somewhere to put them
 
-**Memoar is self-hosted. There is no service to sign up for**, and this package
-alone cannot archive anything — it needs an archive to send sessions to, and you
-run that: Postgres, object storage, and the API, which is a `docker compose up`
-away and yours to keep running.
-
-Setting one up is [the getting started
-guide](https://github.com/almyty-inc/memoar/blob/main/docs/getting-started.md),
-and it is worth reading before the commands below, because every one of them
-needs an endpoint.
-
-Once you have one:
+Sign in and keep capturing in the background:
 
 ```sh
-npx memoar login --endpoint https://your-archive.example/v1
-npx memoar sync --watch
+npx memoar login
+npx memoar service install
 ```
 
-Without `--endpoint`, a first login goes to the hosted archive at
-`https://api.memoar.dev/v1`, which is open by invitation only.
+`login` opens the browser, where you sign up or sign in at app.memoar.dev and
+approve this computer. The desktop app does the same without a terminal; it is
+on the [releases page](https://github.com/almyty-inc/memoar/releases/latest).
+
+To run your own archive instead (Postgres, object storage and the API, a
+`docker compose up` away), follow [the getting started
+guide](https://github.com/almyty-inc/memoar/blob/main/docs/getting-started.md)
+and sign in to it with `npx memoar login --endpoint https://your-archive.example/v1`.
+
+Without `--endpoint`, login goes to the hosted archive at
+`https://api.memoar.dev/v1`, where anyone can create an account. A self-hosted
+archive is named once, with `--endpoint` or `MEMOAR_ENDPOINT`, and remembered.
 
 `login` signs in through the browser: it opens the web app, prints a code to
 compare, and finishes once you approve there. `--no-browser` prints the
@@ -74,7 +74,7 @@ agents append to them, so a session you are in the middle of stays current.
 | --- | --- |
 | `memoar sources list` | no |
 | `memoar --version`, `--help` | no |
-| `memoar login --endpoint <url>` | yes |
+| `memoar login` | yes |
 | `memoar sync [--watch]` | yes |
 | `memoar doctor` | yes |
 | `memoar search <query>` | yes |
@@ -92,7 +92,7 @@ location instead of your real one.
 Redaction runs here, on your machine, before anything is hashed or uploaded:
 
 ```sh
-npx memoar login --endpoint <url> --redact-secrets --redact-email-addresses --redact-home-paths
+npx memoar login --redact-secrets --redact-email-addresses --redact-home-paths
 ```
 
 Sessions are private to your account. Sharing one always goes through a

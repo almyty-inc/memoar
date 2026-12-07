@@ -153,6 +153,10 @@ export function mapMachine(machine: WireMachine): Machine {
     sources: (machine.sources ?? []).flatMap((source) => {
       const sourceId = source.id ?? source.source;
       if (!sourceId) return [];
+      // The agent reports every store it knows, with whether it found it on
+      // the machine. One it never found and that archived nothing is a tool
+      // this person does not use, so it is not listed.
+      if (source.settings?.detected === false && !source.sessionCount) return [];
       const enabled = source.enabled ?? source.settings?.enabled ?? true;
       return [{
         id: sourceId,

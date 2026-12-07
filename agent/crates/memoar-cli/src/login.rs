@@ -17,7 +17,8 @@ use crate::machine::{
 use crate::revoke::{MINTED_KEY_NAME, revocation_report, revoke_key};
 
 /// Where a first login goes when nobody names an archive: the hosted one.
-/// A self-hosted archive is named with `--endpoint`, once, and remembered.
+/// A self-hosted archive is named once, with `--endpoint` or `MEMOAR_ENDPOINT`,
+/// and remembered.
 const DEFAULT_ENDPOINT: &str = "https://api.memoar.dev/v1";
 
 /// `memoar login`. `json` is `--json`: the result stays the full object, and a
@@ -30,9 +31,8 @@ pub(crate) fn login(
     // A config this cannot read must not stop the login that rewrites it:
     // refusing here left `login`, the one command that fixes it, broken too.
     let existing = load_config_optional(paths).ok().flatten();
-    // Signing in again goes back to the archive this computer already uses.
-    // It used to default to localhost, so a bare `memoar login` on a machine
-    // set up for a hosted archive failed against a server that is not there.
+    // Signing in again goes back to the archive this computer already uses, so
+    // a self-hosted archive is named once and remembered.
     let endpoint = validated_endpoint(
         args.endpoint
             .as_deref()
@@ -115,6 +115,15 @@ pub(crate) fn login(
     match (&credential, &key_id) {
         (Credential::ApiKey(secret), Some(id)) => store.store_minted(secret, Some(id))?,
         _ => store.store(&credential)?,
+    }
+    // The queue records what was uploaded, not where to. Kept across a switch
+    // to another archive, it marked a thousand sessions synced that the new
+    // archive never received, and the next sync uploaded only what changed.
+    if let Some(previous) = existing
+        .as_ref()
+        .filter(|previous| !same_archive(&previous.endpoint, endpoint))
+    {
+        start_a_fresh_queue(paths, &previous.endpoint)?;
     }
     save_config(paths, &config)?;
     OfflineQueue::open(&paths.queue_file()).map_err(map_queue_error)?;
@@ -273,4 +282,41 @@ fn mint_capture_key(
         .and_then(Value::as_str)
         .map(str::to_owned);
     Ok((Credential::classify(secret), id))
+}
+
+fn same_archive(previous: &str, next: &str) -> bool {
+    previous.trim_end_matches('/') == next.trim_end_matches('/')
+}
+
+/// Moves the queue aside, so the next sync reads every session from disk again
+/// and sends it to the archive this computer now signs in to. The old one is
+/// kept beside it, named after the archive it belonged to.
+fn start_a_fresh_queue(paths: &RuntimePaths, previous_endpoint: &str) -> Result<(), AppError> {
+    let queue = paths.queue_file();
+    let host: String = endpoint_host(previous_endpoint)
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '.' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    for suffix in ["", "-wal", "-shm"] {
+        let mut file = queue.clone().into_os_string();
+        file.push(suffix);
+        let kept = paths.data_dir.join(format!("queue-{host}.sqlite3{suffix}"));
+        match std::fs::rename(&file, &kept) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(AppError::local(
+                    format!("could not reset the upload queue for the new archive: {error}"),
+                    "Stop `memoar sync` and the background service, then run `memoar login` again.",
+                ));
+            }
+        }
+    }
+    Ok(())
 }

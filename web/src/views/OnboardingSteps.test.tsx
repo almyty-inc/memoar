@@ -28,9 +28,31 @@ describe('connecting a machine', () => {
     // something that fails.
     render(<OnboardingView machines={[]} onComplete={vi.fn()} onRefresh={() => Promise.resolve()} />);
 
-    expect(screen.getByText(/^memoar login --endpoint/)).toBeInTheDocument();
-    expect(screen.getByText('memoar sync --watch')).toBeInTheDocument();
+    expect(screen.getByText(/^npx memoar login/)).toBeInTheDocument();
+    expect(screen.getByText('npx memoar service install')).toBeInTheDocument();
     expect(screen.queryByText(/npx memoar connect/)).not.toBeInTheDocument();
+  });
+
+  it('offers the desktop app for the version this archive runs', async () => {
+    vi.spyOn(memoarApi, 'getCapabilities').mockResolvedValue({
+      contractVersion: '0.5.2', connectors: [], connectorCount: 0, uploadFormats: [],
+    });
+    render(<OnboardingView machines={[]} onComplete={vi.fn()} onRefresh={() => Promise.resolve()} />);
+
+    const mac = await screen.findByRole('link', { name: /macOS/ });
+    await vi.waitFor(() => expect(mac).toHaveAttribute(
+      'href',
+      'https://github.com/almyty-inc/memoar/releases/download/v0.5.2/memoar-desktop-0.5.2-macos-arm64.dmg',
+    ));
+    expect(screen.getByRole('link', { name: /Windows/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Linux/ })).toBeInTheDocument();
+  });
+
+  it('names no endpoint for the hosted archive', () => {
+    vi.spyOn(memoarApi, 'endpoint', 'get').mockReturnValue('https://api.memoar.dev/v1');
+    render(<OnboardingView machines={[]} onComplete={vi.fn()} onRefresh={() => Promise.resolve()} />);
+
+    expect(screen.getByText('npx memoar login')).toBeInTheDocument();
   });
 
   it('reports the machines on the account, not an invented one', () => {
