@@ -127,5 +127,20 @@ for (const implementation of implementations) {
       ]);
       expect(await store.sessionFacets(bob)).toEqual({ sources: [], workspaces: [] });
     });
+
+    it("reads one page of turns that matches the same slice of the full session", async () => {
+      // A page used to load every turn of the session and keep 200, so a
+      // 30,000-turn session took longer than the client waits to open.
+      const store = implementation.create();
+      const id = `0191cafe-0000-7000-8000-0000${implementation.name === "postgres" ? "e" : "f"}0000009`;
+      await store.saveSession(carol, session(id, "2026-08-09T00:00:00.000Z", [0, 1, 2, 3, 4, 5, 6]));
+      const full = (await store.getSession(carol, id))!;
+
+      const page = (await store.getSessionPage(carol, id, 2, 3))!;
+      expect(page.turns).toEqual(full.turns.slice(2, 5));
+      expect(page.header).toEqual(headerOf(full));
+      expect((await store.getSessionPage(carol, id, 6, 3))!.turns).toEqual(full.turns.slice(6));
+      expect(await store.getSessionPage(bob, id, 0, 3)).toBeNull();
+    });
   });
 }

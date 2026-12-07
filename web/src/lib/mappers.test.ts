@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mapSessionDetail } from './api/mappers';
+import { appendSessionChunk, mapSessionDetail } from './api/mappers';
 import type { SessionSummary } from './types';
 
 function summary(): SessionSummary {
@@ -33,6 +33,22 @@ function chunks(turnCount: number, perChunk = 25) {
  * opening a long session paid for the conversation squared before it drew
  * anything. The totals are what must not move.
  */
+describe('a session loaded a page at a time', () => {
+  it('reports the whole session while only the first page is here, and adds the next', () => {
+    const [first, second] = chunks(400, 200) as unknown as Array<{ nextCursor: string | null }>;
+    first!.nextCursor = 'next';
+    const opened = mapSessionDetail({ ...summary(), turnCount: 400 }, [first] as never);
+    expect(opened.turns).toHaveLength(200);
+    expect(opened.session.turnCount).toBe(400);
+    expect(opened.nextCursor).toBe('next');
+
+    const complete = appendSessionChunk(opened, second as never);
+    expect(complete.turns).toHaveLength(400);
+    expect(complete.nextCursor).toBeNull();
+    expect(complete.tokenTotals).toEqual(mapSessionDetail(summary(), chunks(400)).tokenTotals);
+  });
+});
+
 describe('mapping a session', () => {
   it('adds up every token kind across chunks', () => {
     const detail = mapSessionDetail(summary(), chunks(60));

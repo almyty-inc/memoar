@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/require-await -- in-memory store methods intentionally satisfy the asynchronous production port. */
 import type { Visibility } from "../../../libs/canonical/src/generated.js";
-import type { ArchivedSession, SessionFacetCounts, SessionFilter, SessionHeader, SessionHeaderPage, SessionPage, TenantContext } from "../context.js";
+import type { ArchivedSession, SessionFacetCounts, SessionFilter, SessionHeader, SessionHeaderPage, SessionPage, SessionTurnPage, TenantContext } from "../context.js";
 import type { SessionParse, SessionStore } from "../interfaces.js";
 import { firstUnheld } from "../identity-proposal.js";
 import { withoutNulBytes } from "../nul-bytes.js";
@@ -118,6 +118,11 @@ export class MemorySessionStore implements SessionStore {
   async getSession(context: TenantContext, sessionId: string): Promise<ArchivedSession | null> {
     const session = this.tables.sessions.get(key(context.tenantId, sessionId));
     return session ? copy(session) : null;
+  }
+
+  async getSessionPage(context: TenantContext, sessionId: string, offset: number, limit: number): Promise<SessionTurnPage | null> {
+    const session = await this.getSession(context, sessionId);
+    return session ? { header: headerOf(session), turns: session.turns.slice(offset, offset + limit) } : null;
   }
 
   sessionParserVersions(context: TenantContext): Promise<Map<string, SessionParse>> {

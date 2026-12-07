@@ -227,6 +227,59 @@ fn logging_in_registers_again_when_the_archive_no_longer_has_the_machine() {
     server.join().unwrap();
 }
 
+/// Switching archives starts the queue again.
+///
+/// The queue said a thousand sessions were synced, to the archive this laptop
+/// used before. Kept, it made the new archive receive only what changed.
+#[test]
+fn signing_in_to_another_archive_uploads_everything_again() {
+    let (endpoint, _requests, server) = spawn_mock_api(5, None);
+    let temp = tempfile::tempdir().unwrap();
+    let paths = fixture_paths(&temp);
+    fs::create_dir_all(&paths.home).unwrap();
+    fs::create_dir_all(&paths.data_dir).unwrap();
+    save_config(
+        &paths,
+        &Config {
+            contract_version: memoar_canonical::CONTRACT_VERSION.to_owned(),
+            endpoint: "https://another-archive.example/v1".to_owned(),
+            machine_id: RETIRED_MACHINE_ID.to_owned(),
+            installation_id: INSTALLATION_ID.to_owned(),
+            disabled_sources: BTreeSet::new(),
+            redaction: RedactionConfig::disabled(),
+            capture: Default::default(),
+        },
+    )
+    .unwrap();
+    let session = paths.home.join("session.jsonl");
+    fs::write(&session, "{}\n").unwrap();
+    {
+        let queue = memoar_daemon::OfflineQueue::open(&paths.queue_file()).unwrap();
+        let queued = queue.enqueue("claude-code", &session).unwrap();
+        queue
+            .mark_synced(&queued.sha256, &queued.source_path)
+            .unwrap();
+        assert_eq!(queue.counts().unwrap().synced, 1);
+    }
+
+    login(&login_args(&endpoint), true, &paths).unwrap();
+    server.join().unwrap();
+
+    let queue = memoar_daemon::OfflineQueue::open(&paths.queue_file()).unwrap();
+    assert_eq!(
+        queue.counts().unwrap().synced,
+        0,
+        "the new archive has none of these"
+    );
+    // The old queue is kept, not deleted.
+    assert!(
+        paths
+            .data_dir
+            .join("queue-another-archive.example.sqlite3")
+            .exists()
+    );
+}
+
 /// The machine list has to read as a list of computers.
 ///
 /// `HOSTNAME` is a shell variable that bash does not export, and `COMPUTERNAME`

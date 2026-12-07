@@ -1,7 +1,7 @@
 import { ApiClientCore } from './client-core';
 import { sourceLabel } from '../source-labels';
 import { problemError } from './errors';
-import { mapAggregation, mapCollection, mapMachine, mapSession, mapSessionDetail } from './mappers';
+import { appendSessionChunk, mapAggregation, mapCollection, mapMachine, mapSession, mapSessionDetail } from './mappers';
 import type {
   ListResponse,
   WireCollection,
@@ -153,18 +153,27 @@ export class SessionsApi extends ApiClientCore {
     };
   }
 
-  /** By id: a session opened from its own URL has no summary to start from. */
+  /**
+   * By id: a session opened from its own URL has no summary to start from.
+   *
+   * Only the first chunk. Fetching every chunk before drawing anything meant
+   * about 150 requests in a row for a 30,000-turn session, each of which had
+   * the server read the whole session again. The rest is `getMoreTurns`, as
+   * the reader scrolls.
+   */
   async getSession(session: Pick<SessionSummary, 'id'>): Promise<SessionDetailData> {
     this.requireArchive();
-    const chunks: WireSessionChunk[] = [];
-    let cursor: string | null = null;
-    do {
-      const query: string = cursor ? `?chunkSize=200&cursor=${encodeURIComponent(cursor)}` : '?chunkSize=200';
-      const chunk: WireSessionChunk = await this.request<WireSessionChunk>(`/sessions/${session.id}${query}`);
-      chunks.push(chunk);
-      cursor = chunk.nextCursor;
-    } while (cursor);
-    return mapSessionDetail(mapSession(chunks[0]!.session), chunks);
+    const chunk = await this.request<WireSessionChunk>(`/sessions/${session.id}?chunkSize=200`);
+    return mapSessionDetail(mapSession(chunk.session), [chunk]);
+  }
+
+  /** The next chunk of a session that is already open. */
+  async getMoreTurns(detail: SessionDetailData): Promise<SessionDetailData> {
+    if (!detail.nextCursor) return detail;
+    const chunk = await this.request<WireSessionChunk>(
+      `/sessions/${detail.session.id}?chunkSize=200&cursor=${encodeURIComponent(detail.nextCursor)}`,
+    );
+    return appendSessionChunk(detail, chunk);
   }
 
   async completeRedactionReview(sessionId: string): Promise<{ id: string; maskCount: number }> {

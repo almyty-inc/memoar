@@ -1,6 +1,6 @@
 import type { DataSource } from "typeorm";
 import type { Annotation, AnnotationKind, MemoryDocument, MemoryRevision, Visibility } from "../../../libs/canonical/src/generated.js";
-import type { ArchivedSession, SessionFacetCounts, SessionFilter, SessionHeader, SessionHeaderPage, SessionPage, TenantContext } from "../context.js";
+import type { ArchivedSession, SessionFacetCounts, SessionFilter, SessionHeader, SessionHeaderPage, SessionPage, SessionTurnPage, TenantContext } from "../context.js";
 import type { AnnotationStore, ArchiveStore, MemoryCapture, SessionParse } from "../interfaces.js";
 import type {
   CollectionRecord, DistillationSettings, JobRecord, MachineCommandRecord, MachineRecord,
@@ -65,6 +65,7 @@ export class PostgresArchiveStore implements ArchiveStore {
   listSessionHeaders(context: TenantContext, filter: SessionFilter): Promise<SessionHeaderPage> { return this.sessions.listSessionHeaders(context, filter); }
   sessionFacets(context: TenantContext): Promise<SessionFacetCounts> { return this.sessions.sessionFacets(context); }
   getSession(context: TenantContext, sessionId: string): Promise<ArchivedSession | null> { return this.sessions.getSession(context, sessionId); }
+  getSessionPage(context: TenantContext, sessionId: string, offset: number, limit: number): Promise<SessionTurnPage | null> { return this.sessions.getSessionPage(context, sessionId, offset, limit); }
   sessionExists(context: TenantContext, sessionId: string): Promise<boolean> { return this.sessions.sessionExists(context, sessionId); }
   countSessionsByMachineSource(context: TenantContext): Promise<{ machineId: string; tool: string; sessions: number }[]> { return this.sessions.countSessionsByMachineSource(context); }
   sessionParserVersions(context: TenantContext): Promise<Map<string, SessionParse>> { return this.sessions.sessionParserVersions(context); }

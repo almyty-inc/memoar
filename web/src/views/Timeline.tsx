@@ -138,7 +138,9 @@ export function TimelineView({ groups, machines, archived, asOf, selectedId, ini
       {sessions.length === 0 ? (
         <EmptyState
           title="No sessions yet."
-          body={<>Run <code>memoar login</code> on the machine you code on, then <code>memoar sync --watch</code>.</>}
+          body={machines.length > 0
+            ? <>A machine is connected. Uploaded sessions appear here as the archive processes them.</>
+            : <>Install the desktop app, or run <code>npx memoar login</code> on the machine you code on.</>}
           action={<Button size="sm" onClick={onConnect}>Connect a machine</Button>}
         />
       ) : (

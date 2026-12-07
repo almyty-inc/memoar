@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { emptyConnectedDashboard, initialLocation, mergeTimelinePage, placeToReturnTo, routeFromLocation } from './app/bootstrap';
 import { agentCounts, buildCommands } from './app/commands';
 import { useSessionCache } from './app/session-cache';
@@ -60,6 +60,38 @@ export function App() {
       setLoading(false);
     }
   }, []);
+
+  /*
+    The archive changes while the page is open: a machine uploads, the worker
+    files what it uploaded. The list used to stay as it was until a reload.
+    Every 20 seconds while the tab is visible, and when it comes back into
+    view, the dashboard is read again without a spinner. New sessions are
+    merged in front of the pages already scrolled through, and a failure is
+    left for the next try rather than put on screen.
+  */
+  const extraPages = useRef(0);
+  useEffect(() => {
+    if (!memoarApi.configured || !memoarApi.authenticated) return;
+    let busy = false;
+    const refresh = () => {
+      if (busy || document.visibilityState !== 'visible') return;
+      busy = true;
+      void memoarApi.loadDashboard().then((fresh) => {
+        setDashboard((current) => extraPages.current === 0 ? fresh : {
+          ...fresh,
+          timeline: mergeTimelinePage(fresh.timeline, current.timeline),
+          nextTimelineCursor: current.nextTimelineCursor ?? null,
+        });
+        setLoadedAt(Date.now());
+      }).catch(() => undefined).finally(() => { busy = false; });
+    };
+    const timer = window.setInterval(refresh, 20_000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [user]);
 
   useEffect(() => {
     if (memoarApi.configured && !memoarApi.authenticated) return;
@@ -181,6 +213,7 @@ export function App() {
     setLoadingMore(true);
     try {
       const page = await memoarApi.loadTimelinePage(dashboard.nextTimelineCursor);
+      extraPages.current += 1;
       setDashboard((current) => ({
         ...current,
         timeline: mergeTimelinePage(current.timeline, page.groups),
@@ -282,6 +315,7 @@ export function App() {
         )}
         detail={openDetail ? (
           <SessionPane detail={openDetail} collections={dashboard.collections} machines={dashboard.machines} onBack={leaveSession} onChanged={() => void loadDashboard()}
+            onLoadMore={() => sessionCache.loadMore(openDetail.session.id)}
             onDeleted={() => { sessionCache.drop(openDetail.session.id); void loadDashboard(); navigate('timeline'); }} />
         ) : <TranscriptSkeleton />}
       />

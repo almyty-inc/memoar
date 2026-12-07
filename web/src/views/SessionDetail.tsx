@@ -14,7 +14,7 @@ import { Transcript } from './session-detail/Transcript';
 import { SESSION_ACTION_EVENT, type SessionAction } from './session-detail/session-actions';
 import { useSessionAnnotations } from './session-detail/use-annotations';
 
-export function SessionDetailView({ detail, collections, machines, onBack, onBuildPack, onConvert, onConversionStatus, onDeleted, onArchiveChanged }: {
+export function SessionDetailView({ detail, collections, machines, onBack, onBuildPack, onConvert, onConversionStatus, onDeleted, onArchiveChanged, onLoadMore }: {
   detail: SessionDetailData;
   collections: CollectionRecord[];
   machines: Machine[];
@@ -25,6 +25,8 @@ export function SessionDetailView({ detail, collections, machines, onBack, onBui
   onDeleted: () => void;
   /** Something durable changed; the dashboard's copy is now stale. */
   onArchiveChanged: () => void;
+  /** Fetches the next page of turns, while `detail.nextCursor` says there is one. */
+  onLoadMore?: (() => Promise<void>) | undefined;
 }) {
   const [showThinking, setShowThinking] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -197,7 +199,7 @@ export function SessionDetailView({ detail, collections, machines, onBack, onBui
         ) : null}
         {notice ? <p className="toast" role="status">{notice}</p> : null}
 
-        <Transcript detail={detail} showThinking={showThinking} setShowThinking={setShowThinking} />
+        <Transcript detail={detail} showThinking={showThinking} setShowThinking={setShowThinking} onLoadMore={onLoadMore} />
       </div>
 
       <ShareReviewModal

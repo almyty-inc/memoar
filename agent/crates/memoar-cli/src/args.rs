@@ -87,10 +87,10 @@ pub enum Command {
 
 #[derive(Debug, Args)]
 pub struct LoginArgs {
-    /// The archive's API URL, ending in /v1. Defaults to the archive this
-    /// computer is already signed in to, and on a first login to the hosted
-    /// archive, https://api.memoar.dev/v1.
-    #[arg(long)]
+    /// A self-hosted archive's API URL, ending in /v1, named once and
+    /// remembered. Without it login goes back to the archive this computer
+    /// uses, and on a first login to the hosted one, https://api.memoar.dev/v1.
+    #[arg(long, env = "MEMOAR_ENDPOINT")]
     pub endpoint: Option<String>,
     /// Sign in through the browser. The default when no --email, --password or
     /// --token is given. With --json it prints the code and address as one

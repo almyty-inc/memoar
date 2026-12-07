@@ -12,6 +12,7 @@ function detail(turns: SessionTurn[]): SessionDetailData {
     turns,
     provenance: [],
     tokenTotals: { input: 0, output: 0, cacheRead: 0 },
+    nextCursor: null,
   };
 }
 

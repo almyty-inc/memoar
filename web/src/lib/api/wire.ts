@@ -117,7 +117,7 @@ export interface WireMachineSource {
   state?: MachineSource['state'];
   sessionCount?: number;
   lastSyncAt?: string | null;
-  settings?: { enabled?: boolean };
+  settings?: { enabled?: boolean; detected?: boolean };
 }
 
 export interface WireMachine {

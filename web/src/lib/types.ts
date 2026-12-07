@@ -101,6 +101,8 @@ export interface SessionDetailData {
   turns: SessionTurn[];
   provenance: ProvenanceEntry[];
   tokenTotals: { input: number; output: number; cacheRead: number };
+  /** Where the turns not loaded yet start. Null once the whole session is here. */
+  nextCursor: string | null;
 }
 
 export interface SearchAggregation {
