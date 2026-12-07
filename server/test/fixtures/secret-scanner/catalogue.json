@@ -29,7 +29,7 @@
     {"id":"memoar-token","kind":"api_key","caseInsensitive":false,"pattern":"\\bmemoar_[A-Za-z0-9_-]{40,255}"},
     {"id":"generic-sk-key","kind":"api_key","caseInsensitive":false,"pattern":"\\bsk[_-][A-Za-z0-9_-]{16,255}","valueCheck":"assigned"},
     {"id":"jwt","kind":"jwt","caseInsensitive":false,"pattern":"\\beyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}"},
-    {"id":"url-credentials","kind":"connection_string","caseInsensitive":true,"pattern":"\\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\\+srv)?|rediss?|amqps?|mssql|sqlserver|clickhouse|cockroachdb|https?|s?ftp|smtps?|ldaps?|ssh|git)://(?<user>[^:/@ \\t\\r\\n\"'\\\\\\[\\]]{0,256}):(?<secret>[^@/ \\t\\r\\n\"'\\\\\\[\\]]{1,256})@","valueCheck":"url-password"},
+    {"id":"url-credentials","kind":"connection_string","caseInsensitive":true,"pattern":"\\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\\+srv)?|rediss?|amqps?|mssql|sqlserver|clickhouse|cockroachdb|https?|s?ftp|smtps?|ldaps?|ssh|git)://(?<user>[^:/@ \\t\\r\\n\"'\\\\\\[\\]]{0,256}):(?<secret>[^@/ \\t\\r\\n\"'\\\\\\[\\]]{1,256})@(?<host>\\[[0-9A-Fa-f:.]{1,64}\\]|[^/:?#@ \\t\\r\\n\"'\\\\\\[\\]]{0,256})","valueCheck":"url-password"},
     {"id":"generic-assignment","kind":"credential","caseInsensitive":true,"pattern":"\\b(?<key>[A-Za-z0-9_.-]{0,64}(?:api[_-]?key|access[_-]?key|(?:auth|access|refresh|bearer|session|api|bot|npm|github|gitlab|gh|slack|hf|pypi)[_-]?token|client[_-]?secret|private[_-]?key|password|passwd|secret)[A-Za-z0-9_.-]{0,40})[\"']?[ \\t]*[:=][ \\t]*[\"']?(?<secret>[^ \\t\\r\\n\\x0B\\x0C\"',;{}\\[\\]\\\\]+)","valueCheck":"assigned"}
   ]
 }

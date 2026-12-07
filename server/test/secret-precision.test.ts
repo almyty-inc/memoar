@@ -29,6 +29,11 @@ describe("secret scanner precision", () => {
     // Measured when this was written: 10 of 10 found, 11 findings. The one
     // false positive is a timestamp under `password_updated_at`. Before the
     // value checks this corpus drew 25 findings, a precision of 0.4.
+    //
+    // The local-host rule added six local URLs and two generated passwords on
+    // local hosts, written before the rule was run on them. Without the rule
+    // they drew 19 findings for 12 secrets, a precision of 0.63. With it the
+    // count is 13 findings, 12 of 12 found, a precision of 0.92.
     const heldOut = measure(HELD_OUT_SECRETS, HELD_OUT_BAIT);
     expect(heldOut.recall).toBe(1);
     expect(heldOut.precision).toBeGreaterThanOrEqual(0.9);

@@ -34,6 +34,12 @@ export const HELD_OUT_SECRETS: Doc[] = [
   { name: "passphrase in yaml", pieces: [
     "signing:\n  key_password: ", s("m4Rk!9vQ2zT"), "\n",
   ] },
+  // Written with the local-host rule and not tuned against: random passwords
+  // a local box still has to keep hidden.
+  { name: "generated passwords on loopback", pieces: [
+    "MONGO_URL=mongodb://root:", s("V7x", "Kq2mZ9tLw4Rn8Bc3"), "@127.0.0.1:27017/admin\n",
+    "amqp://svc:", s("aG9kL2", "xQ7vZ4mN8pR3tW6y"), "@rabbitmq:5672/\n",
+  ] },
 ];
 
 export const HELD_OUT_BAIT: { name: string; text: string }[] = [
@@ -75,5 +81,13 @@ export const HELD_OUT_BAIT: { name: string; text: string }[] = [
     "redis://default:${REDIS_PASSWORD}@redis:6379",
     "amqp://user:pass@rabbit:5672",
     "https://registry.npmjs.org/:_authToken=${NPM_TOKEN}",
+  ].join("\n") },
+  { name: "local urls", text: [
+    "mysql://wp:wordpress1@mysql:3306/wp",
+    "mongodb://admin:mongo2024@0.0.0.0:27017",
+    "redis://:localredis@host.docker.internal:6379",
+    "amqp://app:rabbitpw@[::1]:5672",
+    "postgres://ci:ci_pass_42@127.0.0.2/ci",
+    "postgres://dev:Devpass2025!@localhost/dev",
   ].join("\n") },
 ];

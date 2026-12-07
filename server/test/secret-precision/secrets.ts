@@ -55,6 +55,10 @@ export const SECRET_DOCS: Doc[] = [
     "REDIS_URL=rediss://default:", s("q8Zt4Lm2Vz7R"), "@cache.acme.internal:6380/0\n",
     "AMQP_URL=amqps://worker:", s("Lm2Vz7Rn3Kp9"), "@mq.acme.internal/vhost\n",
   ] },
+  { name: "random passwords on a local box", pieces: [
+    "DATABASE_URL=postgres://app:", s("Qz7#Lm2v", "Rn9!Kp4x"), "@localhost:5432/app\n",
+    "REDIS_URL=redis://:", s("9f2c7e1b8d6a3f5e", "0c9b2d7a4f1e8c4f"), "@redis:6379/0\n",
+  ] },
   { name: "passwords and secrets as values", pieces: [
     "DB_PASSWORD=", s("Tr0ub4dor&3xQ"), "\n",
     "{\"client_secret\": \"", s("q8Z2vN5kL1mR7tY3wX6c"), "\", \"grant_type\": \"client_credentials\"}\n",
