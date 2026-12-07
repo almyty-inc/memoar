@@ -76,6 +76,8 @@ export class McpHandshakeController {
         // Absent only for development auth, which exchanges no key; a token
         // naming no credential is accepted nowhere else.
         ...(context.credentialId ? { credentialId: context.credentialId } : {}),
+        // Names the agent on every note the token writes.
+        ...(body.clientName.trim() ? { clientName: body.clientName.trim() } : {}),
       },
       MCP_TOKEN_TTL_SECONDS,
     );

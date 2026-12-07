@@ -1,10 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { memoarApi } from '../../lib/api';
+import { notesOf, type SessionNote } from '../../lib/notes';
+
+const NO_NOTES: SessionNote[] = [];
 
 /**
- * The session's pin and tags, which live as annotations, so the current state
- * is read rather than assumed. The summary's own tag array is never filled by
- * the server.
+ * The session's pin, tags and notes, which live as annotations, so the current
+ * state is read rather than assumed. The summary's own tag array is never
+ * filled by the server.
+ *
+ * Notes and summaries are read from the same request: they were fetched with
+ * the pin and the tags and then dropped, so a note an agent left was in the
+ * browser and nowhere on the page.
  */
 export function useSessionAnnotations(
   sessionId: string,
@@ -13,6 +20,8 @@ export function useSessionAnnotations(
 ) {
   const [pinId, setPinId] = useState<string | null>(null);
   const [tags, setTags] = useState<string[]>([]);
+  const [notes, setNotes] = useState<SessionNote[]>(NO_NOTES);
+  const [generation, setGeneration] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -24,6 +33,8 @@ export function useSessionAnnotations(
           .filter((annotation) => annotation.kind === 'tag')
           .map((annotation) => (typeof annotation.value.label === 'string' ? annotation.value.label : ''))
           .filter((label) => label.length > 0));
+        const found = notesOf(page.items);
+        setNotes(found.length ? found : NO_NOTES);
       })
       .catch(() => {
         // No pin is the safe default: offering "Pin" for a pinned session is
@@ -31,7 +42,10 @@ export function useSessionAnnotations(
         if (active) setPinId(null);
       });
     return () => { active = false; };
-  }, [sessionId]);
+  }, [sessionId, generation]);
+
+  /** Reads them again, after something on the page wrote a note. */
+  const reload = useCallback(() => setGeneration((value) => value + 1), []);
 
   const togglePin = async () => {
     setBusyAction('pin');
@@ -51,5 +65,5 @@ export function useSessionAnnotations(
     }
   };
 
-  return { pinId, tags, togglePin };
+  return { pinId, tags, notes, reload, togglePin };
 }

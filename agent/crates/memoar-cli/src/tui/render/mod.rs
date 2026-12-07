@@ -6,6 +6,7 @@
 pub(crate) mod code;
 pub(crate) mod diff;
 pub(crate) mod markdown;
+pub(crate) mod notes;
 pub(crate) mod steps;
 pub(crate) mod tools;
 pub(crate) mod wrap;
@@ -17,6 +18,7 @@ use serde_json::Value;
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use crate::tui::notes::Note;
 use crate::tui::style;
 use tools::Results;
 
@@ -25,8 +27,9 @@ const INDENT: &str = "  ";
 pub(crate) type Rendered = Rc<Vec<Line<'static>>>;
 
 /// What a rendering depends on: the width, whether thinking shows, and how
-/// many turns are loaded (they are only ever appended).
-type MemoKey = (u16, bool, usize);
+/// many turns and notes are loaded (they are only ever appended or replaced
+/// whole with the first chunk).
+type MemoKey = (u16, bool, usize, usize);
 
 /// The last rendering of a transcript and what it was rendered for, so a
 /// frame that changes nothing does not highlight every code block again.
@@ -40,17 +43,20 @@ impl Memo {
     pub(crate) fn get(
         &self,
         turns: &[Value],
+        notes: &[Note],
         agent: &Agent,
         columns: u16,
         show_thinking: bool,
     ) -> Rendered {
-        let key = (columns, show_thinking, turns.len());
+        let key = (columns, show_thinking, turns.len(), notes.len());
         if let Some((cached, rendered)) = self.cell.borrow().as_ref()
             && *cached == key
         {
             return Rc::clone(rendered);
         }
-        let rendered = Rc::new(lines(turns, agent, columns, show_thinking));
+        let mut drawn = notes::lines(notes, turns, usize::from(columns).max(16));
+        drawn.extend(lines(turns, agent, columns, show_thinking));
+        let rendered = Rc::new(drawn);
         *self.cell.borrow_mut() = Some((key, Rc::clone(&rendered)));
         rendered
     }

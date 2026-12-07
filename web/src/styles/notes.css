@@ -1,0 +1,24 @@
+/*
+  Notes and summaries on a session: the panel above the transcript, the same
+  note drawn at the turn or block it is about, and the count on list rows. A
+  note sits on the accent's softest surface with a rule down its left edge, so
+  it reads as written about the conversation rather than part of it.
+*/
+.notes-panel { margin-bottom: var(--sp-5); padding: var(--sp-4) var(--sp-5); background: var(--accent-softer); border-left: 3px solid var(--accent); border-radius: var(--r-popover); }
+.notes-panel-title { display: flex; gap: var(--sp-2); align-items: baseline; margin: 0 0 var(--sp-3); font-size: var(--fs-2); font-weight: var(--fw-semibold); }
+.notes-panel-list { display: flex; flex-direction: column; gap: var(--sp-4); margin: 0; padding: 0; list-style: none; }
+.notes-panel-item { min-width: 0; font-size: var(--fs-2); line-height: 1.5; scroll-margin-top: 80px; }
+.notes-panel-item:focus-visible { outline: none; box-shadow: var(--ring); border-radius: var(--r-popover); }
+
+.inline-notes { display: flex; flex-direction: column; gap: var(--sp-2); }
+.inline-note { padding: 10px 14px; background: var(--accent-softer); border-left: 3px solid var(--accent); border-radius: 6px; font-size: var(--fs-2); line-height: 1.5; scroll-margin-top: 80px; }
+.inline-note:focus-visible { outline: none; box-shadow: var(--ring); }
+.inline-note-summary { border-left-color: var(--warning); }
+.inline-note-note { border-left-color: var(--accent); }
+.inline-note-head { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-bottom: 4px; color: var(--text-2); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
+.inline-note-author { color: var(--text); font-weight: var(--fw-semibold); }
+.inline-note-link { margin-left: auto; color: var(--accent); }
+.turn-has-notes { content-visibility: visible; }
+
+.note-count { display: inline-flex; gap: 3px; align-items: center; color: var(--accent); font-weight: var(--fw-semibold); }
+.result-note-hit .tag { margin-right: 4px; color: var(--accent); background: var(--accent-soft); }

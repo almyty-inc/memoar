@@ -1,7 +1,8 @@
 import { AgentDot } from '../../components/AgentMark';
 import { Button, plural } from '../../components/ui';
 import { agentLabel } from '../../lib/source-labels';
-import { KIND_LABELS, applyFilters, countBy, isMemoryFiltered, NO_MEMORY_FILTERS, type MemoryFilters as Filters, type MemoryItem, type MemoryKind } from './memory-catalog';
+import { authorLabel } from '../../lib/notes';
+import { KIND_LABELS, applyFilters, authorKey, countBy, isMemoryFiltered, NO_MEMORY_FILTERS, type MemoryFilters as Filters, type MemoryItem, type MemoryKind } from './memory-catalog';
 
 const RANGES: Array<[string, string]> = [
   ['all', 'Changed any time'],
@@ -26,6 +27,9 @@ export function MemoryFilters({ items, filters, onChange, shown }: {
   const projectCounts = countBy(projectRows, (item) => [item.project.key]);
   const projects = [...new Map(items.map((item) => [item.project.key, item.project])).values()].sort((left, right) => left.name.localeCompare(right.name));
   const kinds = countBy(applyFilters(items, filters, 'kind'), (item) => [item.kind]);
+  const authorCounts = countBy(applyFilters(items, filters, 'author'), (item) => (item.type === 'fact' ? [authorKey(item.fact)] : []));
+  const authors = [...new Map(items.flatMap((item) => (item.type === 'fact' ? [[authorKey(item.fact), authorLabel(item.fact.author)] as const] : []))).entries()]
+    .sort(([, left], [, right]) => left.localeCompare(right));
 
   const chooseRange = (value: string) => {
     const days = Number(value);
@@ -56,6 +60,15 @@ export function MemoryFilters({ items, filters, onChange, shown }: {
           {(Object.keys(KIND_LABELS) as MemoryKind[]).map((kind) => <option key={kind} value={kind}>{KIND_LABELS[kind]} ({kinds.get(kind) ?? 0})</option>)}
         </select>
       </label>
+      {authors.length > 0 ? (
+        <label>
+          <span className="sr-only">Filter by author</span>
+          <select className="select-plain" value={filters.author} onChange={(event) => onChange({ ...filters, author: event.target.value })}>
+            <option value="all">All authors</option>
+            {authors.map(([key, label]) => <option key={key} value={key}>{label} ({authorCounts.get(key) ?? 0})</option>)}
+          </select>
+        </label>
+      ) : null}
       <label>
         <span className="sr-only">Filter by when it changed</span>
         <select className="select-plain" value={filters.within} onChange={(event) => chooseRange(event.target.value)}>

@@ -5,6 +5,7 @@ use serde_json::Value;
 use super::app::{App, Overlay, Screen, SessionList, TARGETS, Transcript, is_offline};
 use super::model::{SessionRow, next_cursor, plural, rows};
 use super::navigate::{follow, more_transcript, transcript_extent};
+use super::notes::{NOTES_KEY, notes};
 use super::request::{Request, Response};
 use crate::error::AppError;
 
@@ -198,6 +199,8 @@ fn fill(view: &mut Transcript, first: bool, chunk: &Value) {
         .unwrap_or_default();
     if first {
         view.turns = turns;
+        // The worker reads the notes with the first chunk. See worker.rs.
+        view.notes = chunk.get(NOTES_KEY).map(notes).unwrap_or_default();
     } else {
         view.turns.extend(turns);
     }

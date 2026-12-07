@@ -73,7 +73,7 @@ export function MemoryView({ machines = [], onOpenSession, onConnectAgents }: {
               <Button size="sm" variant="primary" onClick={() => setAdding(true)}>Add facts</Button>
               {onConnectAgents ? <Button size="sm" variant="ghost" onClick={onConnectAgents}>Connect agents</Button> : null}
             </PageHeader>
-            <p className="page-intro">What your agents read before they start: instruction files from your machines, Claude Code&rsquo;s own memory, and facts saved from sessions.</p>
+            <p className="page-intro">What your agents read before they start: instruction files from your machines, Claude Code&rsquo;s own memory, and every note and fact people and agents wrote about a session.</p>
             {catalog.length > 0 ? <MemoryFilters items={catalog} filters={filters} onChange={setFilters} shown={shown.length} /> : null}
           </div>
           {error ? <p role="alert" className="error-note">{error}</p> : null}

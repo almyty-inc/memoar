@@ -17,7 +17,7 @@ export class MemoryFactsController {
 
   @Get()
   list(@Tenant() context: TenantContext, @Query() query: ListMemoryFactsQueryDto): Promise<{ items: MemoryFact[] }> {
-    return this.facts.list(context, query.workspace);
+    return this.facts.list(context, query);
   }
 
   @Post()

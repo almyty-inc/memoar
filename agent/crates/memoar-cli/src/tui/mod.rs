@@ -18,6 +18,7 @@ mod layout;
 mod model;
 mod mouse;
 mod navigate;
+mod notes;
 mod palette;
 mod render;
 mod request;

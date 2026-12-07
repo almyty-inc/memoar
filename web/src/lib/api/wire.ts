@@ -32,6 +32,8 @@ export interface WireSessionSummary {
   continuedBySessionId?: string;
   subagentCount?: number;
   compactionCount?: number;
+  noteCount?: number;
+  noteHit?: SessionSummary['noteHit'];
 }
 
 /** What `GET /sessions/{sessionId}/related` answers. */

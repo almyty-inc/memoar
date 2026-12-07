@@ -6,7 +6,6 @@ import {
   MemoryOAuthAuthorizationStore, OAUTH_AUTHORIZATION_STORE, PostgresOAuthAuthorizationStore, type OAuthAuthorizationStore,
 } from "./authorization-store.js";
 import { OAuthAuthorizationService } from "./authorization.service.js";
-import { MemoryOAuthClientStore, OAUTH_CLIENT_STORE, PostgresOAuthClientStore, type OAuthClientStore } from "./client-store.js";
 import { ConnectedAppsService } from "./connected-apps.service.js";
 import { OAuthConsentController } from "./consent.controller.js";
 import { OAuthMetadataController } from "./metadata.controller.js";
@@ -20,8 +19,8 @@ import { OAuthTokenService } from "./token.service.js";
  * flow with PKCE and a consent page in the web app, rotating refresh tokens,
  * and Connected apps in Settings. API keys keep working on /mcp unchanged.
  *
- * The grant store comes from AuthModule, which checks every OAuth token
- * against its grant.
+ * The grant and client stores come from AuthModule, which checks every OAuth
+ * token against its grant and names the connected app on what it writes.
  */
 @Module({
   imports: [AuthModule],
@@ -31,12 +30,6 @@ import { OAuthTokenService } from "./token.service.js";
     OAuthAuthorizationService,
     OAuthTokenService,
     ConnectedAppsService,
-    {
-      provide: OAUTH_CLIENT_STORE,
-      inject: [DataSource],
-      useFactory: (dataSource: DataSource | null): OAuthClientStore =>
-        dataSource ? new PostgresOAuthClientStore(dataSource) : new MemoryOAuthClientStore(),
-    },
     {
       provide: OAUTH_AUTHORIZATION_STORE,
       inject: [DataSource],

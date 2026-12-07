@@ -6,6 +6,7 @@ import { projectOf } from '../../lib/projects';
 import { compactionLabel } from '../../lib/relations';
 import { formatCompact } from '../../lib/session-stats';
 import type { SessionSummary } from '../../lib/types';
+import { NoteCount } from './NoteCount';
 
 /**
  * "Today", "Yesterday", or the weekday and date, measured from when the
@@ -63,6 +64,7 @@ export function SessionRow({ session, machineName, selected, onOpen, onPrefetch 
           {session.tokenCount ? <span title={`${formatNumber(session.tokenCount)} tokens in and out`}>{formatCompact(session.tokenCount)} {session.tokenCount === 1 ? 'token' : 'tokens'}</span> : null}
           {session.compactionCount ? <span>{compactionLabel(session.compactionCount)}</span> : null}
           {session.subagentCount ? <span>{plural(session.subagentCount, 'subagent')}</span> : null}
+          <NoteCount count={session.noteCount} />
           {machineName ? <span>{machineName}</span> : null}
           <span>{formatTime(session.updatedAt)}</span>
         </span>

@@ -5,6 +5,8 @@ import { DataSource } from "typeorm";
 import { AuthController, AuthGuard, AuthService, TokenService } from "./auth.js";
 import { MemoryOAuthGrantStore, OAUTH_GRANT_STORE, type OAuthGrantStore } from "./mcp-oauth/grant-store.js";
 import { PostgresOAuthGrantStore } from "./mcp-oauth/grant-store.postgres.js";
+import { MemoryOAuthClientStore, OAUTH_CLIENT_STORE, PostgresOAuthClientStore, type OAuthClientStore } from "./mcp-oauth/client-store.js";
+import { AnnotationAuthors } from "./auth/annotation-authors.js";
 import { BrowserSessionService } from "./auth/browser-sessions.js";
 import { CredentialsService } from "./auth/credentials.service.js";
 import { RefreshTokenService } from "./auth/refresh-tokens.service.js";
@@ -27,7 +29,15 @@ export const RATE_LIMIT_STORE = Symbol("RATE_LIMIT_STORE");
       useFactory: (dataSource: DataSource | null): OAuthGrantStore =>
         dataSource ? new PostgresOAuthGrantStore(dataSource) : new MemoryOAuthGrantStore(),
     },
+    {
+      // Here for the same reason: an annotation's author names the connected app.
+      provide: OAUTH_CLIENT_STORE,
+      inject: [DataSource],
+      useFactory: (dataSource: DataSource | null): OAuthClientStore =>
+        dataSource ? new PostgresOAuthClientStore(dataSource) : new MemoryOAuthClientStore(),
+    },
     AuthService,
+    AnnotationAuthors,
     AuthGuard,
     {
       provide: RATE_LIMIT_STORE,
@@ -57,6 +67,6 @@ export const RATE_LIMIT_STORE = Symbol("RATE_LIMIT_STORE");
     },
   ],
   // CredentialsService for MachinesModule: deregistering a machine revokes its tokens.
-  exports: [TokenService, AuthService, AuthGuard, CredentialsService, OAUTH_GRANT_STORE],
+  exports: [TokenService, AuthService, AuthGuard, CredentialsService, OAUTH_GRANT_STORE, OAUTH_CLIENT_STORE, AnnotationAuthors],
 })
 export class AuthModule {}

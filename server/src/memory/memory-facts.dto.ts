@@ -1,12 +1,30 @@
 import { IsIn, IsInt, IsOptional, IsString, IsUUID, MaxLength, Min, MinLength } from "class-validator";
 import { MEMORY_FACT_KINDS, type MemoryFactKind } from "./memory-fact.js";
 
-/** `GET /memory/facts`: every fact, or the facts of one project. */
+export const AUTHOR_FILTERS = ["user", "api_key", "agent", "unknown"] as const;
+export type AuthorFilter = (typeof AUTHOR_FILTERS)[number];
+
+/** `GET /memory/facts`: every note, narrowed by project, agent or author. */
 export class ListMemoryFactsQueryDto {
   @IsOptional()
   @IsString()
   @MaxLength(4096)
   workspace?: string;
+
+  /** The source tool of the cited session. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  agent?: string;
+
+  @IsOptional()
+  @IsIn(AUTHOR_FILTERS)
+  authorKind?: AuthorFilter;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  authorId?: string;
 }
 
 /**

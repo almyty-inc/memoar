@@ -8,8 +8,13 @@ export const KIND_LABELS: Readonly<Record<MemoryKind, string>> = {
   instructions: 'Instructions',
   'agent-memory': 'Agent memory',
   rules: 'Rules and skills',
-  fact: 'Saved fact',
+  fact: 'Notes and facts',
 };
+
+/** The author filter's key for a fact: one person, key or agent, or nobody recorded. */
+export function authorKey(fact: MemoryFact): string {
+  return fact.author ? `${fact.author.kind}:${fact.author.id}` : 'unknown';
+}
 
 export interface MemoryProject {
   key: string;
@@ -86,7 +91,9 @@ export function buildCatalog(documents: MemoryDocument[], facts: MemoryFact[], k
 
   for (const fact of facts) {
     const project = fact.workspace && !isNoWorkspace(fact.workspace) ? projectOfPath(fact.workspace) : NO_PROJECT;
-    items.push({ type: 'fact', key: `fact:${fact.id}`, kind: 'fact', project, fact, changedAt: fact.updatedAt, agents: [] });
+    // The agent of the session it was written about, so the agent chips find
+    // notes as well as files.
+    items.push({ type: 'fact', key: `fact:${fact.id}`, kind: 'fact', project, fact, changedAt: fact.updatedAt, agents: fact.source ? [fact.source] : [] });
   }
   return items;
 }
@@ -100,18 +107,25 @@ export interface MemoryFilters {
   /** Stamped when the range is chosen, so render never reads the clock. */
   cutoff: number | null;
   query: string;
+  /** An `authorKey`, or 'all'. Only notes and facts have authors, so any other value keeps them alone. */
+  author: string;
 }
 
-export const NO_MEMORY_FILTERS: MemoryFilters = { project: 'all', agent: 'all', kind: 'all', within: 'all', cutoff: null, query: '' };
+export const NO_MEMORY_FILTERS: MemoryFilters = { project: 'all', agent: 'all', kind: 'all', within: 'all', cutoff: null, query: '', author: 'all' };
 
 export function isMemoryFiltered(filters: MemoryFilters): boolean {
-  return filters.project !== 'all' || filters.agent !== 'all' || filters.kind !== 'all' || filters.within !== 'all' || filters.query.trim() !== '';
+  return filters.project !== 'all' || filters.agent !== 'all' || filters.kind !== 'all' || filters.within !== 'all'
+    || filters.author !== 'all' || filters.query.trim() !== '';
 }
 
 function searchText(item: MemoryItem): string {
   if (item.type === 'file') return `${item.document.title} ${item.document.path}`;
   if (item.type === 'folder') return `${item.folder} ${item.documents.map((document) => document.title).join(' ')}`;
-  return `${item.fact.topic ?? ''} ${item.fact.markdown} ${item.fact.sessionTitle ?? ''}`;
+  return `${item.fact.topic ?? ''} ${item.fact.markdown} ${item.fact.sessionTitle ?? ''} ${item.fact.author?.name ?? ''}`;
+}
+
+function matchesAuthor(item: MemoryItem, author: string): boolean {
+  return author === 'all' || (item.type === 'fact' && authorKey(item.fact) === author);
 }
 
 /** The rows a set of filters keeps. `skip` leaves one filter out, for counting its options. */
@@ -121,6 +135,7 @@ export function applyFilters(items: MemoryItem[], filters: MemoryFilters, skip?:
     && (skip === 'agent' || filters.agent === 'all' || item.agents.includes(filters.agent))
     && (skip === 'kind' || filters.kind === 'all' || item.kind === filters.kind)
     && (skip === 'within' || filters.cutoff === null || new Date(item.changedAt).valueOf() >= filters.cutoff)
+    && (skip === 'author' || matchesAuthor(item, filters.author))
     && (!query || searchText(item).toLocaleLowerCase().includes(query)));
 }
 

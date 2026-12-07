@@ -262,6 +262,33 @@
         "redaction_mask"
       ]
     },
+    "AnnotationAuthorKind": {
+      "enum": [
+        "user",
+        "api_key",
+        "agent"
+      ]
+    },
+    "AnnotationAuthor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id",
+        "name"
+      ],
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/AnnotationAuthorKind"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
     "Annotation": {
       "type": "object",
       "additionalProperties": false,
@@ -292,6 +319,9 @@
         "value": {
           "type": "object",
           "additionalProperties": true
+        },
+        "author": {
+          "$ref": "#/$defs/AnnotationAuthor"
         },
         "createdAt": {
           "type": "string",
