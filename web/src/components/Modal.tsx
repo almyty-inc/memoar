@@ -1,5 +1,6 @@
 import { X } from 'lucide-react';
 import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { IconButton } from './ui';
 
 const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])';
@@ -51,7 +52,10 @@ export function Modal({ open, title, description, children, onClose }: {
   }, [open]);
 
   if (!open) return null;
-  return (
+  // Rendered into <body>. Drawn where it was declared, the backdrop stacked
+  // inside that pane, and the pane beside it (the transcript card) painted
+  // over the dimmed page, buttons and all.
+  return createPortal(
     <div className="modal-backdrop" role="presentation" onMouseDown={(event) => {
       if (event.target === event.currentTarget) onClose();
     }}>
@@ -73,6 +77,7 @@ export function Modal({ open, title, description, children, onClose }: {
         </header>
         {children}
       </section>
-    </div>
+    </div>,
+    document.body,
   );
 }
