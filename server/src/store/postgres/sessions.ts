@@ -11,7 +11,10 @@ import { assembleSession } from "./assemble.js";
 import { rowIdsHeldElsewhere, rowIdsStoredHere } from "./row-ids.js";
 import { boundedSearchDocument } from "./search-document.js";
 import { insertSessionRows } from "./session-rows.js";
-import { sessionFacets, sessionHeaders, sessionRowPage } from "./session-list.js";
+import type { LineageRow } from "../lineage.js";
+import { sessionFacets, sessionHeaders, sessionLineageRows, sessionRowPage } from "./session-list.js";
+import type { SessionStats } from "../session-stats.js";
+import { sessionStats } from "./session-stats.js";
 import { TenantRunner } from "./runner.js";
 
 export class PostgresSessionStore implements SessionStore {
@@ -160,6 +163,10 @@ export class PostgresSessionStore implements SessionStore {
     return this.runner.inTenant(context, (manager) => sessionFacets(manager, context));
   }
 
+  async sessionLineageRows(context: TenantContext): Promise<LineageRow[]> {
+    return this.runner.inTenant(context, (manager) => sessionLineageRows(manager, context));
+  }
+
   async getSession(context: TenantContext, sessionId: string): Promise<ArchivedSession | null> {
     return this.runner.inTenant(context, (manager) => this.getSessionWithManager(manager, context, sessionId));
   }
@@ -280,23 +287,11 @@ export class PostgresSessionStore implements SessionStore {
     context: TenantContext,
     sessionId: string,
   ): Promise<ArchivedSession | null> {
-    const session = await manager.getRepository(SessionEntity).findOneBy({ id: sessionId, tenantId: context.tenantId });
-    if (!session) return null;
-    const turns = await manager.getRepository(TurnEntity).find({
-      where: { tenantId: context.tenantId, sessionId },
-      order: { ordinal: "ASC" },
-    });
-    const blocks = await manager.getRepository(ContentBlockEntity).find({
-      where: { tenantId: context.tenantId, sessionId },
-      order: { ordinal: "ASC" },
-    });
-    const blocksByTurn = new Map<string, typeof blocks>();
-    for (const block of blocks) {
-      const list = blocksByTurn.get(block.turnId) ?? [];
-      list.push(block);
-      blocksByTurn.set(block.turnId, list);
-    }
-    return assembleSession(session, turns, blocksByTurn);
+    return (await this.hydrateWithManager(manager, context, [sessionId]))[0] ?? null;
+  }
+
+  async sessionStats(context: TenantContext, sessionId: string): Promise<SessionStats | null> {
+    return this.runner.inTenant(context, (manager) => sessionStats(manager, context, sessionId));
   }
 
   async deleteSession(context: TenantContext, sessionId: string): Promise<boolean> {

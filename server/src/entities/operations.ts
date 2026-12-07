@@ -38,6 +38,10 @@ export class AccountSettingsEntity extends TenantEntity {
   @Column("text", { nullable: true })
   distillationModel!: string | null;
 
+  /** Where distillation requests go. Null means the provider's preset address. */
+  @Column("text", { nullable: true })
+  distillationBaseUrl!: string | null;
+
   /**
    * The account's own provider key, AES-256-GCM sealed.
    *

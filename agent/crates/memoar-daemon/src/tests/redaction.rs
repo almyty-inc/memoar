@@ -14,7 +14,7 @@ fn client_redaction_happens_before_hashing_and_snapshot() {
     let source = temp.path().join("session.jsonl");
     fs::write(
         &source,
-        "api_key=super-secret-value user=person@example.com /Users/alice/project",
+        "api_key=Hx7-v4lue-9QzK2 user=person@example.com /Users/alice/project",
     )
     .unwrap();
     let queue = OfflineQueue::open(&temp.path().join("queue.sqlite3")).unwrap();
@@ -33,7 +33,7 @@ fn client_redaction_happens_before_hashing_and_snapshot() {
     let content = String::from_utf8(bytes).unwrap();
     assert!(artifact.redacted);
     assert!(artifact.redaction_count >= 3);
-    assert!(!content.contains("super-secret-value"));
+    assert!(!content.contains("Hx7-v4lue-9QzK2"));
     assert!(!content.contains("person@example.com"));
     assert!(!content.contains("/Users/alice"));
     assert_eq!(artifact.sha256, sha256_bytes(content.as_bytes()));
@@ -48,7 +48,7 @@ fn zip_redaction_repacks_entries_with_limits() {
     writer
         .start_file("session.jsonl", zip::write::SimpleFileOptions::default())
         .unwrap();
-    writer.write_all(b"api_key=super-secret-value").unwrap();
+    writer.write_all(b"api_key=Hx7-v4lue-9QzK2").unwrap();
     let archive = writer.finish().unwrap().into_inner();
     fs::write(&source, archive).unwrap();
 
@@ -71,7 +71,7 @@ fn zip_redaction_repacks_entries_with_limits() {
         .unwrap()
         .read_to_string(&mut content)
         .unwrap();
-    assert!(!content.contains("super-secret-value"));
+    assert!(!content.contains("Hx7-v4lue-9QzK2"));
     assert!(content.contains("[REDACTED]"));
 }
 
@@ -199,7 +199,7 @@ fn a_secret_stored_two_bytes_to_the_character_is_refused() {
         // No mark at all: half the bytes being NUL is the other tell.
         ("log-bare.txt", [b'a', 0x00], true),
     ] {
-        let plain = "deploy with api_key=sk-live-not-for-the-archive";
+        let plain = "deploy with api_key=sk-live-Q8zT4lM2vZ7rN3kP";
         let mut bytes = if name == "log-bare.txt" {
             Vec::new()
         } else {

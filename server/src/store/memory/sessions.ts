@@ -7,6 +7,9 @@ import { withoutNulBytes } from "../nul-bytes.js";
 import { scopeCollidingIds, separateRepeatedIds } from "../turn-identity.js";
 import { copy, key, type MemoryTables } from "./tables.js";
 import { headerOf } from "../session-header.js";
+import type { LineageRow } from "../lineage.js";
+import { digestTurn, statsFromDigests, type SessionStats } from "../session-stats.js";
+import { workspaceTerms } from "../context.js";
 
 export class MemorySessionStore implements SessionStore {
   constructor(private readonly tables: MemoryTables) {}
@@ -66,15 +69,18 @@ export class MemorySessionStore implements SessionStore {
 
   async listSessions(context: TenantContext, filter: SessionFilter): Promise<SessionPage> {
     const cursor = filter.cursor ? Buffer.from(filter.cursor, "base64url").toString("utf8") : null;
+    // Any of the terms, each a case-insensitive substring, as ILIKE '%term%' reads in Postgres.
+    const workspaces = workspaceTerms(filter).map((term) => term.toLowerCase());
     const items = [...this.tables.sessions.entries()]
       .filter(([entryKey]) => entryKey.startsWith(`${context.tenantId}:`))
       .map(([, session]) => session)
       .filter((session) => !filter.agent || session.source.tool === filter.agent)
-      .filter((session) => !filter.workspace || session.workspace.path.includes(filter.workspace))
+      .filter((session) => workspaces.length === 0 || workspaces.some((term) => session.workspace.path.toLowerCase().includes(term)))
       .filter((session) => !filter.machineId || session.source.machineId === filter.machineId)
       .filter((session) => !filter.model || session.models.includes(filter.model))
       .filter((session) => !filter.from || new Date(session.updatedAt) >= filter.from)
       .filter((session) => !filter.to || new Date(session.updatedAt) <= filter.to)
+      .filter((session) => !filter.excludeIds?.includes(session.id))
       .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt) || right.id.localeCompare(left.id));
     // How many match the filter, counted before the cursor narrows it to a page.
     const total = items.length;
@@ -118,6 +124,11 @@ export class MemorySessionStore implements SessionStore {
   async getSession(context: TenantContext, sessionId: string): Promise<ArchivedSession | null> {
     const session = this.tables.sessions.get(key(context.tenantId, sessionId));
     return session ? copy(session) : null;
+  }
+
+  async sessionStats(context: TenantContext, sessionId: string): Promise<SessionStats | null> {
+    const session = this.tables.sessions.get(key(context.tenantId, sessionId));
+    return session ? statsFromDigests(session.turns.map(digestTurn)) : null;
   }
 
   async getSessionPage(context: TenantContext, sessionId: string, offset: number, limit: number): Promise<SessionTurnPage | null> {
@@ -171,6 +182,23 @@ export class MemorySessionStore implements SessionStore {
 
   async getSessionHeaders(context: TenantContext, sessionIds: readonly string[]): Promise<SessionHeader[]> {
     return (await this.getSessions(context, sessionIds)).map(headerOf);
+  }
+
+  async sessionLineageRows(context: TenantContext): Promise<LineageRow[]> {
+    const prefix = key(context.tenantId, "");
+    return [...this.tables.sessions].filter(([entry]) => entry.startsWith(prefix)).map(([, session]) => {
+      const ext = Object.fromEntries(["claudeCode", "codex"].flatMap((name) => (session.ext?.[name] === undefined ? [] : [[name, copy(session.ext[name])]])));
+      return {
+        id: session.id,
+        tool: session.source.tool,
+        machineId: session.source.machineId || null,
+        workspace: session.workspace.path,
+        nativeSessionId: session.source.nativeSessionId ?? null,
+        createdAt: new Date(session.createdAt).toISOString(),
+        updatedAt: new Date(session.updatedAt).toISOString(),
+        ext: Object.keys(ext).length > 0 ? ext : null,
+      };
+    });
   }
 
   async deleteSession(context: TenantContext, sessionId: string): Promise<boolean> {

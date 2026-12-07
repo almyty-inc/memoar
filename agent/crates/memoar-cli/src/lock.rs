@@ -1,10 +1,15 @@
-//! One sync at a time per data directory.
+//! One sync, and one listener, at a time per data directory.
 //!
 //! Two `memoar sync` runs against the same queue both read the same pending
 //! rows, both uploaded them, and both declared them in a manifest: every
 //! artifact went over the wire twice, and a `sync --watch` started twice (a
 //! login item and a terminal) did that on every cycle. SQLite's own locking
 //! keeps the file consistent and does nothing about the duplicated work.
+//!
+//! Two listeners for one machine split its command channel between them, and
+//! a conversion could land twice or race itself into the same files. The
+//! desktop app runs one while it is open, so a `memoar listen` in a terminal
+//! is told the app already has it, and the other way round.
 //!
 //! The lock is an OS file lock, so it is released when the process ends
 //! however it ends, a crash or Ctrl-C included, and a stale lock file left
@@ -15,14 +20,45 @@ use std::fs::{File, OpenOptions, TryLockError};
 use crate::config::RuntimePaths;
 use crate::error::AppError;
 
-/// Held for as long as the sync runs. Dropping it releases the lock.
-pub(crate) struct SyncLock {
+/// Held for as long as the sync or the listener runs. Dropping it releases
+/// the lock.
+pub(crate) struct HeldLock {
     _file: File,
 }
 
+pub(crate) type SyncLock = HeldLock;
+
+/// What a lock guards: its files in the data directory and what the refusal
+/// says.
+struct Kind {
+    stem: &'static str,
+    what: &'static str,
+    hint: &'static str,
+}
+
+const SYNC: Kind = Kind {
+    stem: "sync",
+    what: "memoar sync",
+    hint: "Wait for it to finish, or stop it if it is a sync --watch, then retry. It is uploading the same queue, so nothing is lost by waiting.",
+};
+
+const LISTEN: Kind = Kind {
+    stem: "listen",
+    what: "memoar listener",
+    hint: "It already receives the sessions sent to this computer. The desktop app runs one while it is open. Stop the other one first to run this one.",
+};
+
 pub(crate) fn acquire_sync_lock(paths: &RuntimePaths) -> Result<SyncLock, AppError> {
-    let path = paths.data_dir.join("sync.lock");
-    let holder_path = paths.data_dir.join("sync.pid");
+    acquire(paths, &SYNC)
+}
+
+pub(crate) fn acquire_listen_lock(paths: &RuntimePaths) -> Result<HeldLock, AppError> {
+    acquire(paths, &LISTEN)
+}
+
+fn acquire(paths: &RuntimePaths, kind: &Kind) -> Result<HeldLock, AppError> {
+    let path = paths.data_dir.join(format!("{}.lock", kind.stem));
+    let holder_path = paths.data_dir.join(format!("{}.pid", kind.stem));
     crate::config::create_private_dir(&paths.data_dir)?;
     let file = OpenOptions::new()
         .read(true)
@@ -39,13 +75,17 @@ pub(crate) fn acquire_sync_lock(paths: &RuntimePaths) -> Result<SyncLock, AppErr
             let holder = std::fs::read_to_string(&holder_path).unwrap_or_default();
             let holder = holder.trim();
             let mut error = AppError::locked(if holder.is_empty() {
-                "another memoar sync is already running with this data directory".to_owned()
+                format!(
+                    "another {} is already running with this data directory",
+                    kind.what
+                )
             } else {
                 format!(
-                    "another memoar sync (process {holder}) is already running with this data directory"
+                    "another {} (process {holder}) is already running with this data directory",
+                    kind.what
                 )
             });
-            error.hint = "Wait for it to finish, or stop it if it is a sync --watch, then retry. It is uploading the same queue, so nothing is lost by waiting.".to_owned();
+            kind.hint.clone_into(&mut error.hint);
             return Err(error);
         }
         Err(TryLockError::Error(error)) => {
@@ -57,10 +97,10 @@ pub(crate) fn acquire_sync_lock(paths: &RuntimePaths) -> Result<SyncLock, AppErr
     }
     // Who holds it, for the message the next one prints, in a file of its
     // own: Windows locks the bytes of a locked file against other handles,
-    // so a note inside `sync.lock` could not be read by the process that
+    // so a note inside the lock file could not be read by the process that
     // needs it. Best effort, and only read while the lock is held.
     let _ = std::fs::write(&holder_path, std::process::id().to_string());
-    Ok(SyncLock { _file: file })
+    Ok(HeldLock { _file: file })
 }
 
 /// Whether some process holds the sync lock now, and its process id when it
@@ -69,15 +109,19 @@ pub(crate) fn acquire_sync_lock(paths: &RuntimePaths) -> Result<SyncLock, AppErr
 ///
 /// The probe takes the lock for as long as one system call, and lets go.
 pub(crate) fn sync_holder(paths: &RuntimePaths) -> Option<Option<u32>> {
+    holder(paths, &SYNC)
+}
+
+fn holder(paths: &RuntimePaths, kind: &Kind) -> Option<Option<u32>> {
     let file = OpenOptions::new()
         .read(true)
         .write(true)
-        .open(paths.data_dir.join("sync.lock"))
+        .open(paths.data_dir.join(format!("{}.lock", kind.stem)))
         .ok()?;
     match file.try_lock() {
         Ok(()) => None,
         Err(TryLockError::WouldBlock) => Some(
-            std::fs::read_to_string(paths.data_dir.join("sync.pid"))
+            std::fs::read_to_string(paths.data_dir.join(format!("{}.pid", kind.stem)))
                 .ok()
                 .and_then(|text| text.trim().parse().ok()),
         ),

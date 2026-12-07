@@ -89,7 +89,9 @@ for (const implementation of implementations) {
       expect(headers.items).toEqual(full.items.map(headerOf));
       expect(headers.items.map((item) => item.turnCount)).toEqual([3, 1]);
       expect(sessionSummary(headers.items[0]!)).toEqual(sessionSummary(full.items[0]!));
-      expect(sessionSummary(headers.items[0]!).durationMinutes).toBe(47);
+      // Turns at 0, 5 and 47 minutes: the 42-minute pause is time away.
+      expect(sessionSummary(headers.items[0]!).durationMinutes, "active minutes, not the wall-clock span").toBe(5);
+      expect(headers.items[0]!.activeSeconds).toBe(300);
       expect(sessionSummary(headers.items[1]!).durationMinutes, "one turn has no duration").toBeUndefined();
 
       const rest = await store.listSessionHeaders(alice, { limit: 2, cursor: headers.nextCursor! });

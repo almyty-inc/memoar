@@ -103,3 +103,28 @@ export function recordTurn(record: Record<string, unknown>, mint: () => string):
   }
   return null;
 }
+
+/**
+ * Dates the turns whose line carried no timestamp from the turns around them.
+ *
+ * A `summary` line has no timestamp, and such turns were dated with the seed,
+ * which is when the file was captured. A transcript from July captured in
+ * December then had a turn in December, so its duration read as 209,850
+ * minutes and the list filed it under the day of the capture. An undated turn
+ * takes the time of the dated turn before it, or of the first one after it
+ * when it leads the file. With no dated turn at all the seed's time stands.
+ */
+export function datedFromNeighbours(turns: Turn[], undated: ReadonlySet<number>): void {
+  if (undated.size === 0) return;
+  let previous: string | null = null;
+  const pending: number[] = [];
+  for (const [index, turn] of turns.entries()) {
+    if (!undated.has(index)) {
+      for (const waiting of pending.splice(0)) turns[waiting] = { ...turns[waiting]!, createdAt: turn.createdAt };
+      previous = turn.createdAt;
+      continue;
+    }
+    if (previous !== null) turns[index] = { ...turn, createdAt: previous };
+    else pending.push(index);
+  }
+}

@@ -36,7 +36,10 @@ pub fn validate(endpoint: &str, credentials: &Credentials) -> Result<(), Failure
     if endpoint.is_empty() {
         return Err(invalid("Enter the archive's address."));
     }
-    if !(endpoint.starts_with("http://") || endpoint.starts_with("https://")) {
+    // A bare host is looked up when signing in. Another scheme never works.
+    if endpoint.contains("://")
+        && !(endpoint.starts_with("http://") || endpoint.starts_with("https://"))
+    {
         return Err(invalid("The address must start with http:// or https://."));
     }
     match credentials {
@@ -90,6 +93,9 @@ pub(crate) fn login_args(endpoint: &str, credentials: &Credentials) -> LoginArgs
         redact_secrets: true,
         redact_email_addresses: false,
         redact_home_paths: false,
+        // The app captures on its own schedule, so it never installs the CLI's
+        // background service.
+        no_service: true,
     }
 }
 
@@ -105,9 +111,11 @@ pub fn sign_in(
     credentials: &Credentials,
 ) -> Result<Status, Failure> {
     validate(endpoint, credentials)?;
-    let command = Command::Login(login_args(endpoint, credentials));
+    let endpoint = crate::server::resolve(endpoint)
+        .map_err(|message| Failure::new(FailureKind::Unreachable, message.clone(), message))?;
+    let command = Command::Login(login_args(&endpoint, credentials));
     memoar_cli::execute(&base_cli(command), &paths.runtime())
-        .map_err(|error| classify_sign_in(&error, endpoint.trim()))?;
+        .map_err(|error| classify_sign_in(&error, &endpoint))?;
     state.forget();
     Ok(status(paths, state))
 }

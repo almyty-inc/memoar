@@ -36,6 +36,13 @@ export class MemoryMemoryDocumentStore implements MemoryStore {
   captureMemoryDocument(context: TenantContext, capture: MemoryCapture): Promise<{ document: MemoryDocument; revision: MemoryRevision | null }> {
     const id = uuidV5(`${context.tenantId}:memory:${capture.machineId}:${capture.path}`);
     const existing = this.tables.memoryDocuments.get(key(context.tenantId, id));
+    const recorded = [...this.tables.memoryRevisions.values()]
+      .find((revision) => revision.tenantId === context.tenantId && revision.documentId === id && revision.contentHash === capture.contentHash);
+    // Same rule as the Postgres store: a sync of unchanged text keeps the time
+    // the text last changed, new text takes the file's own modification time.
+    const changedAt = existing?.contentHash === capture.contentHash
+      ? existing.changedAt ?? recorded?.modifiedAt ?? recorded?.capturedAt ?? capture.modifiedAt ?? capture.capturedAt
+      : capture.modifiedAt ?? capture.capturedAt;
     const document: MemoryDocument & { tenantId: string } = {
       id,
       tenantId: context.tenantId,
@@ -46,6 +53,7 @@ export class MemoryMemoryDocumentStore implements MemoryStore {
       readers: [...capture.readers],
       contentHash: capture.contentHash,
       capturedAt: capture.capturedAt,
+      changedAt,
       visibility: capture.visibility,
       // A completed review survives a capture that found the file unchanged —
       // the agent re-reads these on a timer, and a review undone every few
@@ -61,8 +69,6 @@ export class MemoryMemoryDocumentStore implements MemoryStore {
 
     if (existing?.contentHash === capture.contentHash) return Promise.resolve({ document: copy(document), revision: null });
 
-    const recorded = [...this.tables.memoryRevisions.values()]
-      .find((revision) => revision.tenantId === context.tenantId && revision.documentId === id && revision.contentHash === capture.contentHash);
     if (recorded) return Promise.resolve({ document: copy(document), revision: copy(recorded) });
 
     const revision: MemoryRevision & { tenantId: string } = {
@@ -73,6 +79,7 @@ export class MemoryMemoryDocumentStore implements MemoryStore {
       text: capture.text,
       size: Buffer.byteLength(capture.text, "utf8"),
       capturedAt: capture.capturedAt,
+      ...(capture.modifiedAt ? { modifiedAt: capture.modifiedAt } : {}),
     };
     this.tables.memoryRevisions.set(key(context.tenantId, revision.id), revision);
     return Promise.resolve({ document: copy(document), revision: copy(revision) });

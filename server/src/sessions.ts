@@ -1,8 +1,13 @@
 import { BadRequestException, Controller, Delete, Get, HttpCode, Inject, Injectable, NotFoundException, Param, ParseUUIDPipe, Query, Res } from "@nestjs/common";
 import type { Response } from "express";
-import { CONTRACT_VERSION, type ContentBlock, type Session, type Turn } from "../libs/canonical/src/generated.js";
-import type { ArchivedSession, SessionFilter, SessionHeader, SessionStore, SessionTurnPage, TenantContext } from "./archive-store.js";
+import { CONTRACT_VERSION, type Session } from "../libs/canonical/src/generated.js";
+import type { ArchivedSession, SessionFilter, SessionHeader, SessionStats, SessionStore, SessionTurnPage, TenantContext } from "./archive-store.js";
 import { headerOf } from "./store/session-header.js";
+import { SessionLineage } from "./store/lineage.js";
+import { renderSessionHtml } from "./session-html.js";
+import { linksFor, type SessionLinks } from "./session-links.js";
+
+export { renderSessionHtml };
 import { Tenant } from "./auth.js";
 import { sourceLabel } from "./source-labels.js";
 import { ARCHIVE_STORE } from "./tokens.js";
@@ -12,10 +17,20 @@ function positiveInt(value: string | undefined, fallback: number, maximum: numbe
   return Number.isFinite(parsed) ? Math.max(1, Math.min(maximum, parsed)) : fallback;
 }
 
-/** Wall-clock minutes between the first and last turn, when both are dated. */
+/** Every non-empty value of a parameter that may repeat: `a=1&a=2` is an array, `a=1` a string. */
+function queryTerms(value: unknown): string[] {
+  const values: unknown[] = Array.isArray(value) ? value : [value];
+  return values.filter((item): item is string => typeof item === "string" && item !== "");
+}
+
+/**
+ * Active minutes: the gaps between consecutive turns, each no longer than
+ * half an hour. The wall-clock span between the first and the last turn
+ * counted every night and weekend a session stayed open.
+ */
 function durationMinutes(session: SessionHeader): number | null {
   if (session.turnCount < 2 || !session.firstTurnAt || !session.lastTurnAt) return null;
-  return Math.round((new Date(session.lastTurnAt).valueOf() - new Date(session.firstTurnAt).valueOf()) / 60_000);
+  return Math.round(session.activeSeconds / 60);
 }
 
 /**
@@ -40,12 +55,18 @@ export function sessionSummary(loaded: ArchivedSession | SessionHeader): Record<
     workspace: session.workspace.path,
     ...(session.workspace.branch ? { branch: session.workspace.branch } : {}),
     ...(session.models[0] ? { model: session.models[0] } : {}),
+    createdAt: session.createdAt,
     updatedAt: session.updatedAt,
     turnCount: session.turnCount,
     tokenCount: session.tokenTotals.input + session.tokenTotals.output,
     ...(minutes === null ? {} : { durationMinutes: minutes }),
     redactionStatus: session.redactionStatus,
   };
+}
+
+/** The summary with the sessions around it: parent, earlier and later parts, sub-agents. */
+function linkedSummary(session: SessionHeader, links: SessionLinks): Record<string, unknown> {
+  return { ...sessionSummary(session), ...links };
 }
 
 /**
@@ -66,10 +87,10 @@ function chunkWindow(cursor?: string, chunkSizeValue?: string): { offset: number
   return { offset: Number.isFinite(parsed) && parsed > 0 ? parsed : 0, limit: positiveInt(chunkSizeValue, 50, 200) };
 }
 
-function chunkBody(page: SessionTurnPage, offset: number): Record<string, unknown> {
+function chunkBody(page: SessionTurnPage, offset: number, links: SessionLinks = {}): Record<string, unknown> {
   const nextOffset = offset + page.turns.length;
   return {
-    session: sessionSummary(page.header),
+    session: linkedSummary(page.header, links),
     turns: page.turns,
     // Provenance rides the detail chunk, not the summary, so list responses
     // stay small while the detail view can show how a session got here.
@@ -83,20 +104,45 @@ export class SessionsService {
   constructor(@Inject(ARCHIVE_STORE) private readonly store: SessionStore) {}
 
   async list(context: TenantContext, query: Record<string, string | undefined>): Promise<Record<string, unknown>> {
+    const workspaces = queryTerms((query as Record<string, unknown>).workspace);
     const filter: SessionFilter = {
       limit: positiveInt(query.limit, 30, 100),
       ...(query.cursor ? { cursor: query.cursor } : {}),
       ...(query.agent ? { agent: query.agent } : {}),
-      ...(query.workspace ? { workspace: query.workspace } : {}),
+      ...(workspaces.length ? { workspace: workspaces } : {}),
       ...(query.machineId ? { machineId: query.machineId } : {}),
       ...(query.model ? { model: query.model } : {}),
       ...(query.from ? { from: new Date(query.from) } : {}),
       ...(query.to ? { to: new Date(query.to) } : {}),
     };
-    const page = await this.store.listSessionHeaders(context, filter);
+    const lineage = await this.lineage(context);
+    // Sub-agents and earlier parts of a continued conversation are reached
+    // from the session they belong to, so the list leaves them out.
+    const page = await this.store.listSessionHeaders(context, { ...filter, excludeIds: lineage.hidden() });
     // The total, so a reader can be told how many sessions there are rather
     // than only how many arrived in this page.
-    return { items: page.items.map(sessionSummary), total: page.total, nextCursor: page.nextCursor };
+    return { items: page.items.map((item) => linkedSummary(item, linksFor(lineage, item))), total: page.total, nextCursor: page.nextCursor };
+  }
+
+  private async lineage(context: TenantContext): Promise<SessionLineage> {
+    return new SessionLineage(await this.store.sessionLineageRows(context));
+  }
+
+  /**
+   * The sessions around one: every part of its conversation, oldest first and
+   * including itself, and the sub-agents it ran, in the order they started.
+   */
+  async related(context: TenantContext, sessionId: string): Promise<Record<string, unknown>> {
+    const lineage = await this.lineage(context);
+    if (!await this.store.sessionExists(context, sessionId)) throw new NotFoundException("Session not found");
+    const chain = lineage.chainOf(sessionId);
+    const subagents = lineage.subagentsOf(sessionId);
+    const headers = new Map((await this.store.getSessionHeaders(context, [...chain, ...subagents])).map((header) => [header.id, header]));
+    const summaries = (ids: readonly string[]) => ids.flatMap((id) => {
+      const header = headers.get(id);
+      return header ? [linkedSummary(header, linksFor(lineage, header))] : [];
+    });
+    return { chain: summaries(chain), subagents: summaries(subagents) };
   }
 
   /** What a list filter offers: every agent and project in the archive, not in one page. */
@@ -109,14 +155,16 @@ export class SessionsService {
   }
 
   async timeline(context: TenantContext, query: Record<string, string | undefined>): Promise<Record<string, unknown>> {
+    const lineage = await this.lineage(context);
     const page = await this.store.listSessionHeaders(context, {
       limit: positiveInt(query.limit, 30, 100),
       ...(query.cursor ? { cursor: query.cursor } : {}),
+      excludeIds: lineage.hidden(),
     });
     const groups = new Map<string, Record<string, unknown>[]>();
     for (const session of page.items) {
       const date = session.updatedAt.slice(0, 10);
-      groups.set(date, [...(groups.get(date) ?? []), sessionSummary(session)]);
+      groups.set(date, [...(groups.get(date) ?? []), linkedSummary(session, linksFor(lineage, session))]);
     }
     return {
       groups: [...groups].map(([date, sessions]) => ({ date, sessions })),
@@ -130,7 +178,14 @@ export class SessionsService {
     const { offset, limit } = chunkWindow(cursor, chunkSizeValue);
     const page = await this.store.getSessionPage(context, sessionId, offset, limit);
     if (!page) throw new NotFoundException("Session not found");
-    return chunkBody(page, offset);
+    // The first chunk is the one the detail view reads its header from.
+    return chunkBody(page, offset, offset === 0 ? linksFor(await this.lineage(context), page.header) : {});
+  }
+
+  async stats(context: TenantContext, sessionId: string): Promise<SessionStats> {
+    const stats = await this.store.sessionStats(context, sessionId);
+    if (!stats) throw new NotFoundException("Session not found");
+    return stats;
   }
 
   async remove(context: TenantContext, sessionId: string): Promise<void> {
@@ -167,69 +222,6 @@ export function canonicalProjection(session: ArchivedSession): Session {
   return canonical;
 }
 
-function escapeHtml(value: string): string {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-}
-
-function renderBlock(block: ContentBlock): string {
-  switch (block.kind) {
-    case "text":
-      return `<div class="block text">${escapeHtml(block.text ?? "")}</div>`;
-    case "thinking":
-      return `<details class="block thinking"><summary>Thinking</summary><pre>${escapeHtml(block.text ?? "")}</pre></details>`;
-    case "tool_call":
-      return `<details class="block tool"><summary>Tool call: ${escapeHtml(block.name ?? "unknown")}</summary><pre>${escapeHtml(JSON.stringify(block.data ?? {}, null, 2))}</pre></details>`;
-    case "tool_result":
-      return `<details class="block tool"><summary>Tool result${block.callId ? ` (${escapeHtml(block.callId)})` : ""}</summary><pre>${escapeHtml(block.text ?? JSON.stringify(block.data ?? {}, null, 2))}</pre></details>`;
-    case "diff":
-      return `<pre class="block diff">${escapeHtml(block.text ?? "")}</pre>`;
-    case "error":
-      return `<pre class="block error">${escapeHtml(block.text ?? "")}</pre>`;
-    default:
-      return `<pre class="block other">${escapeHtml(block.text ?? JSON.stringify(block.data ?? {}, null, 2))}</pre>`;
-  }
-}
-
-function renderTurn(turn: Turn): string {
-  return [
-    `<article class="turn ${escapeHtml(turn.role)}">`,
-    `<header><span class="role">${escapeHtml(turn.role)}</span><time>${escapeHtml(turn.createdAt)}</time></header>`,
-    ...turn.blocks.map(renderBlock),
-    "</article>",
-  ].join("\n");
-}
-
-export function renderSessionHtml(session: ArchivedSession): string {
-  return [
-    "<!doctype html>",
-    '<html lang="en">',
-    "<head>",
-    '<meta charset="utf-8">',
-    '<meta name="viewport" content="width=device-width, initial-scale=1">',
-    `<title>${escapeHtml(session.title)}</title>`,
-    "<style>",
-    "body{font-family:ui-sans-serif,system-ui,sans-serif;max-width:52rem;margin:2rem auto;padding:0 1rem;background:#101014;color:#e8e8ec}",
-    "header.session{border-bottom:1px solid #33333c;padding-bottom:1rem;margin-bottom:1.5rem}",
-    ".meta{color:#9a9aa5;font-size:.85rem}",
-    ".turn{border:1px solid #26262e;border-radius:8px;padding:.75rem 1rem;margin:1rem 0}",
-    ".turn>header{display:flex;justify-content:space-between;color:#9a9aa5;font-size:.8rem;margin-bottom:.5rem}",
-    ".turn.user{border-color:#3a4a6b}",
-    ".block{margin:.5rem 0;white-space:pre-wrap;word-break:break-word}",
-    "pre{overflow-x:auto;background:#16161c;padding:.5rem;border-radius:6px}",
-    "details>summary{cursor:pointer;color:#9a9aa5}",
-    "</style>",
-    "</head>",
-    "<body>",
-    '<header class="session">',
-    `<h1>${escapeHtml(session.title)}</h1>`,
-    `<p class="meta">${escapeHtml(session.source.tool)} · ${escapeHtml(session.workspace.path)} · ${escapeHtml(session.updatedAt)} · exported from Memoar (contract ${escapeHtml(CONTRACT_VERSION)})</p>`,
-    "</header>",
-    ...session.turns.map(renderTurn),
-    "</body>",
-    "</html>",
-  ].join("\n");
-}
-
 @Controller("sessions")
 export class SessionsController {
   constructor(private readonly sessions: SessionsService) {}
@@ -247,6 +239,16 @@ export class SessionsController {
   @Get("facets")
   facets(@Tenant() context: TenantContext): Promise<Record<string, unknown>> {
     return this.sessions.facets(context);
+  }
+
+  @Get(":sessionId/related")
+  related(@Tenant() context: TenantContext, @Param("sessionId", ParseUUIDPipe) sessionId: string): Promise<Record<string, unknown>> {
+    return this.sessions.related(context, sessionId);
+  }
+
+  @Get(":sessionId/stats")
+  stats(@Tenant() context: TenantContext, @Param("sessionId", ParseUUIDPipe) sessionId: string): Promise<SessionStats> {
+    return this.sessions.stats(context, sessionId);
   }
 
   @Get(":sessionId/export")

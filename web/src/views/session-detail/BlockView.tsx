@@ -1,10 +1,10 @@
+import { memo } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import { cn } from '../../components/ui';
 import type { ContentBlock } from '../../lib/types';
 import { CodeBlock, DiffView } from './CodeBlock';
 import { OrphanResult, ToolBlock } from './ToolBlock';
-
-type ToolResult = Extract<ContentBlock, { kind: 'tool_result' }>;
+import type { ToolResult } from './transcript-model';
 
 /** Fenced code becomes a highlighted block. Inline code stays inline. */
 const markdown: Components = {
@@ -19,23 +19,26 @@ const markdown: Components = {
   a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>,
 };
 
+/** Parsing markdown is the dearest thing a message does, so it is done once per text. */
+const Markdown = memo(function Markdown({ text }: { text: string }) {
+  return <div className="markdown-body"><ReactMarkdown components={markdown}>{text}</ReactMarkdown></div>;
+});
+
 export function BlockView({ block, results, showThinking, onShowThinking }: {
   block: ContentBlock;
   /** Results by call id, so a call renders with its own output. */
-  results: Map<string, ToolResult>;
+  results: ReadonlyMap<string, ToolResult>;
   showThinking: boolean;
   /** Reveals thinking for the whole conversation, the way the toggle does. */
-  onShowThinking: () => void;
+  onShowThinking: (value: boolean) => void;
 }) {
   if (block.kind === 'thinking') {
     if (!showThinking) {
-      return <button type="button" className="thinking-hidden" onClick={onShowThinking}>Thinking hidden. Show</button>;
+      return <button type="button" className="thinking-hidden" onClick={() => onShowThinking(true)}>Thinking hidden. Show</button>;
     }
     return <div className="thinking-block"><span className="thinking-label">Thinking</span><p>{block.text}</p></div>;
   }
-  if (block.kind === 'text') {
-    return <div className="markdown-body"><ReactMarkdown components={markdown}>{block.text}</ReactMarkdown></div>;
-  }
+  if (block.kind === 'text') return <Markdown text={block.text} />;
   if (block.kind === 'tool_call') return <ToolBlock call={block} result={results.get(block.callId)} />;
   if (block.kind === 'tool_result') return <OrphanResult result={block} />;
   if (block.kind === 'diff') return <DiffView path={block.path} oldText={block.oldText} newText={block.newText} />;

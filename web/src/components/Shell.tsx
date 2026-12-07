@@ -1,4 +1,5 @@
-import { ChevronsUpDown, Menu as MenuIcon, Search, X } from 'lucide-react';
+import { ChevronsUpDown, FolderGit2, Menu as MenuIcon, Search, X } from 'lucide-react';
+import type { ProjectLink } from '../app/commands';
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { shortcutLabel } from '../lib/platform';
 import { pathForRoute } from '../lib/routes';
@@ -11,8 +12,10 @@ import { IconButton, cn } from './ui';
 /** The destinations, and the screens each one stays lit for. */
 const NAV: Array<{ view: ViewId; label: string; also?: ViewId[] }> = [
   { view: 'timeline', label: 'Sessions', also: ['session', 'import'] },
+  { view: 'projects', label: 'Projects', also: ['project'] },
   { view: 'search', label: 'Search' },
   { view: 'memory', label: 'Memory' },
+  { view: 'agents', label: 'Connect agents' },
   { view: 'collections', label: 'Collections' },
   { view: 'sharing', label: 'Shared', also: ['teams'] },
   { view: 'machines', label: 'Machines', also: ['onboarding'] },
@@ -32,7 +35,13 @@ export function isPlainClick(event: MouseEvent): boolean {
   return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 }
 
-export function Shell({ view, user, children, onNavigate, onOpenPalette, sessionCount, agents = [], onAgent, onSignOut }: {
+export function Shell({ view, user, children, onNavigate, onOpenPalette, sessionCount, memoryCount, agents = [], onAgent, onSignOut, projects = [], projectCount, onProject }: {
+  /** The most recently active projects, for quick access. */
+  projects?: ProjectLink[];
+  /** Projects in the archive, shown beside the Projects destination. */
+  projectCount?: number | undefined;
+  /** Opens one project's page, by its address part. */
+  onProject?: (slug: string) => void;
   view: ViewId;
   user: CurrentUser | null;
   children: ReactNode;
@@ -41,6 +50,8 @@ export function Shell({ view, user, children, onNavigate, onOpenPalette, session
   onOpenPalette?: () => void;
   /** Sessions in the archive, shown beside the Sessions destination. */
   sessionCount?: number;
+  /** Memory files and saved facts, shown beside the Memory destination. */
+  memoryCount?: number | undefined;
   /** Sessions per agent, as the machines report them. */
   agents?: AgentCount[];
   /** Shows the session list filtered to one agent. */
@@ -109,10 +120,26 @@ export function Shell({ view, user, children, onNavigate, onOpenPalette, session
                 {item.label}
                 {/* Outside the link's name, so it stays "Sessions". */}
                 {item.view === 'timeline' && sessionCount ? <span className="nav-count" aria-hidden="true">{sessionCount.toLocaleString('en')}</span> : null}
+                {item.view === 'projects' && projectCount ? <span className="nav-count" aria-hidden="true">{projectCount.toLocaleString('en')}</span> : null}
+                {item.view === 'memory' && memoryCount ? <span className="nav-count" aria-hidden="true">{memoryCount.toLocaleString('en')}</span> : null}
               </a>
             );
           })}
         </nav>
+
+        {projects.length > 0 ? (
+          <section className="sidebar-agents" aria-labelledby="sidebar-projects-heading">
+            <h2 id="sidebar-projects-heading">Projects</h2>
+            {projects.map((project) => (
+              <button key={project.key} type="button" className="agent-row" title={project.key} onClick={() => { setMenuOpen(false); onProject?.(project.slug); }} aria-label={`Open project ${project.name}`}>
+                <FolderGit2 size={13} className="project-row-icon" aria-hidden="true" />
+                <span className="agent-row-label">{project.name}</span>
+                <span className="agent-row-count">{project.count.toLocaleString('en')}</span>
+              </button>
+            ))}
+            <button type="button" className="agent-row sidebar-more" onClick={() => navigate('projects')}>All projects</button>
+          </section>
+        ) : null}
 
         {agents.length > 0 ? (
           <section className="sidebar-agents" aria-labelledby="sidebar-agents-heading">

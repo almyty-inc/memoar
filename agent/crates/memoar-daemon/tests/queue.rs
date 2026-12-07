@@ -181,3 +181,21 @@ fn marking_one_row_synced_leaves_the_other_place_it_was_found_queued() {
         "the other place it was found still has to be reported"
     );
 }
+
+/// Each source's files are counted once, however many versions were queued.
+#[test]
+fn counts_the_files_each_source_queued() {
+    let temp = tempfile::tempdir().unwrap();
+    let queue = queue(temp.path());
+    let first = file(temp.path(), "a.jsonl", "{\"n\":1}\n");
+    queue.enqueue("codex", &first).unwrap();
+    fs::write(&first, "{\"n\":1}\n{\"n\":2}\n").unwrap();
+    queue.enqueue("codex", &first).unwrap();
+    let second = file(temp.path(), "b.jsonl", "{}\n");
+    queue.enqueue("claude-code", &second).unwrap();
+
+    assert_eq!(
+        queue.files_by_source().unwrap(),
+        vec![("claude-code".to_owned(), 1), ("codex".to_owned(), 1)]
+    );
+}

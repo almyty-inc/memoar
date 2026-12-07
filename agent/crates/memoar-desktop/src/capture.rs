@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::failure::{Failure, FailureKind, classify_capture};
 use crate::fields::{detected_sources, flag, number, text};
 use crate::paths::{Paths, base_cli};
+use crate::tally::{self, AgentCount};
 
 /// What the window shows, and nothing it cannot support.
 #[derive(Debug, Clone, Serialize, Default, PartialEq, Eq)]
@@ -48,6 +49,11 @@ pub struct Status {
     /// Queued sessions the capture policy holds back: older than the backfill
     /// window, or in an excluded project.
     pub held: Option<u64>,
+    /// Sessions in the queue per agent, the busiest first.
+    pub agents: Vec<AgentCount>,
+    /// The CLI's own background service (`memoar service install`) is set
+    /// up for this configuration, so it already captures at login.
+    pub cli_service: bool,
 }
 
 /// The three masks, as the window renders them.
@@ -143,6 +149,8 @@ pub fn status(paths: &Paths, state: &State) -> Status {
             disk_low: (flag(&output.data, &["disk", "ok"]) == Some(false))
                 .then(|| text(&output.data, &["disk", "detail"]).unwrap_or_default()),
             held: number(&output.data, &["queue", "held"]),
+            agents: tally::agents(paths),
+            cli_service: flag(&output.data, &["service", "installed"]) == Some(true),
         },
         // `status` fails when there is no configuration or credential, which
         // is the ordinary state of a machine nobody has connected: not an

@@ -20,6 +20,7 @@ mod progress;
 mod queue;
 mod redaction;
 mod secret_catalogue;
+mod secret_value;
 mod settle;
 mod source_bytes;
 mod space;

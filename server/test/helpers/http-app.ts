@@ -79,6 +79,7 @@ export async function startTestApi(env: Record<string, string> = {}): Promise<Te
   process.env.MEMOAR_CREDENTIAL_RATE_LIMIT ??= "100000/60";
   process.env.MEMOAR_DEVICE_RATE_LIMIT ??= "100000/60";
   process.env.MEMOAR_REFRESH_RATE_LIMIT ??= "100000/60";
+  process.env.MEMOAR_REGISTRATION_RATE_LIMIT ??= "100000/60";
   delete process.env.DATABASE_URL;
   delete process.env.REDIS_URL;
   delete process.env.S3_ENDPOINT;

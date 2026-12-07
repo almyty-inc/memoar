@@ -1,6 +1,8 @@
 import type { EntityManager } from "typeorm";
 import { SessionEntity, type SessionRow } from "../../entities.js";
-import type { SessionFacetCounts, SessionFilter, SessionHeader, TenantContext } from "../context.js";
+import { workspaceTerms, type SessionFacetCounts, type SessionFilter, type SessionHeader, type TenantContext } from "../context.js";
+import type { LineageRow } from "../lineage.js";
+import { ACTIVE_GAP_SECONDS, COMPACTION_BLOCK_NAMES } from "../session-header.js";
 import { sessionFields } from "./assemble.js";
 import { decodeCursor, encodeCursor, TenantScope } from "./runner.js";
 
@@ -16,11 +18,15 @@ export async function sessionRowPage(manager: EntityManager, context: TenantCont
     .orderBy("session.capturedUpdatedAt", "DESC")
     .addOrderBy("session.id", "DESC");
   if (filter.agent) query.andWhere("session.source ->> 'tool' = :agent", { agent: filter.agent });
-  if (filter.workspace) query.andWhere("session.workspace ->> 'path' ILIKE :workspace", { workspace: `%${filter.workspace}%` });
+  const workspaces = workspaceTerms(filter);
+  if (workspaces.length > 0) {
+    query.andWhere("session.workspace ->> 'path' ILIKE ANY(CAST(:workspaces AS text[]))", { workspaces: workspaces.map((term) => `%${term}%`) });
+  }
   if (filter.machineId) query.andWhere("session.source ->> 'machineId' = :machineId", { machineId: filter.machineId });
   if (filter.model) query.andWhere(":model = ANY(session.models)", { model: filter.model });
   if (filter.from) query.andWhere("session.capturedUpdatedAt >= :from", { from: filter.from });
   if (filter.to) query.andWhere("session.capturedUpdatedAt <= :to", { to: filter.to });
+  if (filter.excludeIds?.length) query.andWhere("session.id <> ALL(CAST(:excludeIds AS uuid[]))", { excludeIds: [...filter.excludeIds] });
   // How many match the filter, before the cursor narrows it to one page.
   // Without this the client can say how many sessions it is holding but not
   // how many there are, which is the number a reader actually wants.
@@ -67,18 +73,34 @@ interface TurnStats {
   turns: number;
   first: Date | null;
   last: Date | null;
+  active: number | null;
 }
 
-/** The list rows for a page: one grouped query over turns, no blocks at all. */
+/**
+ * The list rows for a page: one grouped query over turns, and one over the
+ * system blocks that mark a compaction. No other block is read.
+ */
 export async function sessionHeaders(manager: EntityManager, context: TenantContext, rows: readonly SessionRow[]): Promise<SessionHeader[]> {
   if (rows.length === 0) return [];
+  const ids = rows.map((row) => row.id);
   const stats: TurnStats[] = await manager.query(
-    `SELECT "sessionId", count(*)::int AS turns, min("capturedAt") AS first, max("capturedAt") AS last
-       FROM turns WHERE "tenantId" = $1 AND "sessionId" = ANY($2::uuid[])
+    `SELECT "sessionId", count(*)::int AS turns, min(at) AS first, max(at) AS last,
+            round(COALESCE(sum(extract(epoch FROM gap)) FILTER (WHERE gap <= make_interval(secs => $3)), 0))::int AS active
+       FROM (SELECT "sessionId", "capturedAt" AS at,
+                    "capturedAt" - lag("capturedAt") OVER (PARTITION BY "sessionId" ORDER BY "capturedAt") AS gap
+               FROM turns WHERE "tenantId" = $1 AND "sessionId" = ANY($2::uuid[])) dated
       GROUP BY "sessionId"`,
-    [context.tenantId, rows.map((row) => row.id)],
+    [context.tenantId, ids, ACTIVE_GAP_SECONDS],
+  );
+  const compactions: { sessionId: string; compactions: number }[] = await manager.query(
+    `SELECT "sessionId", count(DISTINCT "turnId")::int AS compactions
+       FROM content_blocks
+      WHERE "tenantId" = $1 AND "sessionId" = ANY($2::uuid[]) AND kind = 'system' AND name = ANY($3::text[])
+      GROUP BY "sessionId"`,
+    [context.tenantId, ids, COMPACTION_BLOCK_NAMES],
   );
   const bySession = new Map(stats.map((stat) => [stat.sessionId, stat]));
+  const compacted = new Map(compactions.map((row) => [row.sessionId, row.compactions]));
   return rows.map((row) => {
     const stat = bySession.get(row.id);
     return {
@@ -86,6 +108,20 @@ export async function sessionHeaders(manager: EntityManager, context: TenantCont
       turnCount: stat?.turns ?? 0,
       firstTurnAt: stat?.first ? new Date(stat.first).toISOString() : null,
       lastTurnAt: stat?.last ? new Date(stat.last).toISOString() : null,
+      activeSeconds: stat?.active ?? 0,
+      compactions: compacted.get(row.id) ?? 0,
     };
   });
+}
+
+/** The columns `SessionLineage` reads, for every session of the account. */
+export async function sessionLineageRows(manager: EntityManager, context: TenantContext): Promise<LineageRow[]> {
+  const rows: (Omit<LineageRow, "createdAt" | "updatedAt"> & { createdAt: Date; updatedAt: Date })[] = await manager.query(
+    `SELECT id, source->>'tool' AS tool, source->>'machineId' AS "machineId", workspace->>'path' AS workspace,
+            source->>'nativeSessionId' AS "nativeSessionId", "capturedCreatedAt" AS "createdAt", "capturedUpdatedAt" AS "updatedAt",
+            NULLIF(jsonb_strip_nulls(jsonb_build_object('claudeCode', ext->'claudeCode', 'codex', ext->'codex')), '{}'::jsonb) AS ext
+       FROM sessions WHERE "tenantId" = $1`,
+    [context.tenantId],
+  );
+  return rows.map((row) => ({ ...row, createdAt: new Date(row.createdAt).toISOString(), updatedAt: new Date(row.updatedAt).toISOString() }));
 }

@@ -1,7 +1,7 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put } from "@nestjs/common";
 import type { TenantContext } from "../archive-store.js";
 import { Tenant } from "../auth.js";
-import { CreateCollectionDto } from "./collections.dto.js";
+import { AddCollectionSessionsDto, CreateCollectionDto, UpdateCollectionDto } from "./collections.dto.js";
 import { CollectionService } from "./collections.service.js";
 
 @Controller("collections")
@@ -16,6 +16,31 @@ export class CollectionController {
   @Post()
   create(@Tenant() context: TenantContext, @Body() body: CreateCollectionDto): Promise<Record<string, unknown>> {
     return this.collections.create(context, body);
+  }
+
+  @Patch(":collectionId")
+  update(
+    @Tenant() context: TenantContext,
+    @Param("collectionId", ParseUUIDPipe) collectionId: string,
+    @Body() body: UpdateCollectionDto,
+  ): Promise<Record<string, unknown>> {
+    return this.collections.update(context, collectionId, body);
+  }
+
+  @Delete(":collectionId")
+  @HttpCode(204)
+  delete(@Tenant() context: TenantContext, @Param("collectionId", ParseUUIDPipe) collectionId: string): Promise<void> {
+    return this.collections.delete(context, collectionId);
+  }
+
+  @Post(":collectionId/sessions")
+  @HttpCode(200)
+  addSessions(
+    @Tenant() context: TenantContext,
+    @Param("collectionId", ParseUUIDPipe) collectionId: string,
+    @Body() body: AddCollectionSessionsDto,
+  ): Promise<Record<string, unknown>> {
+    return this.collections.addSessions(context, collectionId, body.sessionIds);
   }
 
   @Get(":collectionId/sessions")

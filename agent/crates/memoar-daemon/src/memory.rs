@@ -30,6 +30,11 @@ pub struct MemoryCaptureRequest {
     pub readers: Vec<String>,
     pub text: String,
     pub captured_at: String,
+    /// The file's modification time on disk, so the archive can say when the
+    /// file changed rather than when it was last synced. Left out when the
+    /// platform cannot report one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub modified_at: Option<String>,
 }
 
 /// Whether the reading recorded a new revision, or found the file unchanged.
@@ -198,7 +203,16 @@ fn request_for(
             .collect(),
         text,
         captured_at: captured_at.to_owned(),
+        modified_at: modified_at(&file.path),
     }
+}
+
+/// The file's modification time as RFC 3339 UTC, or nothing when the
+/// filesystem does not keep one.
+fn modified_at(path: &Path) -> Option<String> {
+    let modified = fs::metadata(path).ok()?.modified().ok()?;
+    let stamp: chrono::DateTime<chrono::Utc> = modified.into();
+    Some(stamp.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
 }
 
 #[cfg(test)]

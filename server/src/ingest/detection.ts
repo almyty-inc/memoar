@@ -1,5 +1,5 @@
 import { unzipSync } from "fflate";
-import { secretSpan, SECRET_PATTERNS, type SecretKind, type SecretPattern } from "../redaction.js";
+import { keepsMatch, secretSpan, SECRET_PATTERNS, type SecretKind, type SecretPattern } from "../redaction.js";
 import { ClaimedSpans } from "./claimed-spans.js";
 
 /**
@@ -79,9 +79,11 @@ export class SecretScanner {
     // in order, counts it once. A span an earlier rule already claimed is not
     // reported again.
     const claimed = new ClaimedSpans();
-    for (const { kind, expression } of patterns) {
+    for (const pattern of patterns) {
+      const { kind, expression } = pattern;
       for (const match of text.matchAll(expression)) {
         if (findings.length >= MAX_SECRET_FINDINGS) return findings;
+        if (!keepsMatch(pattern, match)) continue;
         const [start, end] = secretSpan(match);
         if (!claimed.claim(start, end)) continue;
         findings.push({

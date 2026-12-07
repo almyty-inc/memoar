@@ -27,6 +27,12 @@ import { SourcePathUtf81700000021000 } from "./migrations/1700000021000-SourcePa
 import { SessionRowIndexes1700000022000 } from "./migrations/1700000022000-SessionRowIndexes.js";
 import { DeviceAuthorizations1700000023000 } from "./migrations/1700000023000-DeviceAuthorizations.js";
 import { RefreshTokens1700000024000 } from "./migrations/1700000024000-RefreshTokens.js";
+import { SessionActivityDates1700000025000 } from "./migrations/1700000025000-SessionActivityDates.js";
+import { ProjectOverrides1700000026000 } from "./migrations/1700000026000-ProjectOverrides.js";
+import { MemoryChangedAt1700000027000 } from "./migrations/1700000027000-MemoryChangedAt.js";
+import { DistillationBaseUrl1700000028000 } from "./migrations/1700000028000-DistillationBaseUrl.js";
+import { McpOAuth1700000029000 } from "./migrations/1700000029000-McpOAuth.js";
+import { PublicShares1700000030000 } from "./migrations/1700000030000-PublicShares.js";
 
 export const MIGRATIONS = [
   Initial1700000000000, CredentialBilling1700000001000, SessionIdentity1700000002000,
@@ -38,6 +44,8 @@ export const MIGRATIONS = [
   MemoryRedaction1700000016000, MachineInstallation1700000017000, MachineRetirement1700000018000,
   SessionCutoff1700000019000, ForeignRowIds1700000020000, SourcePathUtf81700000021000,
   SessionRowIndexes1700000022000, DeviceAuthorizations1700000023000, RefreshTokens1700000024000,
+  SessionActivityDates1700000025000, ProjectOverrides1700000026000, MemoryChangedAt1700000027000,
+  DistillationBaseUrl1700000028000, McpOAuth1700000029000, PublicShares1700000030000,
 ];
 
 /** A connection that runs no migrations and creates no account, for operator tools. */

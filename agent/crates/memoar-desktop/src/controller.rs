@@ -12,16 +12,16 @@ use nsh_core::storage::Storage;
 use nsh_core::ui::prelude::*;
 
 use crate::account::{self, Credentials};
-use crate::browser;
 use crate::capture::{self, LastRun, Redaction, State, Status};
 use crate::failure::Failure;
 use crate::paths::Paths;
 use crate::schedule::{self, Gate, Mode};
+use crate::setup_ctl::{Route, Setup};
 
 /// Where the window keeps what it knows across restarts.
 const LAST_RUN_KEY: &str = "memoar.desktop.lastRun";
 const PAUSED_KEY: &str = "memoar.desktop.paused";
-const WEB_URL_KEY: &str = "memoar.desktop.webUrl";
+pub(crate) const WEB_URL_KEY: &str = "memoar.desktop.webUrl";
 /// How often the status is read again, so "last capture" keeps its meaning
 /// and a capture by the CLI on the same machine shows up.
 const REFRESH: Duration = Duration::from_secs(15);
@@ -48,6 +48,10 @@ pub(crate) struct Controller {
     pub fatal: Signal<Option<String>>,
     /// The web app's address when it differs from the API's origin.
     pub web_url: Signal<String>,
+    /// Which screen of the signed-in window shows.
+    pub route: Signal<Route>,
+    /// The settings pages' state.
+    pub setup: Setup,
 }
 
 fn load_last_run() -> LastRun {
@@ -76,7 +80,24 @@ impl Controller {
             now: signal(Utc::now()),
             fatal: signal(fatal),
             web_url: signal(Storage::get_item(WEB_URL_KEY).unwrap_or_default()),
+            route: signal(Route::Home),
+            setup: Setup::new(),
         }
+    }
+
+    /// Runs `work` with this app's directories off the engine thread, and
+    /// gives its result to `done` on it.
+    pub(crate) fn work<R: Send + 'static>(
+        self,
+        work: impl FnOnce(&Paths) -> R + Send + 'static,
+        done: impl FnOnce(R) + 'static,
+    ) {
+        self.background(move |engine| work(&engine.paths), done);
+    }
+
+    /// This app's directories, `None` when they could not be resolved.
+    pub(crate) fn paths(self) -> Option<Paths> {
+        self.engine.get().map(|engine| engine.paths)
     }
 
     pub(crate) fn gate(self) -> Gate {
@@ -131,6 +152,7 @@ impl Controller {
 
     /// Reads the status, captures if due, and keeps both going.
     pub(crate) fn start(self) {
+        self.start_receiving();
         self.background(
             |engine| capture::status(&engine.paths, &engine.state),
             move |status| {
@@ -210,9 +232,7 @@ impl Controller {
                 self.signing_in.set(false);
                 match result {
                     Ok(status) => {
-                        let web_url = web_url.trim().to_owned();
-                        let _ = Storage::set_item(WEB_URL_KEY, web_url.clone());
-                        self.web_url.set(web_url);
+                        self.set_web_url(&web_url);
                         self.status.set(Some(status));
                         self.persist();
                         self.capture();
@@ -224,13 +244,20 @@ impl Controller {
     }
 
     pub(crate) fn sign_out(self) {
+        self.sign_out_then(|| {});
+    }
+
+    /// Signs out, then runs `then` if that worked.
+    pub(crate) fn sign_out_then(self, then: impl FnOnce() + 'static) {
         self.background(
             |engine| account::sign_out(&engine.paths, &engine.state),
             move |result| match result {
                 Ok(status) => {
                     self.sign_in_error.set(None);
                     self.status.set(Some(status));
+                    self.route.set(Route::Home);
                     self.persist();
+                    then();
                 }
                 Err(failure) => self.notice.set(Some(failure.message)),
             },
@@ -252,26 +279,6 @@ impl Controller {
             move |result| match result {
                 Ok(status) => self.status.set(Some(status)),
                 Err(failure) => self.notice.set(Some(failure.message)),
-            },
-        );
-    }
-
-    /// Where "Open web app" goes, `None` before this machine has an endpoint.
-    pub(crate) fn web_app(self) -> Option<String> {
-        let endpoint = self.status.get().and_then(|status| status.endpoint)?;
-        Some(capture::web_app_url(&self.web_url.get(), &endpoint))
-    }
-
-    pub(crate) fn open_web_app(self) {
-        let Some(url) = self.web_app() else {
-            return;
-        };
-        self.background(
-            move |_| browser::open(&url),
-            move |result| {
-                if let Err(message) = result {
-                    self.notice.set(Some(message));
-                }
             },
         );
     }

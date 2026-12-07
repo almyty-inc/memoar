@@ -1,0 +1,66 @@
+/* Memory: the list and detail split, files, folders, facts, and the forms
+   that save facts. Connect agents sits here too, since it is about memory. */
+
+.memory-split .timeline-page { height: 100%; }
+.memory-list { display: grid; gap: var(--sp-2); padding-bottom: var(--sp-6); }
+.memory-group { position: static; }
+.memory-row { width: 100%; text-align: left; background: none; border: 0; }
+.memory-title { font-size: 14.5px; font-weight: var(--fw-bold); }
+
+.memory-placeholder { padding: var(--sp-6); }
+.memory-howto { display: grid; gap: var(--sp-2); max-width: 420px; text-align: left; list-style: disc; padding-left: var(--sp-5); }
+
+.memory-pane { position: relative; }
+.memory-pane-close { position: absolute; top: var(--sp-3); right: var(--sp-3); z-index: 1; }
+.memory-detail { display: grid; gap: var(--sp-5); padding: var(--sp-6); }
+.memory-detail h2 { font-size: 20px; letter-spacing: -0.02em; }
+.memory-detail h3 { font-size: 15px; }
+.memory-detail-head { display: grid; gap: var(--sp-2); padding-right: 72px; }
+.memory-detail-title { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center; justify-content: space-between; }
+.memory-detail-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.memory-detail-meta { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); align-items: center; color: var(--text-2); font-size: var(--fs-2); }
+
+.memory-redaction { display: grid; gap: var(--sp-3); }
+.memory-history { display: grid; gap: var(--sp-2); }
+.memory-revisions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.memory-text { background: var(--bg); }
+.memory-text pre { max-height: 560px; overflow: auto; white-space: pre-wrap; }
+.memory-rendered { display: grid; gap: var(--sp-4); }
+.memory-meta-strip { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); padding: var(--sp-3) var(--sp-4); background: var(--surround-flat); border-radius: var(--r-card); font-size: var(--fs-2); }
+.memory-meta-strip dt { color: var(--text-2); font-size: var(--fs-meta); font-weight: var(--fw-semibold); text-transform: uppercase; letter-spacing: 0.04em; }
+.memory-link { color: var(--accent); text-decoration: underline; }
+.broken-link { color: var(--text-2); text-decoration: line-through dotted; cursor: help; }
+
+.memory-entries { display: grid; gap: var(--sp-2); }
+.memory-entry { display: grid; gap: 2px; width: 100%; text-align: left; background: none; border: 0; }
+.memory-entry:hover .memory-title { color: var(--accent); }
+
+.memory-convert { display: grid; gap: var(--sp-3); padding-top: var(--sp-5); border-top: 1px solid var(--line); }
+.memory-convert h3 { font-size: 15px; }
+.memory-convert-controls { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: end; }
+.memory-convert-controls label { display: grid; gap: var(--sp-1); color: var(--text-2); font-size: var(--fs-2); font-weight: var(--fw-semibold); }
+.memory-convert-controls select { width: auto; }
+.memory-convert-result { display: grid; gap: var(--sp-2); font-size: var(--fs-2); }
+.memory-convert-result ul { display: grid; gap: var(--sp-1); list-style: none; }
+.memory-convert-result li { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
+.memory-convert-sources { color: var(--text-2); }
+
+/* Saving facts, from a session or from the memory page. */
+.fact-source label { display: grid; gap: var(--sp-1); color: var(--text-2); font-size: var(--fs-2); font-weight: var(--fw-semibold); }
+.fact-review { display: grid; gap: var(--sp-4); padding: var(--sp-4) var(--sp-6) 0; }
+.fact-review .modal-actions { padding: var(--sp-2) 0 var(--sp-6); }
+.fact-review-suggest { display: grid; gap: var(--sp-2); justify-items: start; }
+.fact-drafts { display: grid; gap: var(--sp-4); list-style: none; padding: 0; }
+.fact-draft { display: grid; gap: var(--sp-2); }
+.fact-draft-head { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+.fact-draft-head input:not([type="checkbox"]) { flex: 1; min-width: 140px; }
+.fact-draft-head select { width: auto; }
+.fact-draft textarea { width: 100%; font: inherit; }
+.fact-keep { display: inline-flex; gap: var(--sp-1); align-items: center; font-size: var(--fs-2); }
+.selection-to-memory { position: fixed; z-index: 30; box-shadow: var(--card-shadow); }
+
+/* Connect agents. */
+.connect-agents-page { display: grid; gap: var(--sp-6); max-width: 860px; }
+.connect-abilities, .connect-prompts { display: grid; gap: var(--sp-3); list-style: none; padding: 0; }
+.connect-tools { display: inline-flex; flex-wrap: wrap; gap: var(--sp-1); }
+.connect-prompts li { display: flex; gap: var(--sp-3); align-items: center; justify-content: space-between; padding: var(--sp-3) var(--sp-4); background: var(--surround-flat); border-radius: var(--r-card); }

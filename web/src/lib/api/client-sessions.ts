@@ -6,6 +6,7 @@ import type {
   ListResponse,
   WireCollection,
   WireMachine,
+  WireRelatedSessions,
   WireSearchResponse,
   WireSessionChunk,
   WireSessionFacets,
@@ -17,16 +18,29 @@ import type {
 import type {
   ApiKey,
   DashboardState,
+  RelatedSessions,
   SearchResponse,
   SessionDetailData,
+  SessionStats,
   SessionSummary,
   TimelineGroup,
 } from '../types';
 
+/**
+ * Turns in the first page of a transcript, and in each page after it.
+ *
+ * A first page of 200 turns was up to 650 KB of tool output, fetched and drawn
+ * before the reader saw a line. Fifty fill the pane; the rest arrive as the
+ * reader scrolls.
+ */
+export const FIRST_PAGE_TURNS = 50;
+export const NEXT_PAGE_TURNS = 100;
+
 /** What the session list can be narrowed by. `from` is an ISO date-time. */
 export interface SessionQuery {
   agent?: string;
-  workspace?: string;
+  /** One folder, or every folder of a project. The archive matches any. */
+  workspace?: string | string[];
   from?: string;
 }
 
@@ -69,7 +83,7 @@ export class SessionsApi extends ApiClientCore {
     this.requireArchive();
     const query = new URLSearchParams({ limit: String(limit) });
     if (filter.agent) query.set('agent', filter.agent);
-    if (filter.workspace) query.set('workspace', filter.workspace);
+    for (const workspace of [filter.workspace ?? []].flat()) query.append('workspace', workspace);
     if (filter.from) query.set('from', filter.from);
     if (cursor) query.set('cursor', cursor);
     const response = await this.request<WireSessionListResponse>(`/sessions?${query.toString()}`);
@@ -126,7 +140,7 @@ export class SessionsApi extends ApiClientCore {
     };
   }
 
-  async search(query: string): Promise<SearchResponse> {
+  async search(query: string, filter: SessionQuery = {}): Promise<SearchResponse> {
     // An empty query used to be sent as the literal word "session", so asking
     // for nothing returned results for something — the same shape as the page
     // that opened with a developer's test query already executed. The caller
@@ -138,9 +152,16 @@ export class SessionsApi extends ApiClientCore {
     const phrase = query.trim();
     if (phrase === '') throw new Error('A search needs a phrase.');
     this.requireArchive();
-    const response = await this.request<WireSearchResponse>(
-      `/search?q=${encodeURIComponent(phrase)}&mode=hybrid&limit=50`,
-    );
+    const parameters = new URLSearchParams({ q: phrase, mode: 'hybrid', limit: '50' });
+    if (filter.agent) parameters.set('agent', filter.agent);
+    // Search matches one folder as a substring. Of a project's folders the
+    // shortest is usually the repository, which its worktrees sit inside.
+    const workspace = Array.isArray(filter.workspace)
+      ? [...filter.workspace].sort((left, right) => left.length - right.length)[0]
+      : filter.workspace;
+    if (workspace) parameters.set('workspace', workspace);
+    if (filter.from) parameters.set('from', filter.from);
+    const response = await this.request<WireSearchResponse>(`/search?${parameters.toString()}`);
     const items = response.items.map(mapSession);
     return {
       items,
@@ -163,7 +184,7 @@ export class SessionsApi extends ApiClientCore {
    */
   async getSession(session: Pick<SessionSummary, 'id'>): Promise<SessionDetailData> {
     this.requireArchive();
-    const chunk = await this.request<WireSessionChunk>(`/sessions/${session.id}?chunkSize=200`);
+    const chunk = await this.request<WireSessionChunk>(`/sessions/${session.id}?chunkSize=${FIRST_PAGE_TURNS}`);
     return mapSessionDetail(mapSession(chunk.session), [chunk]);
   }
 
@@ -171,9 +192,31 @@ export class SessionsApi extends ApiClientCore {
   async getMoreTurns(detail: SessionDetailData): Promise<SessionDetailData> {
     if (!detail.nextCursor) return detail;
     const chunk = await this.request<WireSessionChunk>(
-      `/sessions/${detail.session.id}?chunkSize=200&cursor=${encodeURIComponent(detail.nextCursor)}`,
+      `/sessions/${detail.session.id}?chunkSize=${NEXT_PAGE_TURNS}&cursor=${encodeURIComponent(detail.nextCursor)}`,
     );
     return appendSessionChunk(detail, chunk);
+  }
+
+  /** Every part of the session's conversation, oldest first, and the sub-agents it ran. */
+  async relatedSessions(sessionId: string): Promise<RelatedSessions> {
+    this.requireArchive();
+    const related = await this.request<WireRelatedSessions>(`/sessions/${sessionId}/related`);
+    return { chain: related.chain.map(mapSession), subagents: related.subagents.map(mapSession) };
+  }
+
+  /**
+   * Whole-session figures for the header: tokens, prompts, tool calls,
+   * active time. Null from an archive that does not compute them, so the page
+   * counts what it has loaded instead.
+   */
+  async getSessionStats(sessionId: string): Promise<SessionStats | null> {
+    this.requireArchive();
+    try {
+      const stats = await this.request<Omit<SessionStats, 'complete'>>(`/sessions/${sessionId}/stats`);
+      return { ...stats, complete: true };
+    } catch {
+      return null;
+    }
   }
 
   async completeRedactionReview(sessionId: string): Promise<{ id: string; maskCount: number }> {

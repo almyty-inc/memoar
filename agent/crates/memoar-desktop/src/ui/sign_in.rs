@@ -7,20 +7,23 @@ use super::brand::mark;
 use super::controls::{button, field, segment};
 use super::look::look;
 use super::page::page_with;
+use super::sign_in_server::server_choice;
 use super::style::{below, failure_text, maybe, note, title};
 use crate::account::Credentials;
 use crate::controller::Controller;
+use crate::server;
 
 /// The form's width, centred in the window.
 const WIDTH: f32 = 320.0;
 
-/// The hosted archive, which `memoar login` also uses when none is named.
-const HOSTED_ENDPOINT: &str = "https://api.memoar.dev/v1";
-
 pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
-    // Starts from the address this machine used last, else the hosted one.
+    // `MEMOAR_ENDPOINT`, else the address this machine used last, else the
+    // hosted one.
     let known = untracked(|| ctl.status.get().and_then(|status| status.endpoint));
-    let endpoint = signal(known.unwrap_or_else(|| HOSTED_ENDPOINT.to_owned()));
+    let start = server::starting_endpoint(&|name| std::env::var_os(name), known);
+    // A server of the person's own shows its address, the hosted one a line.
+    let changing = signal(!server::is_hosted(&start));
+    let endpoint = signal(start);
     let email = signal(String::new());
     let password = signal(String::new());
     let api_key = signal(String::new());
@@ -61,26 +64,8 @@ pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
             note(|| "The command-line tool here uses the same sign-in.".to_owned()),
         ))
         .child(below(
-            24.0,
-            field(
-                "Archive address",
-                "endpoint",
-                endpoint,
-                false,
-                "https://memoar.example.com/v1",
-                submit,
-            ),
-        ))
-        .child(below(
-            12.0,
-            field(
-                "Web app address, optional",
-                "web-url",
-                web_url,
-                false,
-                "The archive's address without /v1",
-                submit,
-            ),
+            20.0,
+            server_choice(ctl, endpoint, web_url, changing, submit),
         ))
         .child(
             view()

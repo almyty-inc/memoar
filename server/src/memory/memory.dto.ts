@@ -48,6 +48,14 @@ export class CaptureMemoryDto {
 
   @IsISO8601()
   capturedAt!: string;
+
+  /**
+   * The file's modification time on disk. Optional because agents older than
+   * contract 0.5.2 do not send it. It is what "Changed 3 days ago" means.
+   */
+  @IsOptional()
+  @IsISO8601()
+  modifiedAt?: string;
 }
 
 /**

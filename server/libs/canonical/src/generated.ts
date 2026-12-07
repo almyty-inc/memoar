@@ -121,6 +121,7 @@ export interface MemoryDocument {
   readers: Array<string>;
   contentHash: string;
   capturedAt: string;
+  changedAt?: string;
   visibility: Visibility;
   redactionStatus: RedactionStatus;
   redactionFindings: Array<string>;
@@ -134,5 +135,6 @@ export interface MemoryRevision {
   text: string;
   size: number;
   capturedAt: string;
+  modifiedAt?: string;
 }
 

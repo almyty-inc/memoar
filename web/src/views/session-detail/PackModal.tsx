@@ -16,7 +16,7 @@ export function PackModal({ packOpen, setPackOpen, setConvertOpen, packBudget, s
 }) {
   const first = pack?.evidence[0];
   return (
-    <Modal open={packOpen} title="Pack preview" description="Cited excerpts that fit the token budget." onClose={() => setPackOpen(false)}>
+    <Modal open={packOpen} title="Context pack" description="Cited excerpts from this session that fit the token budget." onClose={() => setPackOpen(false)}>
       <div className="modal-body">
         <div className="form-row">
           <label className="field-label">Token budget<input type="number" value={packBudget} min={64} max={32000} onChange={(event) => setPackBudget(Number(event.target.value))} /></label>
@@ -40,7 +40,7 @@ export function PackModal({ packOpen, setPackOpen, setConvertOpen, packBudget, s
       </div>
       <footer className="modal-actions">
         {pack ? <CopyButton value={pack.markdown} label="Copy pack" /> : null}
-        <Button variant="primary" disabled={!pack} onClick={() => { setPackOpen(false); setConvertOpen(true); }}>Send to agent</Button>
+        <Button variant="primary" disabled={!pack} onClick={() => { setPackOpen(false); setConvertOpen(true); }}>Continue in…</Button>
       </footer>
     </Modal>
   );

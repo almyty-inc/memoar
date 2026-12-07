@@ -1,4 +1,4 @@
-import { ConflictException, Inject, Injectable, UnauthorizedException } from "@nestjs/common";
+import { ConflictException, Inject, Injectable, Optional, UnauthorizedException } from "@nestjs/common";
 
 import { DataSource, IsNull } from "typeorm";
 
@@ -9,6 +9,8 @@ import { bootstrapAccount, PASSWORD_SCOPES, registrationClosed, signupOpen } fro
 import { AuthIdentityEntity, UserEntity } from "../entities.js";
 
 import { uuidV7 } from "../ids.js";
+
+import { OAUTH_GRANT_STORE, type OAuthGrantStore } from "../mcp-oauth/grant-store.js";
 
 import { ARCHIVE_STORE } from "../tokens.js";
 
@@ -47,6 +49,9 @@ export class AuthService {
     @Inject(BrowserSessionService) private readonly sessions: BrowserSessionService,
     @Inject(CredentialsService) private readonly credentials: CredentialsService,
     @Inject(RefreshTokenService) private readonly refreshTokens: RefreshTokenService,
+    // Connected apps (mcp-oauth). Absent where a test builds this by hand, and
+    // then no OAuth token counts.
+    @Optional() @Inject(OAUTH_GRANT_STORE) private readonly oauthGrants: OAuthGrantStore | null = null,
   ) {
     // Without a database there is nowhere to keep accounts, so the one the
     // operator named in the environment lives in memory for as long as the
@@ -262,6 +267,7 @@ export class AuthService {
       credentials: this.credentials,
       dataSource: this.dataSource,
       devUsers: this.devUsers.values(),
+      oauthGrants: this.oauthGrants,
     });
   }
 }

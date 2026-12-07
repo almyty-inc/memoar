@@ -134,6 +134,7 @@ export interface MemoryDocumentRow {
   readers: Array<string>;
   contentHash: string;
   capturedAt: Date;
+  changedAt: Date | null;
   visibility: Visibility;
   redactionStatus: RedactionStatus;
   redactionFindings: Array<string>;
@@ -156,6 +157,7 @@ export const MemoryDocumentEntity = new EntitySchema<MemoryDocumentRow>({
     readers: { type: "text", array: true },
     contentHash: { type: "text" },
     capturedAt: { type: "timestamptz" },
+    changedAt: { type: "timestamptz", nullable: true },
     visibility: { type: "jsonb" },
     redactionStatus: { type: "text" },
     redactionFindings: { type: "text", array: true },
@@ -175,6 +177,7 @@ export interface MemoryRevisionRow {
   text: string;
   size: number;
   capturedAt: Date;
+  modifiedAt: Date | null;
 }
 
 export const MemoryRevisionEntity = new EntitySchema<MemoryRevisionRow>({
@@ -188,6 +191,7 @@ export const MemoryRevisionEntity = new EntitySchema<MemoryRevisionRow>({
     text: { type: "text" },
     size: { type: "integer" },
     capturedAt: { type: "timestamptz" },
+    modifiedAt: { type: "timestamptz", nullable: true },
   },
   indices: [{ columns: ["tenantId"] }, { columns: ["documentId"] }],
   uniques: [{ columns: ["tenantId","documentId","contentHash"] }],

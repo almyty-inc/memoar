@@ -55,5 +55,7 @@
 .tool-block[open] .tool-chevron { transform: rotate(90deg); }
 .tool-body { min-width: 0; border-top: 1px solid var(--line); }
 .tool-output { max-height: 360px; margin: 0; padding: 12px 16px; overflow: auto; border-top: 1px solid var(--line); font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.output-more { display: block; width: 100%; padding: var(--sp-2) var(--sp-4); color: var(--accent); background: none; border: 0; border-top: 1px solid var(--line); font-size: var(--fs-2); font-weight: var(--fw-semibold); text-align: left; cursor: pointer; }
+.output-more:hover { background: var(--hover); }
 .tool-note { padding: var(--sp-2) var(--sp-4); color: var(--text-2); font-size: var(--fs-2); }
 .tool-name { font-weight: var(--fw-semibold); }

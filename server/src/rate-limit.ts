@@ -16,7 +16,7 @@ export interface RateLimit {
 export const RATE_LIMIT_KEY = "memoar:rate-limit";
 
 /** Names the budget a route draws from. */
-export type BudgetName = "default" | "credential" | "device" | "refresh";
+export type BudgetName = "default" | "credential" | "device" | "refresh" | "public" | "registration";
 
 /** Puts a route on a named budget rather than the default one. */
 export const Throttle = (budget: BudgetName) => SetMetadata(RATE_LIMIT_KEY, budget);
@@ -36,6 +36,17 @@ export const DEVICE_LIMIT: BudgetName = "device";
  * more than anybody needs.
  */
 export const REFRESH_LIMIT: BudgetName = "refresh";
+
+/** Public session pages: read by anyone, signed out, per address. */
+export const PUBLIC_LIMIT: BudgetName = "public";
+
+/**
+ * Registering an OAuth client for remote MCP (RFC 7591). Unauthenticated and
+ * every call writes a row, so every call counts per address. Generous, because
+ * a hosted connector such as claude.ai registers from a few shared addresses
+ * on behalf of everybody who adds memoar.
+ */
+export const REGISTRATION_LIMIT: BudgetName = "registration";
 
 function budgetFromEnv(name: string, fallback: RateLimit): RateLimit {
   const raw = process.env[name];
@@ -60,6 +71,8 @@ function budgetFor(name: BudgetName): RateLimit {
   if (name === "credential") return budgetFromEnv("MEMOAR_CREDENTIAL_RATE_LIMIT", { limit: 10, windowSeconds: 300 });
   if (name === "device") return budgetFromEnv("MEMOAR_DEVICE_RATE_LIMIT", { limit: 20, windowSeconds: 300 });
   if (name === "refresh") return budgetFromEnv("MEMOAR_REFRESH_RATE_LIMIT", { limit: 30, windowSeconds: 300 });
+  if (name === "public") return budgetFromEnv("MEMOAR_PUBLIC_RATE_LIMIT", { limit: 60, windowSeconds: 60 });
+  if (name === "registration") return budgetFromEnv("MEMOAR_REGISTRATION_RATE_LIMIT", { limit: 30, windowSeconds: 600 });
   return budgetFromEnv("MEMOAR_RATE_LIMIT", { limit: 300, windowSeconds: 60 });
 }
 
@@ -238,7 +251,10 @@ export class RateLimitGuard implements CanActivate {
       throw tooMany(response, flood.windowSeconds);
     }
 
-    if (name === "device" || name === "refresh") {
+    // Every request counts against these, by address: a device sign-in or an
+    // OAuth client registration writes a row each time, and a refresh or a
+    // public page read names no account.
+    if (name === "device" || name === "refresh" || name === "public" || name === "registration") {
       const budget = budgetFor(name);
       const started = await this.store.hit(`${RATE_LIMIT_KEY}:${name}:${callerKey(request)}`, budget.windowSeconds);
       if (started <= budget.limit) return true;

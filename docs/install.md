@@ -164,6 +164,10 @@ memoar login --endpoint https://archive.example.com/v1 --email you@example.com -
 memoar service install
 ```
 
+An interactive `memoar login` offers to do this for you when no service is
+installed yet ("Keep capturing in the background? [Y/n]"). It never asks with
+`--json`, in CI or without a terminal, and `--no-service` skips the question.
+
 That installs a per-user service in the platform's own service manager. It
 starts at login, restarts the watch after a crash or a lost network, and writes
 its log to `logs/agent.log` in the data directory. Nothing needs administrator
@@ -247,9 +251,12 @@ that belongs to another configuration directory, unless you pass `--force`.
 
 For a machine where nobody wants a command-line tool, the Memoar desktop
 application does the same capture in a native window on macOS, Linux and
-Windows. Sign in with the archive's address and either an email and password
-or an API key, the same two ways `memoar login` accepts. The app registers the
-machine and captures every two minutes. Its window shows:
+Windows. Sign in through the browser, with an email and password, or with an
+API key, the ways `memoar login` accepts. The server is memoar.dev unless you
+press "Change" and name your own: a bare host such as `memoar.example.com`
+works, and the app asks the server for its version before you sign in.
+`MEMOAR_ENDPOINT` sets the starting server, as it does for the CLI. The app
+registers the machine and captures every two minutes. Its window shows:
 
 - the archive and the machine's id
 - when it last captured, and how many sessions that capture uploaded
@@ -258,14 +265,36 @@ machine and captures every two minutes. Its window shows:
 - the last failure, in a sentence, with what the archive said underneath
 
 From the window you can capture now, pause and resume the timer, open the web
-application, change what is masked before upload, and sign out. Signing out
-removes the machine's credential and keeps its configuration and queue, so
-signing in again reuses the same machine record and loses nothing captured.
+application, and sign out. Signing out removes the machine's credential and
+keeps its configuration and queue, so signing in again reuses the same machine
+record and loses nothing captured.
 
-"Open web app" goes to the archive address without its `/v1`. When the web
+Settings, in the window and in the menu bar's "Settings…", cover what the CLI
+sets up on a machine. Each page calls the CLI command named here:
+
+| Page | What it does | CLI |
+| --- | --- | --- |
+| Server | Shows the server and the web app "Open memoar" opens. Checks another server and switches to it through a browser sign-in. | `memoar login --endpoint` |
+| Connect your agents | Lists the agents memoar supports and which are on this computer. Connects or disconnects each one, or all found, after showing the files it changes. | `memoar integrate` |
+| Sources | Turns capture from each session store on or off. | `memoar sources` |
+| Privacy | Masks secrets, email addresses and home paths before upload. | `memoar redaction` |
+| Capture rules | How far back capture reaches, projects left out, and free space kept. | `memoar policy` |
+| Continue here | Receives sessions sent to this computer from "Continue in another agent". | `memoar listen` |
+| Check setup | Runs every check and says how to fix what fails. | `memoar doctor` |
+
+Connecting an agent registers the `memoar` command for the agent to start, so
+the CLI must be installed. The app finds it on the `PATH` or where the
+installers put it, and `MEMOAR_CLI` names it explicitly.
+
+While the app is open and signed in, it receives sessions sent to this
+computer. Only one listener runs per data directory: when `memoar listen` is
+already running in a terminal, the app says so and leaves the channel to it.
+
+"Open memoar" goes to memoar.dev's web app for the hosted server, and to the
+server's address without its `/v1` for one of your own. When the web
 application is served from somewhere else, as in the Compose stack where the
-API is on port 4000 and the web app on 5173, give its address in the optional
-"Web app address" field at sign-in. The app keeps it on this machine.
+API is on port 4000 and the web app on 5173, give its address at sign-in or on
+the Server page. The app keeps it on this machine.
 
 Failures are handled by kind. An archive that cannot be reached, or answers
 with a server error, is tried again on the next cycle. A wrong password is
@@ -336,6 +365,10 @@ memoar listen --max-commands 1      # handle one command and exit
 Each command is acknowledged only after its bundle is written, so an interrupted materialization is
 replayed on the next connection rather than lost. Bundles are fetched through a pre-signed URL
 carried in the command, so the machine credential never needs archive access.
+
+One listener runs per data directory. A second `memoar listen` is refused with
+exit code 7 and names the process that listens. The desktop app waits instead,
+and says which process has the channel.
 
 ## Where the agent keeps its files
 

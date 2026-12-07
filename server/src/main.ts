@@ -7,6 +7,8 @@ import { DataSource, IsNull } from "typeorm";
 import { AppModule } from "./app.module.js";
 import { AuthIdentityEntity } from "./entities.js";
 import { errorAggregator, persistErrors } from "./errors/error-aggregator.js";
+import { corsFor, mcpPathAlias } from "./mcp-oauth/http-setup.js";
+import { WELL_KNOWN_ROUTES } from "./mcp-oauth/metadata.controller.js";
 import { assertNoPublishedAccountPasswords, assertProductionCredentials, assertTenantIsolationEnforced, type RuntimeRole } from "./startup-checks.js";
 
 /**
@@ -64,6 +66,8 @@ export function configureApp(app: INestApplication): void {
     way to learn that its batch was simply too big to describe.
   */
   app.use(json({ limit: process.env.MEMOAR_MAX_MANIFEST_BYTES ?? "8mb" }));
+  // /v1/mcp is the same endpoint as /mcp. See mcp-oauth/http-setup.ts.
+  app.use(mcpPathAlias);
   // Request bodies are validated against the DTO declared on each handler.
   // forbidNonWhitelisted keeps unknown fields from silently reaching services.
   app.useGlobalPipes(new ValidationPipe({
@@ -77,6 +81,8 @@ export function configureApp(app: INestApplication): void {
       { path: "health", method: RequestMethod.GET },
       { path: "openapi.json", method: RequestMethod.GET },
       { path: "mcp", method: RequestMethod.ALL },
+      // OAuth discovery for remote MCP is looked up at the origin root.
+      ...WELL_KNOWN_ROUTES,
     ],
   });
   // CORS fails closed everywhere. `origin: true` reflects whatever Origin the
@@ -93,7 +99,9 @@ export function configureApp(app: INestApplication): void {
   if (process.env.NODE_ENV === "production" && configured.length === 0) {
     throw new Error("WEB_ORIGIN is required in production: refusing to serve a browser app from an unnamed origin");
   }
-  app.enableCors({ origin: configured.length > 0 ? configured : LOCAL_ORIGINS, credentials: true });
+  // The OAuth and MCP routes alone answer any origin, without credentials:
+  // browser-based MCP clients run on origins nobody can list in advance.
+  app.enableCors(corsFor(configured.length > 0 ? configured : LOCAL_ORIGINS));
 
   // Set on every response. The API serves JSON to a browser app, so the
   // headers that matter are the ones stopping a response being reinterpreted:

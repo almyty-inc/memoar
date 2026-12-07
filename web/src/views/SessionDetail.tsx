@@ -7,15 +7,25 @@ import { CollectionModal } from './session-detail/CollectionModal';
 import { ConvertModal } from './session-detail/ConvertModal';
 import { DeleteSessionModal } from './session-detail/DeleteSessionModal';
 import { PackModal } from './session-detail/PackModal';
+import { isWritable, resumeTargets } from '../lib/resume-targets';
+import { SaveToMemoryModal } from './session-detail/SaveToMemoryModal';
+import { SelectionToMemory } from './session-detail/SelectionToMemory';
 import { SessionDetails } from './session-detail/SessionDetails';
+import { SessionStatsStrip } from './session-detail/SessionStatsStrip';
+import { useSessionStats, type LoadStats } from './session-detail/use-session-stats';
 import { SessionHeader } from './session-detail/SessionHeader';
+import { SessionRelations } from './session-detail/SessionRelations';
 import { ShareReviewModal } from './session-detail/ShareReviewModal';
 import { Transcript } from './session-detail/Transcript';
 import { SESSION_ACTION_EVENT, type SessionAction } from './session-detail/session-actions';
 import { useSessionAnnotations } from './session-detail/use-annotations';
 
-export function SessionDetailView({ detail, collections, machines, onBack, onBuildPack, onConvert, onConversionStatus, onDeleted, onArchiveChanged, onLoadMore }: {
+const loadRelated = (sessionId: string) => memoarApi.relatedSessions(sessionId);
+
+export function SessionDetailView({ detail, collections, machines, onBack, onBuildPack, onConvert, onConversionStatus, onDeleted, onArchiveChanged, onLoadMore, onOpenSession, loadStats }: {
   detail: SessionDetailData;
+  /** Where the whole-session figures come from. The archive by default. */
+  loadStats?: LoadStats | undefined;
   collections: CollectionRecord[];
   machines: Machine[];
   onBack: () => void;
@@ -27,6 +37,8 @@ export function SessionDetailView({ detail, collections, machines, onBack, onBui
   onArchiveChanged: () => void;
   /** Fetches the next page of turns, while `detail.nextCursor` says there is one. */
   onLoadMore?: (() => Promise<void>) | undefined;
+  /** Opens a related session: the one that ran this, another part of it, or a subagent. */
+  onOpenSession?: ((sessionId: string) => void) | undefined;
 }) {
   const [showThinking, setShowThinking] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -34,13 +46,18 @@ export function SessionDetailView({ detail, collections, machines, onBack, onBui
   const [packOpen, setPackOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [collectionOpen, setCollectionOpen] = useState(false);
+  // Save to memory, with the passage selected in the transcript when there was one.
+  const [memoryDraft, setMemoryDraft] = useState<{ text?: string } | null>(null);
   // The review id, not just the fact of approval: the contract requires it to
   // create a link, so a link can only exist for an approved mask.
   const [reviewId, setReviewId] = useState<string | null>(null);
-  const [shareLink, setShareLink] = useState<string | null>(null);
-  const [sharing, setSharing] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [target, setTarget] = useState<ConversionJob['target']>('codex');
+  // The first agent memoar can write that the first machine has.
+  const [target, setTarget] = useState<ConversionJob['target']>(() => {
+    const first = resumeTargets(machines[0])[0]?.id;
+    return first && isWritable(first) ? first : 'codex';
+  });
+  const stats = useSessionStats(detail, loadStats);
   const [pack, setPack] = useState<PackResponse | null>(null);
   const [packLoading, setPackLoading] = useState(false);
   const [conversion, setConversion] = useState<ConversionJob | null>(null);
@@ -135,11 +152,12 @@ export function SessionDetailView({ detail, collections, machines, onBack, onBui
     if (action === 'pin') void togglePin();
     if (action === 'pack') void openPack();
     if (action === 'thinking') setShowThinking((current) => !current);
+    if (action === 'memory') setMemoryDraft({});
   };
   const runRef = useRef(run);
   useEffect(() => { runRef.current = run; });
   useEffect(() => {
-    const keys: Record<string, SessionAction> = { c: 'convert', e: 'export', s: 'share', y: 'copy-id', t: 'thinking' };
+    const keys: Record<string, SessionAction> = { c: 'convert', e: 'export', s: 'share', y: 'copy-id', t: 'thinking', m: 'memory' };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target)) return;
       if (document.querySelector('[aria-modal="true"], [role="menu"]')) return;
@@ -172,7 +190,7 @@ export function SessionDetailView({ detail, collections, machines, onBack, onBui
       <SessionHeader
         session={session}
         machineName={machineName}
-        models={[...new Set(detail.turns.flatMap((turn) => (turn.model ? [turn.model] : [])))]}
+        stats={stats}
         busyAction={busyAction}
         pinned={pinId !== null}
         collectionsAvailable={collections.length > 0}
@@ -187,9 +205,12 @@ export function SessionDetailView({ detail, collections, machines, onBack, onBui
         onPin={() => void togglePin()}
         onCopyId={copyId}
         onDelete={() => setDeleteOpen(true)}
+        onSaveToMemory={() => setMemoryDraft({})}
       />
 
       <div className="session-body">
+        <SessionStatsStrip stats={stats} session={session} loadedTurns={detail.turns.length} />
+        {onOpenSession ? <SessionRelations session={session} load={loadRelated} onOpen={onOpenSession} /> : null}
         <SessionDetails detail={detail} tags={tags} />
 
         {/* Pinning and exporting happen with every dialog closed, so their
@@ -206,8 +227,6 @@ export function SessionDetailView({ detail, collections, machines, onBack, onBui
         open={shareOpen}
         sessionId={session.id}
         approved={reviewId !== null}
-        link={shareLink}
-        busy={sharing}
         error={actionError}
         onApprove={() => {
           setActionError(null);
@@ -215,24 +234,19 @@ export function SessionDetailView({ detail, collections, machines, onBack, onBui
             .then((review) => setReviewId(review.id))
             .catch((error: unknown) => setActionError(error instanceof Error ? error.message : 'Redaction review failed'));
         }}
-        onCreate={(permission, expiresAt) => {
-          if (!reviewId) return;
-          setSharing(true);
-          setActionError(null);
-          void memoarApi.createShareLink({ sessionId: session.id, permission, redactionReviewId: reviewId, expiresAt })
-            .then((grant) => {
-              // Shown rather than closed: a token shown once is the only chance to copy it.
-              setShareLink(grant.token ? `${window.location.origin}/s/${grant.token}` : null);
-              onArchiveChanged();
-            })
-            .catch((error: unknown) => setActionError(error instanceof Error ? error.message : 'Share link could not be created'))
-            .finally(() => setSharing(false));
-        }}
-        onClose={() => { setShareOpen(false); setReviewId(null); setShareLink(null); }}
+        onClose={() => { setShareOpen(false); setReviewId(null); }}
       />
       <ConvertModal convertOpen={convertOpen} setConvertOpen={setConvertOpen} target={target} setTarget={setTarget} machines={machines} machineId={machineId} setMachineId={setMachineId} conversion={conversion} actionError={actionError} queueConversion={queueConversion} />
       <PackModal packOpen={packOpen} setPackOpen={setPackOpen} setConvertOpen={setConvertOpen} packBudget={packBudget} setPackBudget={setPackBudget} packFreshness={packFreshness} setPackFreshness={setPackFreshness} packLoading={packLoading} openPack={openPack} pack={pack} actionError={actionError} />
       <CollectionModal collectionOpen={collectionOpen} setCollectionOpen={setCollectionOpen} collections={collections} busyAction={busyAction} addToCollection={addToCollection} actionError={actionError} />
+      <SaveToMemoryModal
+        open={memoryDraft !== null}
+        sessionId={session.id}
+        initialText={memoryDraft?.text}
+        onClose={() => setMemoryDraft(null)}
+        onSaved={(facts) => { setMemoryDraft(null); setNotice(facts.length === 1 ? 'Saved to memory.' : `Saved ${facts.length} facts to memory.`); }}
+      />
+      {memoryDraft === null ? <SelectionToMemory container=".session-body" onSave={(text) => setMemoryDraft({ text })} /> : null}
       <DeleteSessionModal deleteOpen={deleteOpen} setDeleteOpen={setDeleteOpen} deleting={deleting} setDeleting={setDeleting} setActionError={setActionError} session={session} onDeleted={onDeleted} />
     </div>
   );

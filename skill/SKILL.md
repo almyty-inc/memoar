@@ -23,7 +23,7 @@ If neither works, say that archive evidence was unavailable and continue with th
 
 To recall the conventions of a project, also read what was already distilled and written down:
 
-- `export_project_memory` with the exact `workspace` path renders the notes saved for that workspace as AGENTS.md or CLAUDE.md style markdown, each cited to its session.
+- `export_project_memory` with the exact `workspace` path renders the facts saved for that workspace as AGENTS.md or CLAUDE.md style markdown, each cited to its session. It includes facts a person saved in the memoar web app, facts saved with `save_note`, and distilled ones.
 - `list_annotations` with a `sessionId` reads the notes, tags and summaries on one session.
 - `list_memory_documents` lists the captured instruction files (CLAUDE.md, AGENTS.md, GEMINI.md, .goosehints) from every machine on the account. Filter with `workspacePath`, `scope` (`global` or `project`) or a `pathPattern` glob. `get_memory_document` with its `documentId` reads one file and its revision history.
 

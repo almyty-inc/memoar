@@ -17,6 +17,26 @@ export interface DeviceSignIn {
   expiresAt: string;
 }
 
+/** What `GET /oauth/requests/{handle}` answers: an MCP connector asking for access. */
+export interface OAuthConsentRequest {
+  /** Chosen by the client when it registered, so the page also shows redirectHost. */
+  clientName: string;
+  clientUri: string | null;
+  redirectHost: string;
+  scopes: string[];
+  expiresAt: string;
+}
+
+/** One entry of `GET /oauth/apps`. */
+export interface ConnectedApp {
+  id: string;
+  clientName: string;
+  clientUri: string | null;
+  scopes: string[];
+  connectedAt: string;
+  lastUsedAt: string | null;
+}
+
 /** What `GET /capabilities` answers. */
 export interface ArchiveCapabilities {
   contractVersion: string;
@@ -41,16 +61,41 @@ export interface TenantSettings {
  * `keyHint` is its last four characters, which is enough to recognise which key
  * it is and not enough to use it.
  */
+export type DistillationProviderName =
+  | 'none' | 'anthropic' | 'openai' | 'mistral' | 'groq' | 'openrouter' | 'deepseek'
+  | 'together' | 'gemini' | 'ollama' | 'lmstudio' | 'openai-compatible';
+
 export interface DistillationSettings {
   enabled: boolean;
-  provider: 'none' | 'anthropic';
+  provider: DistillationProviderName;
   model: string | null;
+  /** Where requests go. Null means the provider's preset address. Absent from older servers. */
+  baseUrl?: string | null;
   keySet: boolean;
   keyHint: string | null;
   monthlyBudgetCents: number;
   monthlySpentCents: number;
   remainingCents: number;
   budgetWindowStartedAt: string;
+}
+
+/** A provider to ask before saving it. `apiKey` absent means the stored key. */
+export interface DistillationConnection {
+  provider: Exclude<DistillationProviderName, 'none'>;
+  baseUrl?: string | null;
+  apiKey?: string;
+  model?: string | null;
+}
+
+export interface DistillationModel {
+  id: string;
+  label?: string;
+}
+
+export interface DistillationTestResult {
+  ok: boolean;
+  message: string;
+  model?: string;
 }
 
 /** What the deployment accepts. `oauth` lists only configured providers. */

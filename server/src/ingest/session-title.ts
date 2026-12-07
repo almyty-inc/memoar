@@ -77,6 +77,9 @@ const INJECTED_PREFIXES = [
   "# Files mentioned by the user",
   "## Referenced ChatGPT conversation",
   "The following is the Codex agent history",
+  // Claude Code's summary of the conversation before a compaction. It names
+  // every continued session the same, so the next prompt names it instead.
+  "This session is being continued from a previous conversation",
 ];
 
 function unwrap(text: string): string {

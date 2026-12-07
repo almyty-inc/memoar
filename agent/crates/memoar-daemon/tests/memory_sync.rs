@@ -37,7 +37,7 @@ fn everything() -> RedactionConfig {
 
 /// Assembled at runtime so the repository's own secret scan does not flag it.
 fn fixture_value() -> String {
-    ["sk", "livefixtureabcdefghij"].join("-")
+    ["sk", "liveFx7Kq2Lm9Nz4Rt6Vw"].join("-")
 }
 
 /// The instruction files get the redaction the transcripts get.

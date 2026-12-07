@@ -91,4 +91,8 @@ export class MemoryCollectionStore implements CollectionStore {
     if (collection.tenantId !== context.tenantId) throw new Error("tenant_mismatch");
     this.tables.collections.set(key(context.tenantId, collection.id), copy(collection));
   }
+
+  async deleteCollection(context: TenantContext, collectionId: string): Promise<boolean> {
+    return this.tables.collections.delete(key(context.tenantId, collectionId));
+  }
 }

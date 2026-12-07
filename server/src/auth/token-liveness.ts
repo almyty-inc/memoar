@@ -2,6 +2,8 @@ import { DataSource, IsNull } from "typeorm";
 
 import { developmentAuthEnabled } from "../dev-mode.js";
 import { AuthIdentityEntity, UserEntity } from "../entities.js";
+import { grantTokenLive } from "../mcp-oauth/grant-liveness.js";
+import type { OAuthGrantStore } from "../mcp-oauth/grant-store.js";
 
 import type { BrowserSessionService } from "./browser-sessions.js";
 import type { CredentialsService } from "./credentials.service.js";
@@ -26,6 +28,8 @@ export interface TokenLivenessLookups {
   dataSource: DataSource | null;
   /** The accounts held in memory when there is no database to hold them. */
   devUsers: Iterable<DevAccount>;
+  /** Connected apps, for a token the OAuth token endpoint minted. Null refuses every such token. */
+  oauthGrants: OAuthGrantStore | null;
 }
 
 /**
@@ -64,6 +68,8 @@ export async function sessionTokenLive(claims: TokenClaims, lookups: TokenLivene
  * anywhere else.
  */
 function mcpTokenLive(claims: TokenClaims, lookups: TokenLivenessLookups): Promise<boolean> | boolean {
+  // Issued to a connected app through OAuth: it lives as long as that app's grant.
+  if (claims.grantId) return lookups.oauthGrants ? grantTokenLive(claims, lookups.oauthGrants) : false;
   if (!claims.credentialId) return developmentAuthEnabled();
   return lookups.credentials.apiKeyCredentialLive(claims.tenantId, claims.sub, claims.credentialId);
 }

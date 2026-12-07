@@ -73,7 +73,9 @@ fn incomplete_input_is_refused_before_anything_is_sent() {
     };
 
     assert!(validate("", &password()).is_err());
-    assert!(validate("archive.example/v1", &password()).is_err());
+    assert!(validate("ftp://archive.example/v1", &password()).is_err());
+    // A bare host is looked up at sign-in, not refused here.
+    assert!(validate("archive.example", &password()).is_ok());
     assert!(validate("https://archive.example/v1", &no_password).is_err());
     assert!(validate("https://archive.example/v1", &empty_key).is_err());
     assert!(validate("https://archive.example/v1", &password()).is_ok());

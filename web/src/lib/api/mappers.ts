@@ -1,4 +1,5 @@
-import { sourceLabel } from '../source-labels';
+import { SOURCE_LABELS, sourceLabel } from '../source-labels';
+import { activeMinutes as activeMinutesOf } from '../session-stats';
 import type {
   Collection,
   ContentBlock,
@@ -27,12 +28,13 @@ export function mapSession(session: WireSessionSummary): SessionSummary {
     title: session.title,
     summary: session.summary ?? '',
     source: session.source,
-    sourceLabel: session.sourceLabel,
+    // One name per agent across the app: the table's, then the archive's.
+    sourceLabel: SOURCE_LABELS[session.source] ?? session.sourceLabel,
     workspace: session.workspace,
     ...(session.branch ? { branch: session.branch } : {}),
     ...(session.machineId ? { machineId: session.machineId } : {}),
     ...(session.model ? { model: session.model } : {}),
-    createdAt: session.updatedAt,
+    createdAt: session.createdAt ?? session.updatedAt,
     updatedAt: session.updatedAt,
     turnCount: session.turnCount,
     tokenCount: session.tokenCount,
@@ -40,6 +42,11 @@ export function mapSession(session: WireSessionSummary): SessionSummary {
     redactionStatus: session.redactionStatus,
     ...(session.score === undefined ? {} : { score: session.score }),
     ...(session.highlight === undefined ? {} : { highlight: session.highlight }),
+    ...(session.parentSessionId ? { parentSessionId: session.parentSessionId } : {}),
+    ...(session.continuesSessionId ? { continuesSessionId: session.continuesSessionId } : {}),
+    ...(session.continuedBySessionId ? { continuedBySessionId: session.continuedBySessionId } : {}),
+    ...(session.subagentCount ? { subagentCount: session.subagentCount } : {}),
+    ...(session.compactionCount ? { compactionCount: session.compactionCount } : {}),
   };
 }
 
@@ -111,6 +118,17 @@ function mapTurn(turn: WireTurn): SessionTurn {
 
 type TokenTotals = SessionDetailData['tokenTotals'];
 
+/**
+ * Minutes spent in a session: the gaps between consecutive turns, each counted
+ * only when it is half an hour or shorter. The span from the first turn to
+ * the last counted every night a session stayed open. The stats strip uses
+ * the same rule, as does the archive.
+ */
+export function activeMinutes(turns: readonly SessionTurn[]): number {
+  const stamps = turns.map((turn) => new Date(turn.createdAt).valueOf()).filter(Number.isFinite).sort((left, right) => left - right);
+  return activeMinutesOf(stamps);
+}
+
 function addTokens(start: TokenTotals, turns: WireTurn[]): TokenTotals {
   return turns.reduce((totals, turn) => ({
     input: totals.input + (turn.tokens?.input ?? 0),
@@ -126,16 +144,15 @@ function addTokens(start: TokenTotals, turns: WireTurn[]): TokenTotals {
  */
 function assemble(summary: SessionSummary, turns: SessionTurn[], tokenTotals: TokenTotals, provenance: SessionDetailData['provenance'], nextCursor: string | null): SessionDetailData {
   const createdAt = turns[0]?.createdAt ?? summary.createdAt;
-  const lastAt = nextCursor ? summary.updatedAt : turns.at(-1)?.createdAt;
-  const durationMinutes = lastAt && turns.length > 1
-    ? Math.max(0, Math.round((new Date(lastAt).valueOf() - new Date(createdAt).valueOf()) / 60_000))
-    : 0;
+  const durationMinutes = nextCursor ? summary.durationMinutes ?? 0 : activeMinutes(turns);
   return {
     session: {
       ...summary,
       createdAt,
       durationMinutes,
-      tokenCount: tokenTotals.input + tokenTotals.output,
+      // The archive's total for the whole session, until every turn is here
+      // to add up. Summing the first page replaced 1.2M tokens with 40K.
+      tokenCount: nextCursor ? Math.max(summary.tokenCount, tokenTotals.input + tokenTotals.output) : tokenTotals.input + tokenTotals.output,
       turnCount: nextCursor ? Math.max(summary.turnCount, turns.length) : turns.length,
     },
     turns,
@@ -205,6 +222,7 @@ export function mapMachine(machine: WireMachine): Machine {
         ...(source.state ? { state: source.state } : {}),
         sessionCount: source.sessionCount ?? 0,
         lastSyncAt: source.lastSyncAt ?? null,
+        ...(source.settings?.detected === undefined ? {} : { detected: source.settings.detected }),
       }];
     }),
   };

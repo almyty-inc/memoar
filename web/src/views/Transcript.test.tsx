@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { SessionDetailData, SessionTurn } from '../lib/types';
 import { Transcript } from './session-detail/Transcript';
@@ -57,6 +57,25 @@ describe('a transcript', () => {
 
     expect(screen.getByText('src/a.ts')).toBeInTheDocument();
     expect(screen.getByText('3 lines')).toBeInTheDocument();
+  });
+
+  it('draws a tool output only once its step is opened, and cuts a long one short', () => {
+    const output = Array.from({ length: 450 }, (_, index) => `line ${index}`).join('\n');
+    const { container } = render(<Transcript showThinking={false} setShowThinking={vi.fn()} detail={detail([
+      { id: 't1', ordinal: 1, parentId: null, role: 'assistant', createdAt: at, blocks: [
+        { id: 'b1', kind: 'tool_call', name: 'Read', callId: 'c1', data: { file_path: 'src/a.ts' } },
+        { id: 'b2', kind: 'tool_result', callId: 'c1', text: output, status: 'success' },
+      ] },
+    ])} />);
+
+    expect(container.querySelector('.tool-body')).toBeNull();
+    const step = container.querySelector('details')!;
+    step.open = true;
+    fireEvent(step, new Event('toggle'));
+    expect(container.querySelector('.tool-body')).not.toBeNull();
+    expect(screen.queryByText(/line 449/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 450 lines' }));
+    expect(container.querySelector('.tool-body')).toHaveTextContent('line 449');
   });
 
   it('highlights fenced code in a message', () => {

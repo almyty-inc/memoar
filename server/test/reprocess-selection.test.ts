@@ -68,6 +68,13 @@ describe("choosing what an older parser wrote", () => {
     expect(selected.map((record) => record.sha256)).toEqual([parentV2.sha256]);
   });
 
+  it("selects the newest capture of every session on this machine to scan for secrets again", () => {
+    // Masks are computed at parse time, so a catalogue change reaches stored
+    // sessions only through a parse. Older captures would be discarded anyway.
+    const selected = selectForReprocess(all, { rescanSecrets: { sessions, machineId: machine } });
+    expect(selected.map((record) => record.sha256)).toEqual([parentV2.sha256, growing[1]!.sha256]);
+  });
+
   it("selects across machines only when the run names none", () => {
     const selected = selectForReprocess(all, { staleParser: { sessions, machineId: null } });
     expect(selected.map((record) => record.sha256).sort()).toEqual([parentV2.sha256, upload.sha256].sort());
@@ -75,7 +82,9 @@ describe("choosing what an older parser wrote", () => {
 
   it("compares versions within a parser, and counts pending and unknown stamps as stale", () => {
     expect(isStaleParserVersion("claude-code:v1:0.4.0", "claude-code")).toBe(true);
-    expect(isStaleParserVersion("claude-code:v1:0.6.0", "claude-code")).toBe(false);
+    expect(isStaleParserVersion("claude-code:v1:0.7.0", "claude-code")).toBe(false);
+    expect(isStaleParserVersion("claude-code:v1:0.6.0", "claude-code"), "before lineage and undated summaries").toBe(true);
+    expect(isStaleParserVersion("codex:rollout-v1:0.6.0", "codex"), "before sub-agent rollouts were marked").toBe(true);
     // Everything parsed before tokens and workspaces were read is parsed again.
     expect(isStaleParserVersion("claude-code:v1:0.5.0", "claude-code"), "before token usage").toBe(true);
     expect(isStaleParserVersion("codex:rollout-v1:0.5.0", "codex"), "before cwd and token_count").toBe(true);

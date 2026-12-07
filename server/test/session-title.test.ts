@@ -87,6 +87,12 @@ describe("session titles", () => {
     ])).toBe("Codex approval review");
   });
 
+  it("skips the summary a compacted Claude Code session carries over, and judges a stored one a placeholder", () => {
+    const boilerplate = "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion.";
+    expect(titleFromTurns([turn("user", boilerplate), turn("user", "Now write the rollback script")])).toBe("Now write the rollback script");
+    expect(isPlaceholderTitle(boilerplate, "claude-code"), "so --placeholder-titles selects sessions named by it").toBe(true);
+  });
+
   it("gives nothing when no person spoke", () => {
     expect(titleFromTurns([turn("assistant", "Hello"), turn("user", "   ", "***")])).toBeUndefined();
   });

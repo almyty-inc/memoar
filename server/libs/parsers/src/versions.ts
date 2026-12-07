@@ -25,10 +25,16 @@
  * antigravity-cli, cursor, zed, opencode and kilo read the token usage their
  * source records, codex and zed read the working directory, and claude-code
  * takes it from any line that has one.
+ *
+ * 2026-12-07: claude-code 0.7.0 dates a line without a timestamp (a `summary`)
+ * from its neighbours instead of the capture, and records lineage: a
+ * `derived-from` parent and a transcript that opens with the carried-over
+ * summary of an earlier one. codex 0.7.0 marks sub-agent rollouts, such as
+ * the approval reviewer, with the conversation that spawned them.
  */
 export const PARSER_VERSIONS: Readonly<Record<string, string>> = {
-  "claude-code": "claude-code:v1:0.6.0",
-  codex: "codex:rollout-v1:0.6.0",
+  "claude-code": "claude-code:v1:0.7.0",
+  codex: "codex:rollout-v1:0.7.0",
   "antigravity-cli": "antigravity-cli:v1:0.5.0",
   cursor: "cursor:v3:0.5.0",
   goose: "goose:v1:0.5.0",

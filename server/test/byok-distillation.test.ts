@@ -121,6 +121,28 @@ describe("choosing a provider and bringing a key", () => {
     expect(refused.status).toBe(400);
   });
 
+  it("stores a local runner with no key, and refuses its private address on a shared server", async () => {
+    // MEMOAR_DISTILLATION_ALLOW_PRIVATE_BASE_URLS is not set, so this server
+    // will not call loopback on an account's behalf.
+    const refused = await api.request("PUT", "/distillation/settings", { body: { provider: "ollama", model: "llama3" } });
+    expect(refused.status).toBe(400);
+    expect(JSON.stringify(refused.body)).toMatch(/local or private address/u);
+
+    const metadata = await api.request("PUT", "/distillation/settings", {
+      body: { provider: "openai-compatible", baseUrl: "http://169.254.169.254/latest", model: "m" },
+    });
+    expect(metadata.status, "the cloud metadata address is never a provider").toBe(400);
+  });
+
+  it("validates a connection check before calling anybody", async () => {
+    expect((await api.request("POST", "/distillation/models", { body: { provider: "none" } })).status).toBe(400);
+    expect((await api.request("POST", "/distillation/models", { body: { provider: "openai" } })).status, "no key to ask with").toBe(400);
+    const test = await api.request("POST", "/distillation/test", { body: { provider: "lmstudio" } });
+    expect(test.status).toBe(200);
+    expect(test.body.ok).toBe(false);
+    expect(test.body.message).toMatch(/local or private address/u);
+  });
+
   it("does not distill for an account that brought no key", async () => {
     await api.request("PUT", "/distillation/settings", { body: { enabled: true, provider: "none", apiKey: null, monthlyBudgetCents: 500 } });
     const sessions = await api.request("GET", "/sessions");

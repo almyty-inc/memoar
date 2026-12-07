@@ -41,4 +41,12 @@ export class PostgresCollectionStore implements CollectionStore {
       })));
     });
   }
+
+  async deleteCollection(context: TenantContext, collectionId: string): Promise<boolean> {
+    return this.runner.inTenant(context, async (manager) => {
+      await manager.getRepository(CollectionSessionEntity).delete({ tenantId: context.tenantId, collectionId });
+      const result = await manager.getRepository(CollectionEntity).delete({ tenantId: context.tenantId, id: collectionId });
+      return (result.affected ?? 0) > 0;
+    });
+  }
 }

@@ -500,6 +500,10 @@
           "type": "string",
           "format": "date-time"
         },
+        "changedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
         "visibility": {
           "$ref": "#/$defs/Visibility"
         },
@@ -552,6 +556,10 @@
           "minimum": 0
         },
         "capturedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "modifiedAt": {
           "type": "string",
           "format": "date-time"
         }

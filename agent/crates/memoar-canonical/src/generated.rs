@@ -178,6 +178,7 @@ pub struct MemoryDocument {
     pub readers: Vec<String>,
     pub content_hash: String,
     pub captured_at: String,
+    pub changed_at: Option<String>,
     pub visibility: Visibility,
     pub redaction_status: RedactionStatus,
     pub redaction_findings: Vec<String>,
@@ -193,5 +194,6 @@ pub struct MemoryRevision {
     pub text: String,
     pub size: u64,
     pub captured_at: String,
+    pub modified_at: Option<String>,
 }
 

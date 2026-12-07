@@ -1,5 +1,6 @@
 import type { Annotation, AnnotationKind, MemoryDocument, MemoryRevision, ProvenanceEntry, Visibility } from "../../libs/canonical/src/generated.js";
 import type { ArchivedSession, SessionFacetCounts, SessionFilter, SessionHeader, SessionHeaderPage, SessionPage, SessionTurnPage, TenantContext } from "./context.js";
+import type { LineageRow } from "./lineage.js";
 import type {
   CollectionRecord,
   DistillationSettings,
@@ -18,6 +19,8 @@ import type {
   TenantSettingsRecord,
   TransferRecord,
 } from "./records.js";
+import type { ProjectStore } from "./projects.js";
+import type { SessionStats } from "./session-stats.js";
 
 /** Which parser wrote a session, and on which machine it was captured. */
 export interface SessionParse {
@@ -54,6 +57,8 @@ export interface SessionStore {
    * 30,000-turn session took longer than the client's timeout to open.
    */
   getSessionPage(context: TenantContext, sessionId: string, offset: number, limit: number): Promise<SessionTurnPage | null>;
+  /** Figures about the whole session, from small per-turn digests rather than its text. Null when absent. */
+  sessionStats(context: TenantContext, sessionId: string): Promise<SessionStats | null>;
   /**
    * Whether a session exists, without reading it.
    *
@@ -84,6 +89,8 @@ export interface SessionStore {
   getSessions(context: TenantContext, sessionIds: readonly string[]): Promise<ArchivedSession[]>;
   /** List rows for these sessions, in the order given, without loading turns. */
   getSessionHeaders(context: TenantContext, sessionIds: readonly string[]): Promise<SessionHeader[]>;
+  /** What `SessionLineage` needs of every session in the account: ids, dates and the lineage ext. */
+  sessionLineageRows(context: TenantContext): Promise<LineageRow[]>;
   deleteSession(context: TenantContext, sessionId: string): Promise<boolean>;
 }
 
@@ -131,6 +138,8 @@ export interface MemoryCapture {
   contentHash: string;
   text: string;
   capturedAt: string;
+  /** The file's own modification time, when the agent sent it. */
+  modifiedAt?: string;
   visibility: Visibility;
   provenance?: ProvenanceEntry[];
   /** What the secret scanner made of `text`, decided before the store is called. */
@@ -169,6 +178,8 @@ export interface MemoryStore {
 export interface CollectionStore {
   listCollections(context: TenantContext): Promise<CollectionRecord[]>;
   saveCollection(context: TenantContext, collection: CollectionRecord): Promise<void>;
+  /** Removes the collection and its memberships. The sessions stay. False when there was none. */
+  deleteCollection(context: TenantContext, collectionId: string): Promise<boolean>;
 }
 
 export interface SharingStore {
@@ -340,4 +351,5 @@ export interface ArchiveStore extends
   SettingsStore,
   RetentionStore,
   MachineStore,
-  MemoryStore {}
+  MemoryStore,
+  ProjectStore {}

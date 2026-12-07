@@ -16,8 +16,7 @@
   .facet-rail { position: static; display: flex; flex-wrap: wrap; gap: var(--sp-5); }
   .settings-layout { grid-template-columns: minmax(0, 1fr); }
   .settings-nav { position: static; display: flex; flex-wrap: wrap; gap: var(--sp-1); }
-  .memory-layout { grid-template-columns: minmax(0, 1fr); }
-  .memory-detail { position: static; }
+  .memory-detail { padding: var(--sp-4); }
 }
 
 @media (max-width: 760px) {

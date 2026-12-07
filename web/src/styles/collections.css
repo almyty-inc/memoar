@@ -1,0 +1,59 @@
+/* Collections: the list page, one collection's page, the session picker, and
+   selecting several rows in the Sessions list. */
+
+.collections-table .row-stack strong { font-weight: var(--fw-bold); }
+
+.collection-page .empty-state { margin-top: var(--sp-4); }
+
+.back-link { display: inline-block; margin-bottom: var(--sp-3); color: var(--text-2); font-size: var(--fs-2); font-weight: var(--fw-semibold); text-decoration: none; }
+.back-link::before { content: "‹ "; }
+.back-link:hover { color: var(--text); }
+
+.collection-header { align-items: center; margin-bottom: var(--sp-2); }
+.collection-header h1 { flex: none; max-width: 100%; }
+.collection-name-edit { flex: 1 1 320px; font-size: var(--fs-title); font-weight: var(--fw-bold); }
+.collection-description { margin-bottom: var(--sp-5); color: var(--text-2); font-size: 14.5px; }
+
+.inline-edit-view { padding: 0 var(--sp-1); margin: 0 calc(var(--sp-1) * -1); border-radius: 8px; cursor: text; }
+.inline-edit-view:hover { background: var(--hover); }
+.inline-edit-view:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.inline-edit { display: grid; gap: var(--sp-2); max-width: 640px; }
+.inline-edit input, .inline-edit textarea { width: 100%; font: inherit; }
+.inline-edit-actions { display: flex; gap: var(--sp-2); }
+
+.collection-members { display: grid; gap: 2px; }
+.collection-member { position: relative; }
+.collection-member .member-remove { position: absolute; top: 10px; right: 10px; opacity: 0; transition: opacity var(--t-fast) var(--ease); }
+.collection-member:hover .member-remove, .member-remove:focus-visible { opacity: 1; }
+
+.session-picker { display: grid; gap: var(--sp-3); margin-bottom: var(--sp-6); padding: var(--sp-4) var(--sp-5); background: var(--subtle); border-radius: var(--r-popover); }
+.picker-search input { width: 100%; height: 38px; font-size: 15px; }
+.picker-results { display: grid; gap: 2px; max-height: 420px; overflow-y: auto; overscroll-behavior: contain; }
+.picker-row { display: flex; gap: var(--sp-3); align-items: flex-start; padding: 10px var(--sp-3); border-radius: 12px; cursor: pointer; }
+.picker-row:hover { background: var(--hover); }
+.picker-row:has(input:checked:not(:disabled)) { background: var(--accent-soft); }
+.picker-row input { flex: none; margin-top: 4px; }
+.picker-row-body { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.picker-row-title { overflow: hidden; font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; }
+.picker-note { padding: var(--sp-3); }
+.picker-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; justify-content: flex-end; }
+.picker-actions .error-note { margin-right: auto; }
+
+/* Selecting rows in the Sessions list. The checkbox covers the agent mark. */
+.selectable-row { position: relative; }
+.row-check { position: absolute; z-index: 1; top: 15px; left: 15px; display: grid; place-items: center; width: 26px; height: 26px; background: var(--bg); border-radius: 8px; opacity: 0; transition: opacity var(--t-fast) var(--ease); }
+.row-check input { width: 16px; height: 16px; margin: 0; cursor: pointer; }
+.selectable-row:hover .row-check, .selectable-row.is-selecting .row-check, .row-check:focus-within { opacity: 1; }
+.selectable-row.is-selected .session-row { background: var(--accent-soft); }
+
+/* The list header's one column is as wide as the list, not as wide as the row
+   of agent chips. Sized to its content it ran under the transcript, and so did
+   the selection bar and its popover, which scrolled the page sideways. */
+.list-top { grid-template-columns: minmax(0, 1fr); }
+
+/* Under the list, so ticking a row does not push the rows down. */
+.selection-bar { position: relative; flex: none; margin: var(--sp-2) 6px 0 0; display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); align-items: center; padding: var(--sp-2) var(--sp-3); background: var(--bg); border-radius: 12px; box-shadow: var(--row-shadow); font-size: var(--fs-2); }
+.selection-actions { display: flex; gap: var(--sp-2); margin-left: auto; }
+.selection-popover { position: absolute; z-index: 30; bottom: calc(100% + 6px); right: 0; width: min(340px, 100%); max-height: 420px; padding: var(--sp-3); overflow-y: auto; background: var(--bg); border-radius: var(--r-popover); box-shadow: var(--shadow-pop); }
+.collection-chooser { display: grid; gap: var(--sp-3); }
+.chooser-new input { flex: 1; width: auto; }

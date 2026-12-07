@@ -5,7 +5,8 @@
 // directories (MEMOAR_CONFIG_DIR, MEMOAR_DATA_DIR, MEMOAR_CAPTURE_HOME), puts
 // one Claude Code session in the capture home and starts the stand-in archive
 // (`examples/stub_archive.rs`) at STUB. The tests share those directories and
-// run in order, as a person's day with the app would.
+// run in order, as a person's day with the app would. The settings pages are
+// in Settings.test.tsx.
 import { expect, open, test } from "nsh/test";
 
 const STUB = "http://127.0.0.1:47613/v1";
@@ -17,12 +18,23 @@ function start() {
   return open(".", { width: 560, height: 1000, platform: "macos" });
 }
 
+type App = Awaited<ReturnType<typeof start>>;
+
+// The hosted server shows as one line with "Change", which reveals the field.
+async function showServerField(app: App) {
+  if (!app.shows("id:endpoint")) {
+    await app.press("id:change-server");
+    await app.waitFor("id:endpoint");
+  }
+}
+
 // The form starts empty except for the address, which is the one this machine
 // used last. That is kept when it is already right: `clear` empties a field
 // headless, but NSH 0.2.0's macOS host removes one character, so a run with
 // `--target macos` would otherwise type after what was there.
-async function signIn(app: Awaited<ReturnType<typeof start>>, endpoint: string, email: string, password: string) {
+async function signIn(app: App, endpoint: string, email: string, password: string) {
   await app.waitFor("text:Sign in to your archive", SLOW);
+  await showServerField(app);
   if (app.value("id:endpoint") !== endpoint) {
     await app.clear("id:endpoint");
     await app.type("id:endpoint", endpoint);
@@ -36,7 +48,38 @@ async function signIn(app: Awaited<ReturnType<typeof start>>, endpoint: string, 
 test("a first sign-in starts at the hosted archive", async () => {
   const app = await start();
   await app.waitFor("text:Sign in to your archive", SLOW);
+  expect(app.texts()).toContain("Server: memoar.dev");
+  expect(app.shows("id:endpoint")).toBeFalsy();
+  await app.press("id:change-server");
+  await app.waitFor("id:endpoint");
   expect(app.value("id:endpoint")).toBe("https://api.memoar.dev/v1");
+});
+
+test("a server of your own is checked and its version shown", async () => {
+  const app = await start();
+  await app.waitFor("text:Sign in to your archive", SLOW);
+  await showServerField(app);
+  await app.clear("id:endpoint");
+  await app.type("id:endpoint", "127.0.0.1:47613");
+  await app.press("id:check-server");
+  await app.waitFor("id:server-found", SLOW);
+  expect(app.texts()).toContain(`Found a memoar archive, version 0.5.2, at ${STUB}.`);
+  // The address that answered replaces what was typed.
+  expect(app.value("id:endpoint")).toBe(STUB);
+  expect(app.texts()).toContain("Server: 127.0.0.1:47613");
+});
+
+test("a server that does not answer is said before sign-in", async () => {
+  const app = await start();
+  await app.waitFor("text:Sign in to your archive", SLOW);
+  await showServerField(app);
+  await app.clear("id:endpoint");
+  await app.type("id:endpoint", "127.0.0.1:1");
+  await app.press("id:check-server");
+  await app.waitFor("id:server-problem", SLOW);
+  expect(app.texts().some((line) => line.startsWith("No memoar archive answers at http://127.0.0.1:1/v1."))).toBeTruthy();
+  await app.press("id:use-hosted");
+  await app.waitFor("text:Server: memoar.dev");
 });
 
 // Offered beside the password form. Not pressed here: pressing it opens the
@@ -52,6 +95,7 @@ test("a browser sign-in is offered", async () => {
 test("an empty form says what is missing", async () => {
   const app = await start();
   await app.waitFor("text:Sign in to your archive", SLOW);
+  await showServerField(app);
   await app.clear("id:endpoint");
   await app.press("id:sign-in");
   await app.waitFor("id:sign-in-error");
@@ -109,16 +153,6 @@ test("pausing stops the timer and resuming starts it", async () => {
   expect(app.enabled("id:capture-now")).toBeTruthy();
   await app.press("id:pause");
   await app.waitFor("text:Pause");
-});
-
-test("masking can be changed from the window", async () => {
-  const app = await start();
-  await app.waitFor("text:This machine", SLOW);
-  await app.waitUntil(() => app.texts().includes("Masked before upload"), SLOW);
-  await app.press("id:mask-email");
-  await app.waitUntil(() => app.texts().filter((line) => line === "On").length === 2, SLOW);
-  await app.press("id:mask-email");
-  await app.waitUntil(() => app.texts().filter((line) => line === "On").length === 1, SLOW);
 });
 
 test("signing out returns to sign-in and keeps the address", async () => {

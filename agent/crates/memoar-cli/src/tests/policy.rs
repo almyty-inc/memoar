@@ -14,6 +14,10 @@ fn policy_keeps_what_it_is_given_and_reports_what_is_in_force() {
     assert_eq!(shown["changed"], false);
     assert_eq!(shown["policy"]["origin"], "default");
     assert!(shown["policy"]["since"].is_string(), "the first-run window");
+    assert!(
+        shown["sinceSetting"].is_null(),
+        "nothing set is the default"
+    );
     assert!(shown["disk"]["availableBytes"].is_u64());
 
     let changed = policy(
@@ -30,6 +34,7 @@ fn policy_keeps_what_it_is_given_and_reports_what_is_in_force() {
     assert_eq!(changed["changed"], true);
     assert_eq!(changed["policy"]["origin"], "config");
     assert!(changed["policy"]["since"].is_null(), "all is no bound");
+    assert_eq!(changed["sinceSetting"], "all", "the setting as written");
     assert_eq!(changed["minFreeBytes"], 5_u64 * 1024 * 1024 * 1024);
 
     policy(

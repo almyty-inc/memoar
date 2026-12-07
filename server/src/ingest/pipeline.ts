@@ -12,6 +12,7 @@ import type { QueueJob } from "./queues.js";
 import type { ObjectStorage } from "./object-storage.js";
 import { FormatDetector, SecretScanner } from "./detection.js";
 import { IngestTeamStamp } from "./team-stamp.js";
+import { activitySpan } from "./session-dates.js";
 import { isPlaceholderTitle, titleFromTurns } from "./session-title.js";
 
 /** Names the rows the secret scanner owns, so re-scanning replaces only its own. */
@@ -193,6 +194,7 @@ export class IngestPipeline {
       */
       const parsed: ArchivedSession = {
         ...parsedSession,
+        ...activitySpan(parsedSession.turns, parsedSession),
         id: canonicalSessionId,
         title: isPlaceholderTitle(parsedSession.title, parsedSession.source.tool)
           ? titleFromTurns(parsedSession.turns) ?? parsedSession.title

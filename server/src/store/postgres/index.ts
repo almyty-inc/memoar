@@ -13,7 +13,11 @@ import { PostgresCollectionStore } from "./collections.js";
 import { PostgresJobStore } from "./jobs.js";
 import { PostgresMemoryStore } from "./memory.js";
 import { PostgresMachineStore } from "./machines.js";
+import { PostgresProjectStore } from "./projects.js";
+import type { ProjectOverrideRecord, ProjectPathRecord } from "../projects.js";
+import type { SessionStats } from "../session-stats.js";
 import { TenantRunner } from "./runner.js";
+import type { LineageRow } from "../lineage.js";
 import { PostgresSessionStore } from "./sessions.js";
 import { PostgresSettingsStore } from "./settings.js";
 import { PostgresSharingStore } from "./sharing.js";
@@ -39,6 +43,7 @@ export class PostgresArchiveStore implements ArchiveStore {
   private readonly settings: PostgresSettingsStore;
   private readonly machines: PostgresMachineStore;
   private readonly memoryDocuments: PostgresMemoryStore;
+  private readonly projects: PostgresProjectStore;
 
   constructor(dataSource: DataSource) {
     const runner = new TenantRunner(dataSource);
@@ -55,6 +60,7 @@ export class PostgresArchiveStore implements ArchiveStore {
     this.sharing = new PostgresSharingStore(runner, this.sessions, this.settings, this.annotations);
     this.machines = new PostgresMachineStore(runner);
     this.memoryDocuments = new PostgresMemoryStore(runner);
+    this.projects = new PostgresProjectStore(runner);
   }
 
   saveSession(context: TenantContext, session: ArchivedSession): Promise<void> { return this.sessions.saveSession(context, session); }
@@ -66,11 +72,13 @@ export class PostgresArchiveStore implements ArchiveStore {
   sessionFacets(context: TenantContext): Promise<SessionFacetCounts> { return this.sessions.sessionFacets(context); }
   getSession(context: TenantContext, sessionId: string): Promise<ArchivedSession | null> { return this.sessions.getSession(context, sessionId); }
   getSessionPage(context: TenantContext, sessionId: string, offset: number, limit: number): Promise<SessionTurnPage | null> { return this.sessions.getSessionPage(context, sessionId, offset, limit); }
+  sessionStats(context: TenantContext, sessionId: string): Promise<SessionStats | null> { return this.sessions.sessionStats(context, sessionId); }
   sessionExists(context: TenantContext, sessionId: string): Promise<boolean> { return this.sessions.sessionExists(context, sessionId); }
   countSessionsByMachineSource(context: TenantContext): Promise<{ machineId: string; tool: string; sessions: number }[]> { return this.sessions.countSessionsByMachineSource(context); }
   sessionParserVersions(context: TenantContext): Promise<Map<string, SessionParse>> { return this.sessions.sessionParserVersions(context); }
   getSessions(context: TenantContext, sessionIds: readonly string[]): Promise<ArchivedSession[]> { return this.sessions.getSessions(context, sessionIds); }
   getSessionHeaders(context: TenantContext, sessionIds: readonly string[]): Promise<SessionHeader[]> { return this.sessions.getSessionHeaders(context, sessionIds); }
+  sessionLineageRows(context: TenantContext): Promise<LineageRow[]> { return this.sessions.sessionLineageRows(context); }
   deleteSession(context: TenantContext, sessionId: string): Promise<boolean> { return this.sessions.deleteSession(context, sessionId); }
 
   listAnnotations(context: TenantContext, sessionId?: string): Promise<Annotation[]> { return this.annotations.listAnnotations(context, sessionId); }
@@ -88,6 +96,11 @@ export class PostgresArchiveStore implements ArchiveStore {
 
   listCollections(context: TenantContext): Promise<CollectionRecord[]> { return this.collections.listCollections(context); }
   saveCollection(context: TenantContext, collection: CollectionRecord): Promise<void> { return this.collections.saveCollection(context, collection); }
+  deleteCollection(context: TenantContext, collectionId: string): Promise<boolean> { return this.collections.deleteCollection(context, collectionId); }
+
+  listProjectPaths(context: TenantContext): Promise<ProjectPathRecord[]> { return this.projects.listProjectPaths(context); }
+  listProjectOverrides(context: TenantContext): Promise<ProjectOverrideRecord[]> { return this.projects.listProjectOverrides(context); }
+  updateProjectOverride(context: TenantContext, key: string, change: (current: ProjectOverrideRecord | null) => ProjectOverrideRecord): Promise<ProjectOverrideRecord> { return this.projects.updateProjectOverride(context, key, change); }
 
   getReview(context: TenantContext, reviewId: string): Promise<RedactionReviewRecord | null> { return this.sharing.getReview(context, reviewId); }
   getCurrentReview(context: TenantContext, sessionId: string, contentDigest: string): Promise<RedactionReviewRecord | null> { return this.sharing.getCurrentReview(context, sessionId, contentDigest); }

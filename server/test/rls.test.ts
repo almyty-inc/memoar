@@ -64,6 +64,11 @@ suite("row level security is enforced for the runtime role", () => {
     // A refresh is the request that has no access token yet, so the tenant is
     // what the presented token answers. It holds no session content.
     refresh_tokens: "a refresh token is found by its digest before the tenant it belongs to is known",
+    // Remote MCP over OAuth. A consent request is found by its handle or its
+    // code digest, and a connected app by id while a token is checked, both
+    // before any tenant is known. Neither holds session content.
+    oauth_authorizations: "an authorization is found by its handle or code digest before its tenant is bound",
+    oauth_grants: "a connected app is checked by id on every MCP call before the tenant is known",
     // Which tenants a user belongs to has to be answerable before one is chosen.
     team_members: "membership is resolved by user id before a tenant is picked",
     // Consent, not content. A team read has to know which tenants have agreed
@@ -71,6 +76,9 @@ suite("row level security is enforced for the runtime role", () => {
     // holds nothing but that agreement. The moment it gains a column carrying
     // session content, this line is wrong and the table belongs under a policy.
     team_share_optins: "standing consent is read before a tenant is pinned, and holds no session content",
+    // A visitor to a public page has no tenant. The slug names one, and the
+    // snapshot itself is read from `public_shares` under that tenant's policy.
+    public_share_slugs: "a signed-out visitor resolves a public page's tenant by its slug",
   };
 
   /**
@@ -99,6 +107,10 @@ suite("row level security is enforced for the runtime role", () => {
     organizations: "an organization spans the tenants beneath it",
     teams: "a team spans tenants by definition; membership is the boundary, not tenancy",
     transfer_offers: "an offer is made to another tenant and redeemed by its recipient",
+    // A client registers itself before any account is involved, and a refresh
+    // token belongs to a grant, which carries the tenant.
+    oauth_clients: "an MCP client registers itself before any account is involved",
+    oauth_refresh_tokens: "a refresh token belongs to a grant, which carries the tenant",
   };
 
   it("names every table that carries no tenant, rather than passing over it in silence", async () => {

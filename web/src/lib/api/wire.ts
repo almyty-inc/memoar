@@ -19,6 +19,7 @@ export interface WireSessionSummary {
   workspace: string;
   branch?: string;
   model?: string;
+  createdAt?: string;
   updatedAt: string;
   turnCount: number;
   tokenCount: number;
@@ -26,6 +27,17 @@ export interface WireSessionSummary {
   redactionStatus: SessionSummary['redactionStatus'];
   score?: number;
   highlight?: string;
+  parentSessionId?: string;
+  continuesSessionId?: string;
+  continuedBySessionId?: string;
+  subagentCount?: number;
+  compactionCount?: number;
+}
+
+/** What `GET /sessions/{sessionId}/related` answers. */
+export interface WireRelatedSessions {
+  chain: WireSessionSummary[];
+  subagents: WireSessionSummary[];
 }
 
 export interface WireTimelineResponse {

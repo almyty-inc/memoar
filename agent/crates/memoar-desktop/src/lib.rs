@@ -10,8 +10,18 @@
 //! on Linux and Win32 on Windows. `nsh.json` names [`App`] as the root, which
 //! `nsh test`, `nsh run` and `nsh package` mount, and `src/main.rs` mounts it
 //! for `cargo run`.
+//!
+//! The app lives next to the clock ([`tray`]): an icon that says whether this
+//! machine is up to date, syncing, paused or in trouble, with a short menu.
+//!
+//! Settings ([`setup`]) cover what a person sets up on their own computer
+//! with the CLI: the server, connecting agents, sources, masking, capture
+//! rules, receiving sessions sent here, and a check of the whole setup.
+//! Closing the window leaves it running there. The first launch shows the
+//! window for sign-in, and later launches start in the tray.
 
 pub mod account;
+pub mod autostart;
 pub mod browser;
 pub mod capture;
 mod controller;
@@ -19,6 +29,13 @@ pub mod failure;
 mod fields;
 pub mod paths;
 pub mod schedule;
+pub mod server;
+mod server_ctl;
+pub mod setup;
+mod setup_ctl;
+pub mod tally;
+pub mod tray;
+mod tray_link;
 mod ui;
 pub mod words;
 
@@ -49,5 +66,6 @@ pub fn fonts() -> [&'static [u8]; 2] {
 pub fn App() -> impl IntoElement {
     let ctl = controller::Controller::new();
     ctl.start();
+    tray_link::attach(ctl);
     ui::root(ctl)
 }

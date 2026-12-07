@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Inject, Injectable, Post, Req, Res } from "@nestjs/common";
+import { Body, Controller, Get, Inject, Injectable, Post, Req, Res, UseFilters } from "@nestjs/common";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
@@ -9,6 +9,7 @@ import type { TenantContext } from "./archive-store.js";
 import { Tenant } from "./auth.js";
 import { McpToolRegistry } from "./mcp/registry.js";
 import { toolErrorText } from "./mcp/tool-error.js";
+import { McpChallengeFilter } from "./mcp-oauth/mcp-challenge.filter.js";
 
 function requestIdOf(body: unknown): string | number | null {
   if (typeof body === "object" && body !== null && !Array.isArray(body)) {
@@ -92,7 +93,10 @@ export class McpService {
   }
 }
 
+// The challenge filter names the OAuth metadata on a 401, which is how a
+// connector such as claude.ai learns it can sign in. See src/mcp-oauth.
 @Controller("mcp")
+@UseFilters(McpChallengeFilter)
 export class McpController {
   constructor(
     @Inject(McpService) private readonly mcp: McpService,

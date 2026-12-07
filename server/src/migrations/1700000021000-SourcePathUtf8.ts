@@ -113,7 +113,7 @@ function repairable<T extends { id: string }>(found: readonly T[], field: keyof 
  * role, because then every read below sees nothing and the repair would report
  * success having repaired nothing.
  */
-async function withRowSecurityLifted(queryRunner: QueryRunner, tables: readonly string[], work: () => Promise<void>): Promise<void> {
+export async function withRowSecurityLifted(queryRunner: QueryRunner, tables: readonly string[], work: () => Promise<void>): Promise<void> {
   const forced = await rows<{ table: string }>(queryRunner, `
     SELECT relname AS table FROM pg_class
      WHERE relnamespace = current_schema()::regnamespace AND relforcerowsecurity
@@ -125,7 +125,7 @@ async function withRowSecurityLifted(queryRunner: QueryRunner, tables: readonly 
       const [state] = await rows<{ active: boolean }>(queryRunner, `SELECT row_security_active('${table}') AS active`);
       if (state?.active !== false) {
         throw new Error(
-          `SourcePathUtf8: row-level security still applies to ${table} for the migration role, so the repair would see no rows. ` +
+          `Migration: row-level security still applies to ${table} for the migration role, so the repair would see no rows. ` +
           "Run migrations as the owner of the tables.",
         );
       }

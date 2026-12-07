@@ -5,6 +5,7 @@ import { MemoryModule } from "./memory/memory.module.js";
 import { AuthModule } from "./auth.module.js";
 import { DeviceAuthorizationModule } from "./auth/device/device.module.js";
 import { CollectionsModule } from "./collections/collections.module.js";
+import { ProjectsModule } from "./projects/projects.module.js";
 import { ConvertModule } from "./convert.module.js";
 import { DistillationModule } from "./distillation.module.js";
 import { CapabilitiesController } from "./capabilities.controller.js";
@@ -13,6 +14,7 @@ import { InfrastructureModule } from "./infrastructure.module.js";
 import { IngestModule } from "./ingest.module.js";
 import { MachinesModule } from "./machines.module.js";
 import { McpModule } from "./mcp.module.js";
+import { McpOAuthModule } from "./mcp-oauth/mcp-oauth.module.js";
 import { MetricsInterceptor } from "./metrics/metrics.interceptor.js";
 import { MetricsModule } from "./metrics/metrics.module.js";
 import { ErrorsModule } from "./errors/errors.module.js";
@@ -22,6 +24,7 @@ import { SearchModule } from "./search.module.js";
 import { SessionsModule } from "./sessions.module.js";
 import { SettingsModule } from "./settings.module.js";
 import { SharingModule } from "./sharing/sharing.module.js";
+import { PublicShareModule } from "./public-shares/public-share.module.js";
 import { TeamsModule } from "./teams.module.js";
 
 /**
@@ -38,13 +41,16 @@ import { TeamsModule } from "./teams.module.js";
     AnnotationsModule,
     MemoryModule,
     CollectionsModule,
+    ProjectsModule,
     SharingModule,
+    PublicShareModule,
     SettingsModule,
     TeamsModule,
     MachinesModule,
     IngestModule,
     ConvertModule,
     McpModule,
+    McpOAuthModule,
     DistillationModule,
     MetricsModule,
     ErrorsModule,

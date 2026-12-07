@@ -4,21 +4,21 @@
   "cases": [
     {
       "name": "AWS access key id",
-      "parts": ["export KEY_ID=", "AKIA", "FAKEEXAMPLE0000Z", " # rotate"],
+      "parts": ["export KEY_ID=", "AKIA", "FAKEFAKEFAKE000Z", " # rotate"],
       "masked": "export KEY_ID=[REDACTED] # rotate",
       "count": 1,
       "kinds": ["api_key"]
     },
     {
       "name": "AWS temporary key id in a credentials file",
-      "parts": ["aws_access_key_id = ", "ASIA", "FAKEEXAMPLE1111Y"],
+      "parts": ["aws_access_key_id = ", "ASIA", "FAKEFAKEFAKE111Y"],
       "masked": "aws_access_key_id = [REDACTED]",
       "count": 1,
       "kinds": ["api_key"]
     },
     {
       "name": "AWS access key id next to a non-ASCII letter",
-      "parts": ["é", "AKIA", "FAKEEXAMPLE0000Z", "ü"],
+      "parts": ["é", "AKIA", "FAKEFAKEFAKE000Z", "ü"],
       "masked": "é[REDACTED]ü",
       "count": 1,
       "kinds": ["api_key"]
@@ -217,7 +217,7 @@
     },
     {
       "name": "Passwords and secrets as people write them",
-      "parts": ["password=hunter2hunter2\nDB_PASSWORD: \"fake-pass\"\n{\"client_secret\": \"fakeFAKE\", \"apiKey\":\"fake123\"}\nGITHUB_TOKEN=", "not-a-real-token"],
+      "parts": ["password=hunter2hunter2\nDB_PASSWORD: \"fAk3-pa55w0rd\"\n{\"client_secret\": \"fakeFAKE00ab\", \"apiKey\":\"fake1234ab\"}\nGITHUB_TOKEN=", "n0t-A-r3al-t0ken"],
       "masked": "password=[REDACTED]\nDB_PASSWORD: \"[REDACTED]\"\n{\"client_secret\": \"[REDACTED]\", \"apiKey\":\"[REDACTED]\"}\nGITHUB_TOKEN=[REDACTED]",
       "count": 5,
       "kinds": ["credential", "credential", "credential", "credential", "credential"]
@@ -232,9 +232,9 @@
     {
       "name": "A shell command inside a JSON line stays JSON",
       "parts": ["{\"type\":\"user\",\"message\":{\"content\":\"export API_KEY=", "sk", "-proj-FAKEfakeFAKEfakeFAKEfake0000 && echo \\\"done\\\" && curl -u admin:", "fakepw", " http://a:b@c\"}}"],
-      "masked": "{\"type\":\"user\",\"message\":{\"content\":\"export API_KEY=[REDACTED] && echo \\\"done\\\" && curl -u admin:fakepw http://a:[REDACTED]@c\"}}",
-      "count": 2,
-      "kinds": ["api_key", "connection_string"],
+      "masked": "{\"type\":\"user\",\"message\":{\"content\":\"export API_KEY=[REDACTED] && echo \\\"done\\\" && curl -u admin:fakepw http://a:b@c\"}}",
+      "count": 1,
+      "kinds": ["api_key"],
       "json": true
     },
     {
@@ -283,6 +283,38 @@
       "parts": ["the secret to good tests is determinism. {\"max_tokens\": 4096, \"input_tokens\": 12}. ask-me-about-the-migration-later-today. the bearer instrument matured. sk_short. the authorization flow uses PKCE. postgres://localhost:5432/app and https://example.com:8443/path. AKIA", "FAKEEXAMPLE0000ZX is too long."],
       "count": 0,
       "kinds": []
+    },
+    {
+      "name": "Types, references and placeholders are not credentials",
+      "parts": ["interface C { apiKey: string; accessToken: string | null }\npub api_key: String,\npassword=$DB_PASSWORD\npsql --password=${PGPASSWORD}\napi_key=settings.OPENAI_API_KEY\nconst k = { apiKey: process.env.OPENAI_API_KEY };\npassword = getpass.getpass()\nsecretName: tls-cert\nsecretName: memoar-api-tls-2024\nexistingSecret: DB_CREDENTIALS_V2\nAPI_KEY=your-api-key-here\nSECRET_KEY=changeme\npassword: ********\nDB_PASSWORD=<your password>\nJWT_SECRET=supersecret\nprivate_key_path = \"~/.ssh/id_ed25519\"\nAPI_KEY_HEADER = \"X-Api-Key-Header\"\nsecretScan: true\nrefresh_token: refreshToken\nAuthorization: Bearer <token>\n-H \"Authorization: token $GH_TOKEN\"\nheaders: { Authorization: `Bearer ${token}` }\nclass=\"sk-loading-spinner-container\"\nsession_token_ttl: 86400"],
+      "count": 0,
+      "kinds": []
+    },
+    {
+      "name": "Connection strings without a real password",
+      "parts": ["postgres://postgres:postgres@localhost:5432/postgres\npostgresql://memoar:memoar@db:5432/memoar\namqp://guest:guest@localhost:5672/\nmysql://root:${MYSQL_ROOT_PASSWORD}@db/app\nhttps://user:<password>@git.example.com/r.git\npostgres://user:password@localhost/db\npostgres://app:****@db.internal/app\nredis://:$REDIS_PASSWORD@cache:6379\nhttps://host:8443@proxy\nredis://redis:6379/0"],
+      "count": 0,
+      "kinds": []
+    },
+    {
+      "name": "Documentation keys are not keys",
+      "parts": ["STRIPE_SECRET_KEY=", "sk", "_test_xxxxxxxxxxxxxxxxxxxxxxxx\nGITHUB_TOKEN=", "ghp", "_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nthe docs use ", "AKIA", "IOSFODNN7EXAMPLE as the key id"],
+      "count": 0,
+      "kinds": []
+    },
+    {
+      "name": "Real values beside the bait are still found",
+      "parts": ["password: string\npassword: ", "Tr0ub4dor&3xQ", "\nDATABASE_URL=postgres://app:", "Xk9mP2vQ7rT4", "@db.prod.internal/app\nAuthorization: Bearer ", "7Fj2kL9mQ4xR8vT1nB6p", "\nkey: pässwört12ab"],
+      "masked": "password: string\npassword: [REDACTED]\nDATABASE_URL=postgres://app:[REDACTED]@db.prod.internal/app\nAuthorization: Bearer [REDACTED]\nkey: pässwört12ab",
+      "count": 3,
+      "kinds": ["credential", "connection_string", "credential"]
+    },
+    {
+      "name": "A value of non-ASCII letters is counted in characters on both sides",
+      "parts": ["db_password: ", "pässwörtÄbc", "\nsmtp_password: äöüß"],
+      "masked": "db_password: [REDACTED]\nsmtp_password: äöüß",
+      "count": 1,
+      "kinds": ["credential"]
     },
     {
       "name": "Adversarial: a key word repeated without a separator",

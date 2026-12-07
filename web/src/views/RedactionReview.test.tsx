@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionDetailView } from './SessionDetail';
 import { groupFindings } from './session-detail/ShareReviewModal';
 import { memoarApi } from '../lib/api';
+import type { PublicSessionView } from '../lib/public-share';
 import type { Annotation, SessionDetailData } from '../lib/types';
 
 const SESSION_ID = '0191cafe-0000-7000-8000-00000000f001';
@@ -82,6 +83,16 @@ function renderDetail() {
 
 beforeEach(() => { vi.restoreAllMocks(); });
 
+const PREVIEW: PublicSessionView = {
+  title: 'Fix the ingest pipeline', agent: 'claude-code', project: 'memoar',
+  createdAt: '2026-08-19T00:00:00.000Z', updatedAt: '2026-08-20T00:00:00.000Z', turnCount: 2,
+  tokens: { input: 10, output: 20 }, models: [],
+  turns: [
+    { id: 't-1', role: 'user', createdAt: '2026-08-19T00:00:00.000Z', blocks: [{ id: 'b-1', kind: 'text', text: 'please fix it' }] },
+    { id: 't-2', role: 'assistant', createdAt: '2026-08-19T00:01:00.000Z', blocks: [{ id: 'b-2', kind: 'text', text: 'the agent answered' }] },
+  ],
+};
+
 describe('redaction review before sharing', () => {
   it('lists what the scanner actually found in this session', async () => {
     // This panel used to announce "2 findings in 1 session" and name a
@@ -109,14 +120,45 @@ describe('redaction review before sharing', () => {
     expect(screen.queryByText('Note')).not.toBeInTheDocument();
   });
 
-  it('says plainly when the scan flagged nothing', async () => {
+  it('skips the check when the scan flagged nothing', async () => {
+    // It used to say "0 findings" and ask to "Approve redactions" when there
+    // was nothing to approve.
     vi.spyOn(memoarApi, 'listAnnotations').mockResolvedValue({ items: [] });
+    const review = vi.spyOn(memoarApi, 'completeRedactionReview').mockResolvedValue({ id: 'r-1', maskCount: 0 });
+    vi.spyOn(memoarApi, 'previewPublicShare').mockResolvedValue(PREVIEW);
 
     renderDetail();
     await userEvent.click(screen.getByRole('button', { name: /Share/ }));
 
-    expect(await screen.findByText('0 findings in this session')).toBeInTheDocument();
-    expect(screen.getByText(/flagged nothing/)).toBeInTheDocument();
+    expect(await screen.findByText('Nothing sensitive found.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Share this session' })).toBeInTheDocument();
+    expect(screen.queryByText(/Approve/u)).not.toBeInTheDocument();
+    expect(review).toHaveBeenCalledWith(SESSION_ID);
+  });
+
+  it('asks to mask what it found, then previews and publishes the public page', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(memoarApi, 'listAnnotations').mockResolvedValue({ items: [mask('a-1', 'credential', 'AKIA…7Q2M')] });
+    vi.spyOn(memoarApi, 'completeRedactionReview').mockResolvedValue({ id: '0191cafe-0000-7000-8000-00000000r001', maskCount: 1 });
+    vi.spyOn(memoarApi, 'previewPublicShare').mockResolvedValue(PREVIEW);
+    const publish = vi.spyOn(memoarApi, 'publishSession').mockResolvedValue({
+      id: 'p-1', sessionId: SESSION_ID, slug: 'slug-1', status: 'active', options: { hideThinking: true, hideToolOutputs: false, hiddenTurnIds: ['t-2'], hiddenBlockIds: [], allowIndexing: false },
+      title: 'Fix the ingest pipeline', createdAt: '2026-08-20T00:00:00.000Z', publishedAt: '2026-08-20T00:00:00.000Z', expiresAt: null, viewCount: 0,
+    });
+
+    renderDetail();
+    await user.click(screen.getByRole('button', { name: /Share/ }));
+    expect(await screen.findByRole('heading', { name: 'Check before sharing' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Mask these and continue' }));
+
+    expect(await screen.findByText('This is what anyone with the link will see')).toBeInTheDocument();
+    expect(await screen.findByText('the agent answered')).toBeInTheDocument();
+    await user.click(screen.getAllByRole('button', { name: 'Hide this turn' })[1]!);
+    await user.click(screen.getByRole('button', { name: 'Publish page' }));
+
+    expect(publish).toHaveBeenCalledWith(expect.objectContaining({ sessionId: SESSION_ID, hiddenTurnIds: ['t-2'], hideThinking: true, allowIndexing: false }));
+    expect(await screen.findByText(/\/s\/slug-1/u)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Unpublish' })).toBeInTheDocument();
   });
 
   it('states the token counts as numbers, not as bars', () => {

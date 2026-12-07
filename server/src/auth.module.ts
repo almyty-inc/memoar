@@ -1,7 +1,10 @@
 import { Module } from "@nestjs/common";
 import { APP_GUARD, APP_INTERCEPTOR, Reflector } from "@nestjs/core";
 import { Redis } from "ioredis";
+import { DataSource } from "typeorm";
 import { AuthController, AuthGuard, AuthService, TokenService } from "./auth.js";
+import { MemoryOAuthGrantStore, OAUTH_GRANT_STORE, type OAuthGrantStore } from "./mcp-oauth/grant-store.js";
+import { PostgresOAuthGrantStore } from "./mcp-oauth/grant-store.postgres.js";
 import { BrowserSessionService } from "./auth/browser-sessions.js";
 import { CredentialsService } from "./auth/credentials.service.js";
 import { RefreshTokenService } from "./auth/refresh-tokens.service.js";
@@ -16,6 +19,14 @@ export const RATE_LIMIT_STORE = Symbol("RATE_LIMIT_STORE");
     BrowserSessionService,
     CredentialsService,
     RefreshTokenService,
+    {
+      // Here rather than in McpOAuthModule: every OAuth token is checked
+      // against its grant by AuthService, and that module imports this one.
+      provide: OAUTH_GRANT_STORE,
+      inject: [DataSource],
+      useFactory: (dataSource: DataSource | null): OAuthGrantStore =>
+        dataSource ? new PostgresOAuthGrantStore(dataSource) : new MemoryOAuthGrantStore(),
+    },
     AuthService,
     AuthGuard,
     {
@@ -46,6 +57,6 @@ export const RATE_LIMIT_STORE = Symbol("RATE_LIMIT_STORE");
     },
   ],
   // CredentialsService for MachinesModule: deregistering a machine revokes its tokens.
-  exports: [TokenService, AuthService, AuthGuard, CredentialsService],
+  exports: [TokenService, AuthService, AuthGuard, CredentialsService, OAUTH_GRANT_STORE],
 })
 export class AuthModule {}

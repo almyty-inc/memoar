@@ -155,6 +155,12 @@ select {
 .choice strong { font-weight: var(--fw-semibold); }
 .choice small { margin-left: auto; color: var(--text-2); font-size: var(--fs-2); }
 label.choice { cursor: pointer; }
+.choice .agent-dot { margin-left: calc(var(--sp-2) - var(--sp-4)); }
+.choice-note { padding: 1px 8px; color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, var(--bg)); border-radius: var(--r-pill); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+/* Agents memoar cannot write yet: named, quiet, not choosable. */
+.soon-list { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); align-items: center; margin-top: calc(-1 * var(--sp-3)); }
+.soon-agent { display: inline-flex; gap: 6px; align-items: center; padding: 2px 9px; color: var(--text-3); border: 1px dashed var(--line); border-radius: var(--r-pill); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
+.soon-installed { color: var(--text-2); border-style: solid; }
 
 /* A command to copy. */
 .command { display: flex; gap: var(--sp-4); align-items: center; min-height: 42px; padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-4); background: var(--subtle); border-radius: 12px; }

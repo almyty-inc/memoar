@@ -38,7 +38,7 @@ describe('porting standing instructions to another tool', () => {
     });
 
     render(<MemoryConvertPanel document={document()} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Show the port' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Copy to Codex CLI' }));
 
     expect(convert).toHaveBeenCalledWith({ source: 'claude-code', target: 'codex', scope: 'global' });
     // The path is the whole point: the same words, where the other tool reads.
@@ -55,12 +55,12 @@ describe('porting standing instructions to another tool', () => {
   it('does not offer a target the archive would refuse to write', () => {
     render(<MemoryConvertPanel document={document({ readers: ['claude-code', 'cursor'] })} />);
 
-    const to = screen.getByRole('combobox', { name: 'Convert to' });
-    expect(within(to).queryByRole('option', { name: 'cursor' })).toBeNull();
-    expect(within(to).getByRole('option', { name: 'codex' })).toBeInTheDocument();
+    const to = screen.getByRole('combobox', { name: 'Copy to agent' });
+    expect(within(to).queryByRole('option', { name: 'Cursor' })).toBeNull();
+    expect(within(to).getByRole('option', { name: 'Codex CLI' })).toBeInTheDocument();
     // As a source it is offered, because memoar does capture Cursor's rules.
-    const from = screen.getByRole('combobox', { name: 'Convert from' });
-    expect(within(from).getByRole('option', { name: 'cursor' })).toBeInTheDocument();
+    const from = screen.getByRole('combobox', { name: 'Copy from agent' });
+    expect(within(from).getByRole('option', { name: 'Cursor' })).toBeInTheDocument();
   });
 
   it('shows the refusal when the file has not been reviewed', async () => {
@@ -69,7 +69,7 @@ describe('porting standing instructions to another tool', () => {
     );
 
     render(<MemoryConvertPanel document={document({ redactionStatus: 'findings', redactionFindings: ['api_key'] })} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Show the port' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Copy to Codex CLI' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/A person has to review it/u);
     expect(screen.queryByText('~/.codex/AGENTS.md'), 'nothing is shown that was refused').toBeNull();
@@ -86,7 +86,7 @@ describe('porting standing instructions to another tool', () => {
     });
 
     render(<MemoryConvertPanel document={document({ scope: 'project', workspacePath: '/workspace/memoar' })} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Show the port' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Copy to Codex CLI' }));
 
     expect(convert).toHaveBeenCalledWith({
       source: 'claude-code',

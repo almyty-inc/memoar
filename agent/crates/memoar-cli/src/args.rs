@@ -127,6 +127,9 @@ pub struct LoginArgs {
     /// Redact home directory paths before upload.
     #[arg(long)]
     pub redact_home_paths: bool,
+    /// Do not offer to keep capturing in the background after signing in.
+    #[arg(long)]
+    pub no_service: bool,
 }
 
 impl LoginArgs {

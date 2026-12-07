@@ -25,6 +25,7 @@ kubectl -n <namespace> exec deploy/<release>-worker -- node dist/reprocess.js \
 | `--merged-sessions` | Only artifacts linked to a session that more than one file writes to. |
 | `--stale-parser` | Only `parsed` artifacts whose sessions an older parser wrote, the newest capture of each session, and with `--machine` only sessions that machine captured. |
 | `--placeholder-titles` | Only `parsed` artifacts whose sessions still carry the placeholder title `<source> imported session`, the newest capture of each session, with the same machine rule. A re-parse names each one after the first prompt a person typed. |
+| `--rescan-secrets` | The newest `parsed` capture of every session, with the same machine rule. A parse scans the bytes again, so this recomputes the scanner's redaction findings after the secret catalogue changes. |
 | `--dry-run` | Print the selection and parse nothing. |
 
 The selection is processed oldest capture first. Without a selection flag the
@@ -80,6 +81,45 @@ The parent session keeps its id, so links, collections and shares that name it
 still work. Each subagent gets a new session whose `ext.claudeCode` names the
 parent's native session id and the agent id. Scanner redaction masks are
 recomputed. Masks placed by a person are kept.
+
+## Repair: redaction findings from an older secret catalogue
+
+The secret scanner runs when an artifact is parsed, and its findings are
+stored as `redaction_mask` annotations. A catalogue change does not touch
+findings already stored. The catalogue that added value checks (types,
+environment references, placeholders and dev connection strings are no
+longer findings) left production with 9,246 credential and 3,875 connection
+string findings across 321 sessions, nearly all of them false.
+
+`--rescan-secrets` parses the newest capture of every session again. The
+pipeline replaces the scanner's findings and sets `redactionStatus` from the
+new scan. Masks a person placed are kept. Sessions whose status changes from
+`findings` to `clear` lose any completed redaction review, because the review
+digest covers the status, so their owner reviews again before the next share.
+
+1. Deploy an image with the new catalogue to the api and the worker.
+2. List the tenants, owners and machines with the query in the section on
+   older parsers below.
+3. For each, a dry run, then the run:
+
+   ```sh
+   kubectl -n <namespace> exec deploy/<release>-worker -- node dist/reprocess.js \
+     --tenant <tenantId> --user <userId> --machine <machineId> --rescan-secrets --dry-run \
+     | jq '{selected, bySource}'
+   kubectl -n <namespace> exec deploy/<release>-worker -- node dist/reprocess.js \
+     --tenant <tenantId> --user <userId> --machine <machineId> --rescan-secrets \
+     > rescan-<machineId>.json
+   ```
+
+   Sessions from uploads carry the upload placeholder machine. Run those with
+   `--no-machine`.
+4. Compare the counts. Read-only:
+
+   ```sql
+   SELECT value->>'kind' AS kind, count(*)
+     FROM annotations WHERE kind = 'redaction_mask' AND value->>'origin' = 'secret-scanner'
+    GROUP BY 1 ORDER BY 2 DESC;
+   ```
 
 ## Repair: artifacts stored and never parsed
 
@@ -170,3 +210,26 @@ system and attachment lines) get ids in a range of their own.
 
    After the run nearly every row should have content. What stays empty is a
    tool result that was empty in the transcript.
+
+## Repair: capture dates, compacted conversations and sub-agents (2026-12-07)
+
+Sessions were dated with the time their file was captured, so the list
+filed a July session under the day it was uploaded. Migration
+`SessionActivityDates1700000025000` dates every archived session by its
+turns when the api starts, with no re-parse. Claude Code `summary` lines had
+no timestamp and were dated with the capture, which also made durations read
+as months. The migration ignores those turns, and claude-code `0.7.0` dates
+them from their neighbours.
+
+claude-code `0.7.0` also records which conversation a transcript continues
+or was started by, and codex `0.7.0` marks sub-agent rollouts such as the
+approval reviewer ("Codex approval review") with the conversation they
+reviewed. The list then shows each conversation once, under its latest part,
+and files sub-agents under their parent. Claude Code subagent transcripts
+already carry their parent and are grouped without a re-parse.
+
+Run the steps of "Repair: sessions an older parser wrote" above, with
+`--stale-parser`, for each machine. That selects every Claude Code and Codex
+session. Sessions named by the carried-over summary ("This session is being
+continued from a previous conversation…") are also selected by
+`--placeholder-titles`.

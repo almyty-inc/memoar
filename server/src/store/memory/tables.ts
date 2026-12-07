@@ -1,5 +1,6 @@
 import type { Annotation, MemoryDocument, MemoryRevision } from "../../../libs/canonical/src/generated.js";
 import type { ArchivedSession } from "../context.js";
+import type { ProjectOverrideRecord } from "../projects.js";
 import type {
   CollectionRecord,
   DistillationSettings,
@@ -62,4 +63,5 @@ export class MemoryTables {
   readonly memoryDocuments = new Map<string, MemoryDocument & { tenantId: string }>();
   readonly memoryRevisions = new Map<string, MemoryRevision & { tenantId: string }>();
   readonly accountsByEmail = new Map<string, TeamMember>();
+  readonly projectOverrides = new Map<string, ProjectOverrideRecord>();
 }

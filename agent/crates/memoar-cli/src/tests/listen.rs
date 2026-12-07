@@ -232,3 +232,31 @@ fn a_command_that_cannot_be_read_does_not_end_the_channel() {
         output.data
     );
 }
+
+/// A second listener on one data directory is refused before it connects,
+/// and says who holds the channel: the desktop app and `memoar listen` in a
+/// terminal must not split one machine's commands between them.
+#[test]
+fn a_second_listener_is_refused_and_told_who_listens() {
+    let temp = tempfile::tempdir().unwrap();
+    // Nothing answers here: the refusal must come before any request.
+    let paths = configured_paths(&temp, "http://127.0.0.1:1/v1");
+    let _held = crate::lock::acquire_listen_lock(&paths).unwrap();
+
+    let error = listen(
+        &ListenArgs {
+            idle_timeout_seconds: 1,
+            max_commands: 0,
+        },
+        &paths,
+    )
+    .expect_err("a second listener is refused");
+
+    assert_eq!(error.exit_code, crate::error::EXIT_LOCKED);
+    assert!(
+        error.message.contains(&std::process::id().to_string()),
+        "names the process that listens: {}",
+        error.message
+    );
+    assert!(error.hint.contains("desktop app"), "{}", error.hint);
+}

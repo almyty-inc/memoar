@@ -70,10 +70,12 @@ describe('a session action that fails', () => {
     render(view());
 
     await user.click(screen.getByRole('button', { name: /Share/u }));
-    await user.click(await screen.findByRole('button', { name: /Approve redactions/u }));
 
+    // Nothing was found, so the review is recorded without a click. When that
+    // fails the dialog says why and offers to try again.
     const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveTextContent('This session has changed since the scan');
+    expect(await screen.findByRole('alert')).toHaveTextContent('This session has changed since the scan');
+    expect(dialog).toContainElement(screen.getByRole('button', { name: 'Continue' }));
   });
 });
 

@@ -22,6 +22,8 @@ use crate::sse::SseDecoder;
 /// why a machine could not apply a bundle.
 pub(crate) fn listen(args: &ListenArgs, paths: &RuntimePaths) -> Result<CommandOutput, AppError> {
     let (config, token) = authenticated_config(paths)?;
+    // One listener per data directory: a second would split the channel.
+    let _lock = crate::lock::acquire_listen_lock(paths)?;
     let api = ApiClient::new(&config.endpoint, Some(&token));
     let (machine_token, _) = issue_machine_token(&api, &config.machine_id)
         .map_err(|error| machine_refusal(&api, &config.machine_id, error))?;

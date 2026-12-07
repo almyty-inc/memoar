@@ -37,11 +37,13 @@ Sign in and keep capturing in the background:
 
 ```sh
 npx memoar login
-npx memoar service install
 ```
 
 `login` opens the browser, where you sign up or sign in at app.memoar.dev and
-approve this computer. The desktop app does the same without a terminal; it is
+approve this computer. Back in the terminal it asks "Keep capturing in the
+background? [Y/n]" and, on yes, runs `npx memoar service install` for you. Pass
+`--no-service` to skip the question. A script, `--json` or CI is never asked and
+is told the command instead. The desktop app does the same without a terminal; it is
 on the [releases page](https://github.com/almyty-inc/memoar/releases/latest).
 
 To run your own archive instead (Postgres, object storage and the API, a

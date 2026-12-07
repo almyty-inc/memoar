@@ -3,9 +3,10 @@ import type { Collection, Machine, SessionDetailData } from '../lib/types';
 import { SessionDetailView } from './SessionDetail';
 
 /** The transcript pane, wired to the archive. */
-export function SessionPane({ detail, collections, machines, onBack, onChanged, onDeleted, onLoadMore }: {
+export function SessionPane({ detail, collections, machines, onBack, onChanged, onDeleted, onLoadMore, onOpenSession }: {
   detail: SessionDetailData;
   onLoadMore?: (() => Promise<void>) | undefined;
+  onOpenSession?: ((sessionId: string) => void) | undefined;
   collections: Collection[];
   machines: Machine[];
   onBack: () => void;
@@ -25,6 +26,7 @@ export function SessionPane({ detail, collections, machines, onBack, onChanged, 
       onConversionStatus={(jobId) => memoarApi.getConversion(jobId)}
       onDeleted={onDeleted}
       onLoadMore={onLoadMore}
+      onOpenSession={onOpenSession}
     />
   );
 }

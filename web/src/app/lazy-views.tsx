@@ -14,13 +14,14 @@ const SessionPaneChunk = lazy(() => loadSessionPane().then((module) => ({ defaul
 const MemoryChunk = lazy(() => loadMemory().then((module) => ({ default: module.MemoryView })));
 
 type SessionPaneProps = ComponentProps<typeof import('../views/SessionPane').SessionPane>;
+type MemoryProps = ComponentProps<typeof import('../views/Memory').MemoryView>;
 
 export function SessionPane(props: SessionPaneProps) {
   return <Suspense fallback={<TranscriptSkeleton />}><SessionPaneChunk {...props} /></Suspense>;
 }
 
-export function MemoryView() {
-  return <Suspense fallback={<p className="loading-line" role="status">Loading memory</p>}><MemoryChunk /></Suspense>;
+export function MemoryView(props: MemoryProps) {
+  return <Suspense fallback={<p className="loading-line" role="status">Loading memory</p>}><MemoryChunk {...props} /></Suspense>;
 }
 
 /** Fetch both chunks ahead of need. A failure here is retried on first use. */

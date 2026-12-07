@@ -1,8 +1,11 @@
+import { openProject } from '../../app/project-nav';
 import { AgentMark } from '../../components/AgentMark';
-import { cn, formatTime, plural } from '../../components/ui';
+import { cn, formatNumber, formatTime, plural } from '../../components/ui';
 import { isPlainClick } from '../../components/Shell';
+import { projectOf } from '../../lib/projects';
+import { compactionLabel } from '../../lib/relations';
+import { formatCompact } from '../../lib/session-stats';
 import type { SessionSummary } from '../../lib/types';
-import { projectName, workspaceLabel } from '../../lib/workspace';
 
 /**
  * "Today", "Yesterday", or the weekday and date, measured from when the
@@ -30,6 +33,7 @@ export function SessionRow({ session, machineName, selected, onOpen, onPrefetch 
   onPrefetch?: ((sessionId: string) => void) | undefined;
 }) {
   const preview = session.summary.trim();
+  const project = projectOf(session.workspace);
   return (
     <a
       href={`/sessions/${encodeURIComponent(session.id)}`}
@@ -49,8 +53,16 @@ export function SessionRow({ session, machineName, selected, onOpen, onPrefetch 
         <span className="session-row-title">{session.title}</span>
         {preview && preview !== session.title ? <span className="session-row-preview">{preview}</span> : null}
         <span className="session-row-meta">
-          <span title={workspaceLabel(session.workspace)}>{projectName(session.workspace)}</span>
-          <span>{plural(session.turnCount, 'turn')}</span>
+          {/* A click on the project opens its page. The row's own link stays
+              the keyboard path, and the session header's chip is a button. */}
+          <span className="session-row-project" title={`${project.path}. Open the project`}
+            onClick={(event) => { if (!isPlainClick(event)) return; event.preventDefault(); event.stopPropagation(); openProject(project.key); }}>
+            {project.name}{project.context ? <span className="project-context">{project.context}</span> : null}
+          </span>
+          <span title={`${formatNumber(session.turnCount)} turns`}>{formatCompact(session.turnCount)} {session.turnCount === 1 ? 'turn' : 'turns'}</span>
+          {session.tokenCount ? <span title={`${formatNumber(session.tokenCount)} tokens in and out`}>{formatCompact(session.tokenCount)} {session.tokenCount === 1 ? 'token' : 'tokens'}</span> : null}
+          {session.compactionCount ? <span>{compactionLabel(session.compactionCount)}</span> : null}
+          {session.subagentCount ? <span>{plural(session.subagentCount, 'subagent')}</span> : null}
           {machineName ? <span>{machineName}</span> : null}
           <span>{formatTime(session.updatedAt)}</span>
         </span>

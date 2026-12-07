@@ -1,7 +1,7 @@
 import type { ConversionJob } from '../../lib/types';
 
 /** What the command palette can ask the open session to do. */
-export type SessionAction = 'convert' | 'export' | 'share' | 'copy-id' | 'pin' | 'pack' | 'thinking';
+export type SessionAction = 'convert' | 'export' | 'share' | 'copy-id' | 'pin' | 'pack' | 'thinking' | 'memory';
 
 export const SESSION_ACTION_EVENT = 'memoar:session-action';
 
