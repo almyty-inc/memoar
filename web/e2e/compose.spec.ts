@@ -220,8 +220,10 @@ test.describe('Memoar live Compose browser acceptance', () => {
     await page.getByRole('link', { name: 'Machines', exact: true }).click();
     await page.getByRole('button', { name: 'Connect a machine' }).click();
     await expect(page.getByRole('heading', { name: 'Connect a machine' })).toBeVisible();
-    await expect(page.locator('.install-command').first()).toContainText('memoar login --endpoint');
-    await expect(page.locator('.install-command').nth(1)).toContainText('memoar sync --watch');
+    // A self-hosted archive (this stack) is named; the hosted one is not.
+    await expect(page.locator('.install-command').first()).toContainText('npx memoar login --endpoint');
+    await expect(page.locator('.install-command').nth(1)).toContainText('npx memoar service install');
+    await expect(page.getByRole('link', { name: /macOS/ })).toBeVisible();
     await expect(page.getByText('Machines on this account')).toBeVisible();
     // The fixture importer registered a machine, so the archive is reachable
     // from here rather than the button staying disabled forever.

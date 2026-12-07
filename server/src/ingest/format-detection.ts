@@ -78,8 +78,23 @@ function leadingRecords(bytes: Uint8Array): JsonRecord[] {
 
 /** The artifact read as one JSON document, or undefined when it is not one. */
 function wholeJson(bytes: Uint8Array): unknown {
+  // Asked once per candidate format: four decodes of the same file otherwise.
+  if (parsedWhole.has(bytes)) return parsedWhole.get(bytes);
+  const value = readWholeJson(bytes);
+  parsedWhole.set(bytes, value);
+  return value;
+}
+
+const parsedWhole = new WeakMap<Uint8Array, unknown>();
+
+function readWholeJson(bytes: Uint8Array): unknown {
   const first = Buffer.from(bytes.subarray(0, 64)).toString("utf8").trimStart()[0];
   if (first !== "{" && first !== "[") return undefined;
+  // A JSONL transcript also starts with `{`. Decoding a 200 MB one into a
+  // single string only to fail on its second line doubled the worker's peak
+  // memory, and the largest transcripts were OOMKilled. A first line that is
+  // a whole JSON value followed by more is JSONL, not one document.
+  if (first === "{" && firstLine(bytes).length === 1 && hasMoreAfterFirstLine(bytes)) return undefined;
   try {
     return JSON.parse(Buffer.from(bytes).toString("utf8")) as unknown;
   } catch {
@@ -130,6 +145,17 @@ function firstLine(bytes: Uint8Array): JsonRecord[] {
   } catch {
     return [];
   }
+}
+
+/** Whether anything but whitespace follows the first line. */
+function hasMoreAfterFirstLine(bytes: Uint8Array): boolean {
+  const end = Buffer.from(bytes).indexOf(0x0a);
+  if (end === -1) return false;
+  for (let index = end + 1; index < bytes.length; index += 1) {
+    const byte = bytes[index]!;
+    if (byte !== 0x20 && byte !== 0x0a && byte !== 0x0d && byte !== 0x09) return true;
+  }
+  return false;
 }
 
 /** A VS Code panel in any layout, or the CLI's `events.jsonl`. */
