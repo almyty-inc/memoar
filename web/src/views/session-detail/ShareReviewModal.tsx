@@ -27,6 +27,25 @@ function readFindings(annotations: Annotation[]): RedactionFinding[] {
     }));
 }
 
+/**
+ * One row per kind, most frequent first. A long session had 216 findings,
+ * each its own row reading "Credential … Masked", which ran off the screen
+ * and told the reader nothing the count does not.
+ */
+export function groupFindings(findings: readonly RedactionFinding[]): { kind: string; count: number; previews: string[] }[] {
+  const groups = new Map<string, { count: number; previews: Set<string> }>();
+  for (const finding of findings) {
+    const group = groups.get(finding.kind) ?? { count: 0, previews: new Set<string>() };
+    group.count += 1;
+    // A few distinct examples, so the reader can tell what was caught.
+    if (finding.preview && finding.preview !== '…' && group.previews.size < 3) group.previews.add(finding.preview);
+    groups.set(finding.kind, group);
+  }
+  return [...groups]
+    .map(([kind, group]) => ({ kind, count: group.count, previews: [...group.previews] }))
+    .sort((a, b) => b.count - a.count || a.kind.localeCompare(b.kind));
+}
+
 /** "aws_access_key" is what the scanner calls it; this is what a person calls it. */
 function findingLabel(kind: string): string {
   return kind.replaceAll('_', ' ').replace(/^./u, (first) => first.toUpperCase());
@@ -89,10 +108,10 @@ export function ShareReviewModal({ open, approved, link, busy, error, sessionId,
                 review carries no per-finding decision. */}
             {findings && findings.length > 0 ? (
               <div className="row-list">
-                {findings.map((finding) => (
-                  <div className="row" key={finding.id}>
-                    <span className="row-main">{findingLabel(finding.kind)}</span>
-                    <code className="meta">{finding.preview}</code>
+                {groupFindings(findings).map((group) => (
+                  <div className="row" key={group.kind}>
+                    <span className="row-main">{findingLabel(group.kind)} <span className="meta">{plural(group.count, 'finding')}</span></span>
+                    {group.previews.map((preview) => <code key={preview} className="meta">{preview}</code>)}
                     <span className="row-meta">Masked</span>
                   </div>
                 ))}

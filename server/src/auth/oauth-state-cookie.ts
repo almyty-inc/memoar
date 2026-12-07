@@ -17,6 +17,8 @@
  * sign-in this browser began, whatever else is right about it.
  */
 
+import { cookieValue, secureAttribute } from "./cookies.js";
+
 /** Named for the flow, and scoped to it: nothing else on the API needs it. */
 export const OAUTH_STATE_COOKIE = "memoar_oauth_state";
 
@@ -31,11 +33,7 @@ const COOKIE_PATH = "/v1/auth/oauth";
  * it from the cross-site sub-requests that a forgery would use.
  */
 function attributes(maxAgeSeconds: number): string {
-  const parts = [`Path=${COOKIE_PATH}`, "HttpOnly", "SameSite=Lax", `Max-Age=${maxAgeSeconds}`];
-  // Not in development, where the archive is reached over plain http and a
-  // Secure cookie would simply never be stored.
-  if (process.env.NODE_ENV === "production") parts.push("Secure");
-  return parts.join("; ");
+  return [`Path=${COOKIE_PATH}`, "HttpOnly", "SameSite=Lax", `Max-Age=${maxAgeSeconds}`, ...secureAttribute()].join("; ");
 }
 
 /** Set when a sign-in begins; lives as long as the state it is bound to. */
@@ -54,12 +52,5 @@ export function clearedOAuthStateCookie(): string {
 
 /** The nonce this browser is holding, or null if it is holding none. */
 export function oauthStateNonce(cookieHeader: string | string[] | undefined): string | null {
-  const header = Array.isArray(cookieHeader) ? cookieHeader.join("; ") : cookieHeader;
-  for (const pair of header?.split(";") ?? []) {
-    const separator = pair.indexOf("=");
-    if (separator < 0) continue;
-    if (pair.slice(0, separator).trim() !== OAUTH_STATE_COOKIE) continue;
-    return pair.slice(separator + 1).trim() || null;
-  }
-  return null;
+  return cookieValue(cookieHeader, OAUTH_STATE_COOKIE);
 }

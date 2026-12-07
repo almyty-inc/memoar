@@ -5,6 +5,7 @@ import type { TenantContext } from "../src/archive-store.js";
 import { AuthService } from "../src/auth/auth.service.js";
 import { BrowserSessionService } from "../src/auth/browser-sessions.js";
 import { CredentialsService } from "../src/auth/credentials.service.js";
+import { RefreshTokenService } from "../src/auth/refresh-tokens.service.js";
 import { hashSecret, TokenService } from "../src/auth/tokens.js";
 import { PASSWORD_SCOPES } from "../src/bootstrap-account.js";
 import { DevArchiveStore } from "../src/dev-archive-store.js";
@@ -32,7 +33,10 @@ beforeAll(async () => {
   dataSource = await startPostgres(FIXTURE);
   tokens = new TokenService();
   store = new DevArchiveStore();
-  auth = new AuthService(tokens, dataSource, store, new BrowserSessionService(dataSource), new CredentialsService(tokens, dataSource, store));
+  auth = new AuthService(
+    tokens, dataSource, store, new BrowserSessionService(dataSource), new CredentialsService(tokens, dataSource, store),
+    new RefreshTokenService(tokens, dataSource),
+  );
 }, 300_000);
 
 afterAll(async () => {

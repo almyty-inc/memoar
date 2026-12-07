@@ -7,6 +7,7 @@ export * from "./entities/curation.js";
 export * from "./entities/sharing.js";
 export * from "./entities/operations.js";
 export * from "./entities/device.js";
+export * from "./entities/refresh.js";
 export { ContentBlockEntity, MemoryDocumentEntity, MemoryRevisionEntity, SessionEntity, TurnEntity } from "../libs/canonical/src/orm.generated.js";
 export type { ContentBlockRow, MemoryDocumentRow, MemoryRevisionRow, SessionRow, TurnRow } from "../libs/canonical/src/orm.generated.js";
 
@@ -14,6 +15,7 @@ import { ContentBlockEntity, MemoryDocumentEntity, MemoryRevisionEntity, Session
 import { AnnotationEntity, CollectionEntity, CollectionSessionEntity } from "./entities/curation.js";
 import { ApiKeyEntity, AuthIdentityEntity, AuthSessionEntity, BillingAccountEntity, BillingSubscriptionEntity, OrganizationEntity, TeamEntity, TeamMemberEntity, TeamShareOptinEntity, UserEntity } from "./entities/identity.js";
 import { DeviceAuthorizationEntity } from "./entities/device.js";
+import { RefreshTokenEntity } from "./entities/refresh.js";
 import { MachineCommandEntity, MachineEntity, MachineTokenEntity } from "./entities/machines.js";
 import { AccountSettingsEntity, ArtifactSessionEntity, JobEntity, RawArtifactEntity, SessionIdentityEntity } from "./entities/operations.js";
 import { RedactionReviewEntity, ShareGrantEntity, ShareTokenEntity, TransferEntity, TransferOfferEntity } from "./entities/sharing.js";
@@ -51,4 +53,5 @@ export const ENTITIES = [
   MachineCommandEntity,
   ArtifactSessionEntity,
   DeviceAuthorizationEntity,
+  RefreshTokenEntity,
 ] as const;

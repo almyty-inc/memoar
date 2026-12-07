@@ -3,8 +3,9 @@ import { Button } from './ui';
 
 /**
  * Says the sign-in is about to lapse, while there is still time to act on it.
- * A browser token lives an hour and is never refreshed, so without this the
- * first sign was a 401 that dropped whatever was being typed.
+ * Shown only when it cannot be renewed: the browser holds no refresh cookie,
+ * or the sign-in behind it has ended. Without this the first sign was a 401
+ * that dropped whatever was being typed.
  *
  * `role="status"` rather than `alert`: announced at the next opportunity
  * instead of interrupting.

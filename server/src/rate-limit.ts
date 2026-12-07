@@ -16,7 +16,7 @@ export interface RateLimit {
 export const RATE_LIMIT_KEY = "memoar:rate-limit";
 
 /** Names the budget a route draws from. */
-export type BudgetName = "default" | "credential" | "device";
+export type BudgetName = "default" | "credential" | "device" | "refresh";
 
 /** Puts a route on a named budget rather than the default one. */
 export const Throttle = (budget: BudgetName) => SetMetadata(RATE_LIMIT_KEY, budget);
@@ -28,6 +28,14 @@ export const CREDENTIAL_LIMIT: BudgetName = "credential";
  * row and nothing about it can fail the way a wrong password does.
  */
 export const DEVICE_LIMIT: BudgetName = "device";
+
+/**
+ * Renewing a browser sign-in. Counted per request and per address like device
+ * sign-in: the request names no account to count failures against, and a
+ * browser refreshes about once an hour per tab, so 30 in five minutes is far
+ * more than anybody needs.
+ */
+export const REFRESH_LIMIT: BudgetName = "refresh";
 
 function budgetFromEnv(name: string, fallback: RateLimit): RateLimit {
   const raw = process.env[name];
@@ -51,6 +59,7 @@ function budgetFromEnv(name: string, fallback: RateLimit): RateLimit {
 function budgetFor(name: BudgetName): RateLimit {
   if (name === "credential") return budgetFromEnv("MEMOAR_CREDENTIAL_RATE_LIMIT", { limit: 10, windowSeconds: 300 });
   if (name === "device") return budgetFromEnv("MEMOAR_DEVICE_RATE_LIMIT", { limit: 20, windowSeconds: 300 });
+  if (name === "refresh") return budgetFromEnv("MEMOAR_REFRESH_RATE_LIMIT", { limit: 30, windowSeconds: 300 });
   return budgetFromEnv("MEMOAR_RATE_LIMIT", { limit: 300, windowSeconds: 60 });
 }
 
@@ -229,13 +238,13 @@ export class RateLimitGuard implements CanActivate {
       throw tooMany(response, flood.windowSeconds);
     }
 
-    if (name === "device") {
-      const budget = budgetFor("device");
-      const started = await this.store.hit(`${RATE_LIMIT_KEY}:device:${callerKey(request)}`, budget.windowSeconds);
+    if (name === "device" || name === "refresh") {
+      const budget = budgetFor(name);
+      const started = await this.store.hit(`${RATE_LIMIT_KEY}:${name}:${callerKey(request)}`, budget.windowSeconds);
       if (started <= budget.limit) return true;
       response.setHeader("RateLimit-Limit", budget.limit);
       response.setHeader("RateLimit-Remaining", 0);
-      rateLimitRejections.inc({ limit: "device" });
+      rateLimitRejections.inc({ limit: name });
       throw tooMany(response, budget.windowSeconds);
     }
     if (name !== "credential") return true;

@@ -27,9 +27,9 @@ function authMessage(reason: unknown, creating: boolean): string {
 
 /** One small centred form. No pitch: whoever is here already knows why. */
 export function SignInView({ onSignIn, onCreateAccount, onOAuth, creating: startCreating = false, onModeChange }: {
-  onSignIn: (email: string, password: string) => Promise<void>;
-  onCreateAccount: (email: string, password: string) => Promise<void>;
-  onOAuth: (provider: 'github' | 'google') => void;
+  onSignIn: (email: string, password: string, staySignedIn: boolean) => Promise<void>;
+  onCreateAccount: (email: string, password: string, staySignedIn: boolean) => Promise<void>;
+  onOAuth: (provider: 'github' | 'google', staySignedIn: boolean) => void;
   /** /signup opens straight on the create form, so it can be linked to. */
   creating?: boolean;
   onModeChange?: (creating: boolean) => void;
@@ -38,6 +38,8 @@ export function SignInView({ onSignIn, onCreateAccount, onOAuth, creating: start
   const [loading, setLoading] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  // On unless unticked: being asked for the password every hour was the complaint.
+  const [staySignedIn, setStaySignedIn] = useState(true);
   const [error, setError] = useState<string | null>(null);
   // Only the providers this deployment can actually talk to.
   const [methods, setMethods] = useState<AuthMethods | null>(null);
@@ -61,7 +63,7 @@ export function SignInView({ onSignIn, onCreateAccount, onOAuth, creating: start
     setLoading(true);
     setError(null);
     try {
-      await (creating ? onCreateAccount(email, password) : onSignIn(email, password));
+      await (creating ? onCreateAccount(email, password, staySignedIn) : onSignIn(email, password, staySignedIn));
     } catch (reason) {
       setError(authMessage(reason, creating));
       setLoading(false);
@@ -92,10 +94,10 @@ export function SignInView({ onSignIn, onCreateAccount, onOAuth, creating: start
           <>
             <div className="auth-oauth">
               {methods.oauth.includes('github') ? (
-                <Button onClick={() => onOAuth('github')}><GithubMark size={14} /> Continue with GitHub</Button>
+                <Button onClick={() => onOAuth('github', staySignedIn)}><GithubMark size={14} /> Continue with GitHub</Button>
               ) : null}
               {methods.oauth.includes('google') ? (
-                <Button onClick={() => onOAuth('google')}>Continue with Google</Button>
+                <Button onClick={() => onOAuth('google', staySignedIn)}>Continue with Google</Button>
               ) : null}
             </div>
             <p className="auth-or"><span>or</span></p>
@@ -127,6 +129,12 @@ export function SignInView({ onSignIn, onCreateAccount, onOAuth, creating: start
               aria-invalid={error !== null}
               required
             />
+          </label>
+          {/* Applies to the provider buttons above too. Unticked, the sign-in
+              ends when the browser closes. */}
+          <label className="auth-remember">
+            <input type="checkbox" checked={staySignedIn} onChange={(event) => setStaySignedIn(event.target.checked)} />
+            Stay signed in
           </label>
           {error ? <p className="error-note" role="alert">{error}</p> : null}
           <Button type="submit" variant="primary" disabled={loading}>

@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionDetailView } from './SessionDetail';
+import { groupFindings } from './session-detail/ShareReviewModal';
 import { memoarApi } from '../lib/api';
 import type { Annotation, SessionDetailData } from '../lib/types';
 
@@ -138,6 +139,16 @@ describe('redaction review before sharing', () => {
     );
 
     expect(screen.getByText('800 in, 400 out, 200 cache read')).toBeInTheDocument();
+  });
+
+  it('groups many findings of one kind into one row with a count', () => {
+    // 216 rows reading "Credential … Masked" ran off the screen.
+    const many = Array.from({ length: 216 }, (_, index) => ({ id: `f-${index}`, kind: 'credential', preview: index < 5 ? `sk-…${index}` : '…' }));
+    const groups = groupFindings([...many, { id: 'k', kind: 'private_key', preview: '' }]);
+    expect(groups).toEqual([
+      { kind: 'credential', count: 216, previews: ['sk-…0', 'sk-…1', 'sk-…2'] },
+      { kind: 'private_key', count: 1, previews: [] },
+    ]);
   });
 
   it('reports a failure to read the findings rather than showing none', async () => {

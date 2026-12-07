@@ -45,8 +45,9 @@ export function App() {
   // Stamped when the archive loads so views can do time maths without reading
   // the clock while rendering.
   const [loadedAt, setLoadedAt] = useState(0);
-  // Null except in the last few minutes of the signed-in session.
-  const expiringIn = useExpiryWarning(memoarApi.expiresAt);
+  // Null except in the last few minutes of a sign-in that cannot be renewed.
+  // One with a refresh cookie is renewed before the warning would appear.
+  const expiringIn = useExpiryWarning(memoarApi.canRefresh ? null : memoarApi.expiresAt);
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
@@ -120,8 +121,9 @@ export function App() {
   /*
     Being asked to sign in again does not forget where you were.
 
-    A token lives an hour and is not refreshed, so this fires in the middle of
-    whatever somebody was doing. It used to replace the screen with the sign-in
+    A token lives an hour. When the browser holds no refresh cookie, or the
+    sign-in behind it has ended, this fires in the middle of whatever somebody
+    was doing. It used to replace the screen with the sign-in
     form and remember nothing, which is how opening a form on one screen and
     coming back signed in on the timeline lost both.
   */
@@ -227,14 +229,23 @@ export function App() {
       setLoadingMore(false);
     }
   };
-  const signIn = async (email: string, password: string) => {
-    if (memoarApi.configured) setUser(await memoarApi.login(email, password));
+  const signIn = async (email: string, password: string, staySignedIn: boolean) => {
+    if (memoarApi.configured) setUser(await memoarApi.login(email, password, staySignedIn));
     await loadDashboard();
     go(intended ?? { view: 'timeline' });
   };
 
-  const createAccount = async (email: string, password: string) => {
-    if (memoarApi.configured) setUser(await memoarApi.register(email, password));
+  // Revoked on the server whatever happens here, then back to the form.
+  const signOut = () => {
+    void memoarApi.logout().catch(() => undefined).finally(() => {
+      setUser(null);
+      setIntended(null);
+      go({ view: 'signin' });
+    });
+  };
+
+  const createAccount = async (email: string, password: string, staySignedIn: boolean) => {
+    if (memoarApi.configured) setUser(await memoarApi.register(email, password, staySignedIn));
     await loadDashboard();
     // A new archive has nothing to return to, so it starts where it starts.
     navigate('timeline');
@@ -245,7 +256,7 @@ export function App() {
       <SignInView
         onSignIn={signIn}
         onCreateAccount={createAccount}
-        onOAuth={(provider) => memoarApi.beginOAuth(provider, intended ? pathForRoute(intended) : undefined)}
+        onOAuth={(provider, staySignedIn) => memoarApi.beginOAuth(provider, intended ? pathForRoute(intended) : undefined, staySignedIn)}
         creating={route.creating ?? false}
         onModeChange={(creating) => { go(creating ? { view: 'signin', creating: true } : { view: 'signin' }); }}
       />
@@ -332,7 +343,8 @@ export function App() {
 
   return (
     <Shell view={view} user={user} onNavigate={navigate} onOpenPalette={() => setPaletteOpen(true)} sessionCount={dashboard.archivedSessions} agents={agentCounts(dashboard.machines)}
-      onAgent={(source) => { setAgentFilter((current) => ({ source, turn: current.turn + 1 })); navigate('timeline'); }}>
+      onAgent={(source) => { setAgentFilter((current) => ({ source, turn: current.turn + 1 })); navigate('timeline'); }}
+      onSignOut={signOut}>
       {expiringIn === null ? null : <SessionExpiryBanner msLeft={expiringIn} onSignIn={askToSignIn} />}
       {content}
       <CommandPalette open={paletteOpen} commands={commands} onClose={() => setPaletteOpen(false)} />
