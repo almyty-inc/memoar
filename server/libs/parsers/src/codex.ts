@@ -1,5 +1,6 @@
 import type { ContentBlock, Turn } from "../../canonical/src/generated.js";
 import { BUILT_IN_CALLS, CODEX_BOOKKEEPING_ITEMS, messageBlocks, outputBlock, reasoningBlock, toolData } from "./codex-items.js";
+import { codexLineage } from "./codex-lineage.js";
 import { codexWorkspace, CodexUsage } from "./codex-usage.js";
 import { incrementUuid, isRecord, mostlyJsonLines, sessionModels, stringValue, withModelAndTokens } from "./common.js";
 import type { ParseRequest, ParseResult, SessionSeed, VersionedParser } from "./types.js";
@@ -169,6 +170,10 @@ export class CodexRolloutV1Parser implements VersionedParser {
       // shape of a format this parser does not know yet.
       return { kind: "unknown", diagnostic: "codex rollout-v1 stream contained no readable messages", raw: request.raw };
     }
+    const models = sessionModels(request.seed.models, withOrdinals);
+    // The model the turn context named last, too: a review that wrote no
+    // assistant message has no turn carrying it.
+    const lineage = codexLineage(meta.payload, model ? [...models, model] : models);
     return {
       kind: "parsed",
       parser: parserVersion(this.source),
@@ -176,7 +181,8 @@ export class CodexRolloutV1Parser implements VersionedParser {
         ...(request.seed satisfies SessionSeed),
         ...(nativeSessionId ? { source: { ...request.seed.source, nativeSessionId } } : {}),
         workspace: codexWorkspace(meta.payload, contextCwd, request.seed.workspace),
-        models: sessionModels(request.seed.models, withOrdinals),
+        models,
+        ...(lineage ? { ext: { ...request.seed.ext, codex: lineage } } : {}),
         turns: withOrdinals,
       }],
     };

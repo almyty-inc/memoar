@@ -13,5 +13,9 @@
 @import "./styles/code.css";
 @import "./styles/palette.css";
 @import "./styles/pages.css";
+@import "./styles/projects.css";
+@import "./styles/memory.css";
+@import "./styles/collections.css";
 @import "./styles/auth.css";
+@import "./styles/public.css";
 @import "./styles/responsive.css";

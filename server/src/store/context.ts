@@ -34,13 +34,32 @@ export interface ArchivedSession extends Session {
 
 export interface SessionFilter {
   agent?: string;
-  workspace?: string;
+  /** A session matches when its path contains any one of these. */
+  workspace?: string | readonly string[];
   machineId?: string;
   model?: string;
   from?: Date;
   to?: Date;
   cursor?: string;
   limit: number;
+  /**
+   * Sessions to leave out, applied before the count and the cursor so the
+   * total and the pages agree. The list passes the sub-agents and the
+   * continued parts it shows under another session.
+   */
+  excludeIds?: readonly string[];
+}
+
+/**
+ * The workspace terms a filter names, without empty ones.
+ *
+ * A project is often several paths (a repository checked out twice, a
+ * worktree), so the list asks for sessions in any of them at once.
+ */
+export function workspaceTerms(filter: Pick<SessionFilter, "workspace">): string[] {
+  const value = filter.workspace;
+  const terms = typeof value === "string" ? [value] : [...(value ?? [])];
+  return terms.filter((term) => term !== "");
 }
 
 export interface SessionPage {
@@ -60,6 +79,10 @@ export interface SessionHeader extends Omit<ArchivedSession, "turns"> {
   turnCount: number;
   firstTurnAt: string | null;
   lastTurnAt: string | null;
+  /** Seconds between consecutive turns, counting only the gaps a person was plausibly there for. */
+  activeSeconds: number;
+  /** Turns that mark a compaction of the context inside this session. */
+  compactions: number;
 }
 
 /** A session's header and one slice of its turns. */

@@ -4,17 +4,19 @@ import type { CurrentUser, ApiKey } from '../lib/types';
 import { PageHeader, cn } from '../components/ui';
 import { AccountTab } from './settings/AccountTab';
 import { ChangePasswordForm } from './settings/ChangePasswordForm';
+import { ConnectedAppsTab } from './settings/ConnectedAppsTab';
 import { CreateKeyModal } from './settings/CreateKeyModal';
 import { DistillationTab } from './settings/DistillationTab';
 import { KeysAndMcpTab } from './settings/KeysAndMcpTab';
 import { RedactionTab } from './settings/RedactionTab';
 import { RetentionTab } from './settings/RetentionTab';
 
-type SettingsTab = 'general' | 'keys' | 'privacy' | 'retention' | 'distillation';
+type SettingsTab = 'general' | 'keys' | 'apps' | 'privacy' | 'retention' | 'distillation';
 
 const tabs: Array<{ id: SettingsTab; label: string }> = [
   { id: 'general', label: 'General' },
   { id: 'keys', label: 'API keys and MCP' },
+  { id: 'apps', label: 'Connected apps' },
   { id: 'privacy', label: 'Redaction' },
   { id: 'retention', label: 'Retention' },
   { id: 'distillation', label: 'Distillation' },
@@ -165,6 +167,8 @@ export function SettingsView({ apiKeys, mcpEndpoint, user, onCreateKey, onKeyRev
               setCreateOpen={setCreateOpen}
             />
           ) : null}
+
+          {tab === 'apps' ? <ConnectedAppsTab /> : null}
 
           {tab === 'privacy' ? (
             <RedactionTab

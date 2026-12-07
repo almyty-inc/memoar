@@ -103,6 +103,20 @@ impl OfflineQueue {
         })
     }
 
+    /// How many distinct files each source has put in the queue, whatever
+    /// their state, ordered by source id. The desktop app shows this per agent.
+    pub fn files_by_source(&self) -> Result<Vec<(String, u64)>, DaemonError> {
+        let mut statement = self.connection.prepare(
+            "SELECT source, COUNT(DISTINCT source_path) FROM artifacts
+             GROUP BY source ORDER BY source",
+        )?;
+        let rows = statement.query_map([], |row| {
+            let count: i64 = row.get(1)?;
+            Ok((row.get::<_, String>(0)?, count.max(0) as u64))
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
     /// Identified by the whole primary key, never by the hash alone.
     ///
     /// The same bytes reached from two places are two rows — the archive wants

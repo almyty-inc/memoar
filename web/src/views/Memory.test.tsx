@@ -1,9 +1,9 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryView } from './Memory';
 import { memoarApi } from '../lib/api';
-import type { MemoryDocument, MemoryRevision } from '../lib/types';
+import type { MemoryDocument, MemoryFact, MemoryRevision } from '../lib/types';
 
 /** A global file has no workspace at all, rather than an undefined one. */
 function document(overrides: Partial<MemoryDocument> = {}, workspacePath: string | null = '/workspace/memoar'): MemoryDocument {
@@ -17,142 +17,180 @@ function document(overrides: Partial<MemoryDocument> = {}, workspacePath: string
     readers: ['codex', 'cursor', 'zed'],
     contentHash: 'a'.repeat(64),
     capturedAt: '2026-08-20T00:00:00.000Z',
+    changedAt: '2026-08-19T00:00:00.000Z',
     redactionStatus: 'clear',
     redactionFindings: [],
     ...overrides,
   };
 }
 
-function revision(id: string, text: string, capturedAt: string): MemoryRevision {
-  return { id, documentId: 'doc-1', contentHash: id.repeat(8), text, size: text.length, capturedAt };
+function revision(id: string, text: string, capturedAt: string, documentId = 'doc-1'): MemoryRevision {
+  return { id, documentId, contentHash: id.padEnd(64, '0'), text, size: text.length, capturedAt };
 }
 
-beforeEach(() => { vi.restoreAllMocks(); });
+function serve(documents: MemoryDocument[], facts: MemoryFact[] = [], workspaces: string[] = []) {
+  vi.spyOn(memoarApi, 'listMemory').mockResolvedValue({ items: documents });
+  vi.spyOn(memoarApi, 'listMemoryFacts').mockResolvedValue({ items: facts });
+  vi.spyOn(memoarApi, 'sessionFacets').mockResolvedValue({ sources: [], workspaces: workspaces.map((path) => ({ path, sessions: 1, lastUpdatedAt: '2026-08-20T00:00:00.000Z' })) });
+}
 
-describe('agent memory', () => {
-  it('groups what applies everywhere apart from what applies to one project', async () => {
-    vi.spyOn(memoarApi, 'listMemory').mockResolvedValue({
-      items: [
-        document(),
-        document({ id: 'doc-2', scope: 'global', path: '/Users/ada/.claude/CLAUDE.md', title: 'CLAUDE.md', readers: ['claude-code'] }, null),
-      ],
-    });
+beforeEach(() => {
+  vi.restoreAllMocks();
+  try { window.localStorage.clear(); } catch { /* not needed when storage is unavailable */ }
+});
+
+describe('the memory page', () => {
+  it('says what it is, counts what it holds, and groups by project with Global first', async () => {
+    serve([
+      document(),
+      document({ id: 'doc-2', scope: 'global', path: '/Users/ada/.claude/CLAUDE.md', title: 'CLAUDE.md', readers: ['claude-code'] }, null),
+    ]);
 
     render(<MemoryView />);
 
-    expect(await screen.findByText('Everywhere on this account')).toBeInTheDocument();
-    expect(screen.getByText('/workspace/memoar')).toBeInTheDocument();
-    // A file is named by the tools that read it, not the one that wrote it.
-    expect(screen.getByText('codex')).toBeInTheDocument();
-    expect(screen.getByText('cursor')).toBeInTheDocument();
+    expect(await screen.findByText(/What your agents read before they start/u)).toBeInTheDocument();
+    expect(screen.getByText('2 files · 0 facts · 1 project')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add facts' })).toBeInTheDocument();
+    const groups = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
+    expect(groups[0]).toMatch(/^Global/u);
+    expect(groups[1]).toMatch(/^memoar/u);
+    // Agents are named the same way as on the session list.
+    expect(screen.getAllByText('Codex CLI, Cursor, Zed').length).toBeGreaterThan(0);
+    // When the text changed, not when it was synced.
+    expect(screen.getAllByText(/^Changed /u).length).toBeGreaterThan(0);
   });
 
-  it('shows the current text, and lets an older version be read', async () => {
-    // Keeping the history is the point of storing these at all: what the agent
-    // was told last month explains a session from last month.
-    vi.spyOn(memoarApi, 'listMemory').mockResolvedValue({ items: [document()] });
+  it('shows a file formatted, with a Raw switch and older versions', async () => {
+    serve([document()]);
     vi.spyOn(memoarApi, 'getMemory').mockResolvedValue({
       document: document(),
       revisions: [
-        revision('r2', 'Be terse. Never guess.', '2026-08-20T00:00:00.000Z'),
+        revision('r2', '# Rules\n\n- Be terse.\n- Never guess.', '2026-08-20T00:00:00.000Z'),
         revision('r1', 'Be terse.', '2026-08-19T00:00:00.000Z'),
       ],
     });
+    const user = userEvent.setup();
 
     render(<MemoryView />);
-    await userEvent.click(await screen.findByText('AGENTS.md'));
+    await user.click(await screen.findByText('/workspace/memoar/AGENTS.md'));
 
-    expect(await screen.findByText('Be terse. Never guess.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Current/ })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Rules' })).toBeInTheDocument();
+    expect(screen.getByText('Never guess.')).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: /19 Aug 2026|Aug 19, 2026|2026/ }));
+    await user.click(screen.getByRole('button', { name: 'Raw' }));
+    expect(screen.getByText(/# Rules/u)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Formatted' }));
+
+    await user.click(screen.getByRole('button', { name: /^Changed Aug 19, 2026/u }));
     expect(await screen.findByText('Be terse.')).toBeInTheDocument();
   });
 
-  it('says what to do when nothing has been captured, rather than showing an empty page', async () => {
-    vi.spyOn(memoarApi, 'listMemory').mockResolvedValue({ items: [] });
+  it('reads a Claude Code memory folder as typed entries under its project, with working links', async () => {
+    const base = '/home/someone/.claude/projects/-work-demo/memory';
+    const index = document({ id: 'idx', scope: 'global', path: `${base}/MEMORY.md`, title: 'MEMORY.md', readers: ['claude-code'] }, null);
+    const small = document({ id: 'small', scope: 'global', path: `${base}/feedback_small.md`, title: 'feedback_small.md', readers: ['claude-code'] }, null);
+    const state = document({ id: 'state', scope: 'global', path: `${base}/project_state.md`, title: 'project_state.md', readers: ['claude-code'] }, null);
+    serve([index, small, state], [], ['/work/demo']);
+    const texts: Record<string, string> = {
+      idx: '- [Small files](feedback_small.md) — keep files short\n- [Gone](missing.md) — not captured\n',
+      small: '---\nname: small-files\ndescription: Keep files short\nmetadata:\n  type: feedback\n---\nSee [[project-state]] and [[nowhere]].\n',
+      state: '---\nname: project-state\ntype: project\n---\nBuild state.\n',
+    };
+    vi.spyOn(memoarApi, 'getMemory').mockImplementation((id: string) => {
+      const found = [index, small, state].find((entry) => entry.id === id)!;
+      return Promise.resolve({ document: found, revisions: [{ ...revision(`${id}-r`, texts[id]!, '2026-08-20T00:00:00.000Z', id), contentHash: found.contentHash }] });
+    });
+    const user = userEvent.setup();
 
     render(<MemoryView />);
+    expect(await screen.findByRole('heading', { name: /^demo/u })).toBeInTheDocument();
+    await user.click(screen.getByText('Claude Code memory'));
 
-    expect(await screen.findByText('No memory files captured yet')).toBeInTheDocument();
+    const feedback = await screen.findByRole('region', { name: 'Feedback' });
+    expect(within(feedback).getByText('Small files')).toBeInTheDocument();
+    expect(within(feedback).getByText('keep files short')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Project' })).toBeInTheDocument();
+    expect(screen.getByText('Gone')).toHaveClass('broken-link');
+
+    await user.click(within(feedback).getByText('Small files'));
+    expect(await screen.findByText('Keep files short')).toBeInTheDocument();
+    expect(screen.getByText('nowhere')).toHaveClass('broken-link');
+    await user.click(screen.getByRole('link', { name: 'project-state' }));
+    expect(await screen.findByText('Build state.')).toBeInTheDocument();
+  });
+
+  it('says what to do when there is nothing yet', async () => {
+    serve([]);
+    render(<MemoryView />);
+    expect(await screen.findByText('Nothing in memory yet')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add facts from a session' })).toBeInTheDocument();
   });
 
   it('reports a failure to load instead of pretending there is nothing', async () => {
     vi.spyOn(memoarApi, 'listMemory').mockRejectedValue(new Error('Archive unreachable'));
-
+    vi.spyOn(memoarApi, 'listMemoryFacts').mockResolvedValue({ items: [] });
+    vi.spyOn(memoarApi, 'sessionFacets').mockResolvedValue({ sources: [], workspaces: [] });
     render(<MemoryView />);
-
     expect(await screen.findByRole('alert')).toHaveTextContent('Archive unreachable');
   });
 
-  /*
-    Redaction review, on the screen where the file can actually be read.
-
-    A memory file is where somebody writes a staging key, and nobody re-reads
-    one before it goes out. The archive refuses to serve a flagged file to an
-    agent until a person has looked — so the person needs somewhere to look.
-  */
   it('says what the scanner found and lets a person review it', async () => {
     const flagged = document({ redactionStatus: 'findings', redactionFindings: ['api_key', 'api_key', 'email'] });
-    vi.spyOn(memoarApi, 'listMemory').mockResolvedValue({ items: [flagged] });
-    vi.spyOn(memoarApi, 'getMemory').mockResolvedValue({
-      document: flagged,
-      revisions: [revision('r1', 'The staging key is sk_live_0123456789abcdefghij.', '2026-08-20T00:00:00.000Z')],
-    });
-    const review = vi.spyOn(memoarApi, 'reviewMemory')
-      .mockResolvedValue(document({ redactionStatus: 'reviewed', redactionFindings: ['api_key', 'api_key', 'email'] }));
+    serve([flagged]);
+    vi.spyOn(memoarApi, 'getMemory').mockResolvedValue({ document: flagged, revisions: [revision('r1', 'The staging key is sk_live_0123456789abcdefghij.', '2026-08-20T00:00:00.000Z')] });
+    const review = vi.spyOn(memoarApi, 'reviewMemory').mockResolvedValue(document({ redactionStatus: 'reviewed', redactionFindings: ['api_key', 'api_key', 'email'] }));
+    const user = userEvent.setup();
 
     render(<MemoryView />);
-    // The status is on the file in the list, before it has been opened.
-    // Named for what was found. "Needs review" said something was wrong and not what.
     expect(await screen.findByText('Possible secrets')).toBeInTheDocument();
-
-    await userEvent.click(screen.getByText('AGENTS.md'));
+    await user.click(screen.getByText('/workspace/memoar/AGENTS.md'));
     expect(await screen.findByText('The scanner matched 3 things in this file.')).toBeInTheDocument();
-    expect(screen.getByText('API key ×2')).toBeInTheDocument();
-    expect(screen.getByText('email address')).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Mark reviewed' }));
-    // The version reviewed is the version read, not whatever the file says when
-    // the request lands.
+    await user.click(screen.getByRole('button', { name: 'Mark reviewed' }));
     expect(review).toHaveBeenCalledWith('doc-1', 'a'.repeat(64));
-    // Both where the file is listed and where it was read: one document, one status.
     expect(await screen.findAllByText('Mask reviewed')).toHaveLength(2);
     expect(screen.queryByText('Possible secrets')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Mark reviewed' })).not.toBeInTheDocument();
   });
 
-  it('leaves the status where it was when the review is refused', async () => {
-    // Showing "Reviewed" on the strength of having asked would be the page
-    // asserting something nobody measured.
-    const flagged = document({ redactionStatus: 'findings', redactionFindings: ['api_key'] });
-    vi.spyOn(memoarApi, 'listMemory').mockResolvedValue({ items: [flagged] });
-    vi.spyOn(memoarApi, 'getMemory').mockResolvedValue({
-      document: flagged,
-      revisions: [revision('r1', 'sk_live_0123456789abcdefghij', '2026-08-20T00:00:00.000Z')],
-    });
-    vi.spyOn(memoarApi, 'reviewMemory').mockRejectedValue(new Error('This file was captured again while it was being reviewed.'));
-
-    render(<MemoryView />);
-    await userEvent.click(await screen.findByText('AGENTS.md'));
-    await userEvent.click(await screen.findByRole('button', { name: 'Mark reviewed' }));
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('captured again');
-    expect(screen.queryByText('Mask reviewed')).not.toBeInTheDocument();
-    expect(screen.getAllByText('Possible secrets').length).toBeGreaterThan(0);
-  });
-
-  it('removes a file and reloads the list', async () => {
-    const list = vi.spyOn(memoarApi, 'listMemory')
-      .mockResolvedValueOnce({ items: [document()] })
-      .mockResolvedValueOnce({ items: [] });
+  it('deletes a file only after a second, explicit click', async () => {
+    serve([document()]);
+    vi.spyOn(memoarApi, 'getMemory').mockResolvedValue({ document: document(), revisions: [revision('r1', 'Be terse.', '2026-08-20T00:00:00.000Z')] });
     const remove = vi.spyOn(memoarApi, 'deleteMemory').mockResolvedValue(undefined);
+    const user = userEvent.setup();
 
     render(<MemoryView />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Remove /workspace/memoar/AGENTS.md' }));
+    await user.click(await screen.findByText('/workspace/memoar/AGENTS.md'));
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    expect(remove).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Delete from memoar' }));
 
     expect(remove).toHaveBeenCalledWith('doc-1');
-    await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
-    expect(await screen.findByText('No memory files captured yet')).toBeInTheDocument();
+    expect(await screen.findByText('Nothing in memory yet')).toBeInTheDocument();
+  });
+
+  it('lists saved facts under their project and edits one', async () => {
+    const fact: MemoryFact = {
+      id: 'fact-1', sessionId: 's-1', sessionTitle: 'Fix the ingest pipeline', workspace: '/workspace/memoar', topic: 'Raw bytes', kind: 'decision',
+      markdown: 'Keep raw bytes before parsing.', turnStart: 0, turnEnd: 1, origin: 'manual', createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z',
+    };
+    serve([], [fact]);
+    const update = vi.spyOn(memoarApi, 'updateMemoryFact').mockResolvedValue({ ...fact, markdown: 'Keep raw bytes, always.' });
+    const openSession = vi.fn();
+    const user = userEvent.setup();
+
+    render(<MemoryView onOpenSession={openSession} />);
+    await user.click(await screen.findByText('Raw bytes'));
+    expect(await screen.findByText(/From the session/u)).toHaveTextContent('Fix the ingest pipeline');
+
+    await user.click(screen.getByRole('button', { name: 'Open session' }));
+    expect(openSession).toHaveBeenCalledWith('s-1');
+
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    const box = screen.getByRole('textbox', { name: 'Fact' });
+    await user.clear(box);
+    await user.type(box, 'Keep raw bytes, always.');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(update).toHaveBeenCalledWith('fact-1', { markdown: 'Keep raw bytes, always.', topic: 'Raw bytes', kind: 'decision' });
+    expect(await screen.findAllByText('Keep raw bytes, always.')).not.toHaveLength(0);
   });
 });

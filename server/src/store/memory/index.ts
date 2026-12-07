@@ -9,7 +9,11 @@ import type {
 import { MemoryAnnotationStore, MemoryCollectionStore } from "./curation.js";
 import { MemoryMemoryDocumentStore } from "./memory-documents.js";
 import { MemoryArtifactStore, MemoryJobStore, MemoryMachineStore, MemorySettingsStore } from "./operations.js";
+import type { LineageRow } from "../lineage.js";
 import { MemorySessionStore } from "./sessions.js";
+import { MemoryProjectStore } from "./projects.js";
+import type { ProjectOverrideRecord, ProjectPathRecord } from "../projects.js";
+import type { SessionStats } from "../session-stats.js";
 import { MemorySharingStore, MemoryTeamStore } from "./sharing.js";
 import { MemoryTeamOptinStore } from "./team-optins.js";
 import { MemoryTables } from "./tables.js";
@@ -32,6 +36,7 @@ export class DevArchiveStore implements ArchiveStore {
   private readonly jobStore = new MemoryJobStore(this.tables);
   private readonly settingsStore = new MemorySettingsStore(this.tables);
   private readonly machineStore = new MemoryMachineStore(this.tables);
+  private readonly projectStore = new MemoryProjectStore(this.tables);
 
   /** Test seam: team membership lookups resolve accounts through this map. */
   get accountsByEmail(): Map<string, TeamMember> { return this.tables.accountsByEmail; }
@@ -47,11 +52,13 @@ export class DevArchiveStore implements ArchiveStore {
   sessionFacets(context: TenantContext): Promise<SessionFacetCounts> { return this.sessionStore.sessionFacets(context); }
   getSession(context: TenantContext, sessionId: string): Promise<ArchivedSession | null> { return this.sessionStore.getSession(context, sessionId); }
   getSessionPage(context: TenantContext, sessionId: string, offset: number, limit: number): Promise<SessionTurnPage | null> { return this.sessionStore.getSessionPage(context, sessionId, offset, limit); }
+  sessionStats(context: TenantContext, sessionId: string): Promise<SessionStats | null> { return this.sessionStore.sessionStats(context, sessionId); }
   sessionExists(context: TenantContext, sessionId: string): Promise<boolean> { return this.sessionStore.sessionExists(context, sessionId); }
   countSessionsByMachineSource(context: TenantContext): Promise<{ machineId: string; tool: string; sessions: number }[]> { return this.sessionStore.countSessionsByMachineSource(context); }
   sessionParserVersions(context: TenantContext): Promise<Map<string, SessionParse>> { return this.sessionStore.sessionParserVersions(context); }
   getSessions(context: TenantContext, sessionIds: readonly string[]): Promise<ArchivedSession[]> { return this.sessionStore.getSessions(context, sessionIds); }
   getSessionHeaders(context: TenantContext, sessionIds: readonly string[]): Promise<SessionHeader[]> { return this.sessionStore.getSessionHeaders(context, sessionIds); }
+  sessionLineageRows(context: TenantContext): Promise<LineageRow[]> { return this.sessionStore.sessionLineageRows(context); }
   deleteSession(context: TenantContext, sessionId: string): Promise<boolean> { return this.sessionStore.deleteSession(context, sessionId); }
 
   listAnnotations(context: TenantContext, sessionId?: string): Promise<Annotation[]> { return this.annotationStore.listAnnotations(context, sessionId); }
@@ -69,6 +76,11 @@ export class DevArchiveStore implements ArchiveStore {
 
   listCollections(context: TenantContext): Promise<CollectionRecord[]> { return this.collectionStore.listCollections(context); }
   saveCollection(context: TenantContext, collection: CollectionRecord): Promise<void> { return this.collectionStore.saveCollection(context, collection); }
+  deleteCollection(context: TenantContext, collectionId: string): Promise<boolean> { return this.collectionStore.deleteCollection(context, collectionId); }
+
+  listProjectPaths(context: TenantContext): Promise<ProjectPathRecord[]> { return this.projectStore.listProjectPaths(context); }
+  listProjectOverrides(context: TenantContext): Promise<ProjectOverrideRecord[]> { return this.projectStore.listProjectOverrides(context); }
+  updateProjectOverride(context: TenantContext, key: string, change: (current: ProjectOverrideRecord | null) => ProjectOverrideRecord): Promise<ProjectOverrideRecord> { return this.projectStore.updateProjectOverride(context, key, change); }
 
   getReview(context: TenantContext, reviewId: string): Promise<RedactionReviewRecord | null> { return this.sharingStore.getReview(context, reviewId); }
   getCurrentReview(context: TenantContext, sessionId: string, contentDigest: string): Promise<RedactionReviewRecord | null> { return this.sharingStore.getCurrentReview(context, sessionId, contentDigest); }

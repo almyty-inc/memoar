@@ -1,0 +1,24 @@
+/* Projects: the list, one project's page, and the sidebar shortcuts. */
+
+.project-row-icon { flex: none; color: var(--text-2); }
+.sidebar-more { color: var(--text-2); font-size: var(--fs-2); }
+
+.projects-page > *, .project-page > * { max-width: 1000px; }
+.col-w-agents { display: flex; gap: 4px; justify-content: flex-end; width: 80px; }
+.col-w-tokens { width: 80px; text-align: right; }
+.project-list .row-sub { font-family: var(--mono); font-size: 12px; }
+
+.project-back { margin: 0 0 var(--sp-3) -8px; }
+.project-header { display: grid; gap: var(--sp-2); margin-bottom: var(--sp-5); }
+.project-title { display: flex; gap: var(--sp-3); align-items: center; color: var(--text-2); }
+.project-title h1 { color: var(--text); font-size: var(--fs-title); font-weight: var(--fw-bold); letter-spacing: -0.03em; line-height: 1.2; }
+.project-rename { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+.project-rename input { min-width: 240px; font-size: 18px; font-weight: var(--fw-semibold); }
+.project-detected { color: var(--text-2); font-size: var(--fs-2); }
+.project-paths { display: grid; gap: 2px; color: var(--text-2); font-size: 12.5px; list-style: none; overflow-wrap: anywhere; }
+.project-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-2); }
+
+.project-stats { margin-bottom: var(--sp-2); }
+.project-agents { display: flex; flex-wrap: wrap; gap: 4px 10px; padding-top: 4px; font-size: var(--fs-2); font-weight: var(--fw-semibold); }
+.project-agents > span { display: inline-flex; gap: 6px; align-items: center; }
+.project-sessions { display: grid; gap: 2px; }

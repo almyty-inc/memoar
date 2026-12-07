@@ -65,6 +65,12 @@ fn the_catalogue_is_the_table_the_fixture_describes() {
             rule.id
         );
         assert_eq!(rule.pattern, expected["pattern"], "{}: pattern", rule.id);
+        assert_eq!(
+            rule.value_check.name(),
+            expected["valueCheck"].as_str(),
+            "{}: value check",
+            rule.id
+        );
     }
 }
 

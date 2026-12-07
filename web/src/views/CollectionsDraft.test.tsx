@@ -12,7 +12,7 @@ import { CollectionsView } from './Collections';
  * silently, in the middle of typing, with nothing to recover them from.
  */
 function view() {
-  return <CollectionsView collections={[]} onOpen={vi.fn()} onCreate={vi.fn().mockResolvedValue(undefined)} />;
+  return <CollectionsView collections={[]} onOpenCollection={vi.fn()} onCreate={vi.fn().mockResolvedValue(undefined)} />;
 }
 
 describe('an unfinished collection', () => {

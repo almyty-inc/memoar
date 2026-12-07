@@ -1,0 +1,41 @@
+/*
+  A published session at /s/<slug>, and the owner's preview of it in the
+  share dialog. One column, readable on a phone, no app shell around it.
+*/
+.public-page { display: flex; flex-direction: column; min-height: 100vh; background: var(--surround); }
+.public-main { flex: 1 0 auto; width: min(100%, 820px); margin: 0 auto; padding: var(--sp-7) var(--sp-5) var(--sp-6); }
+.public-head { display: grid; gap: var(--sp-3); margin-bottom: var(--sp-6); }
+.public-head h1 { font-size: var(--fs-title); letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.public-facts { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); color: var(--text-2); font-size: var(--fs-2); }
+.public-missing { display: grid; gap: var(--sp-3); padding: var(--sp-6); background: var(--bg); border-radius: var(--r-card); box-shadow: var(--card-shadow); }
+.public-footer { display: flex; justify-content: center; padding: var(--sp-5); font-size: var(--fs-2); }
+.public-footer a { display: inline-flex; gap: var(--sp-2); align-items: center; color: var(--text-2); text-decoration: none; }
+.public-footer a:hover { color: var(--text); }
+
+.public-turns { display: grid; gap: var(--sp-4); padding: 0; list-style: none; }
+.public-turn { display: grid; gap: var(--sp-3); min-width: 0; padding: var(--sp-4) var(--sp-5); background: var(--bg); border-radius: var(--r-card); box-shadow: var(--row-shadow); }
+.public-turn-user { background: var(--accent-softer); }
+.public-turn-assistant { background: var(--bg); }
+.public-turn-tool { background: var(--subtle); }
+.public-turn-system { background: var(--subtle); }
+.public-turn-head { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center; color: var(--text-2); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.public-block { display: grid; gap: var(--sp-2); min-width: 0; }
+.public-hidden { opacity: 0.45; }
+.public-toggle { margin-left: auto; padding: 0; color: var(--accent); background: none; border: 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); cursor: pointer; }
+.public-block > .public-toggle { justify-self: start; margin-left: 0; }
+.public-fold { min-width: 0; }
+.public-fold > summary { color: var(--text-2); font-size: var(--fs-2); cursor: pointer; }
+.public-fold[open] > summary { margin-bottom: var(--sp-2); }
+.public-pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.public-error { color: var(--danger); }
+
+/* The owner's preview inside the share dialog. */
+.share-preview { max-height: 46vh; padding: var(--sp-3); overflow-y: auto; background: var(--surround-flat); border-radius: var(--r-popover); }
+.share-preview .public-turn { padding: var(--sp-3) var(--sp-4); }
+.share-options { display: grid; gap: var(--sp-2); }
+.share-option { display: flex; gap: var(--sp-3); align-items: center; font-size: var(--fs-2); }
+
+@media (max-width: 760px) {
+  .public-main { padding: var(--sp-5) var(--sp-4); }
+  .public-turn { padding: var(--sp-3) var(--sp-4); }
+}

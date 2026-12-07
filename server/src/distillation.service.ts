@@ -1,14 +1,16 @@
 // Turning a session into a durable note, within a budget.
 // Split out of distillation.ts, which was over the file-size rule.
 
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import type { AnnotationStore, DistillationSettings, JobRecord, JobStore, SessionStore, SettingsStore, TenantContext } from "./archive-store.js";
 import { credentialHint, credentialsAvailable, openCredential, sealCredential } from "./credentials.js";
 import { uuidV7 } from "./ids.js";
 import { UpdateDistillationSettingsDto } from "./settings.dto.js";
 import { ARCHIVE_STORE, DISTILLATION_PROVIDER } from "./tokens.js";
 import type { DistillationProvider, DistillationResult } from "./distillation.types.js";
-import { AnthropicDistillationProvider, AnthropicMessagesClient, DisabledDistillationProvider } from "./distillation.providers.js";
+import { providerForSettings } from "./distillation-provider-for.js";
+import { isMemoryFact } from "./memory/memory-fact.js";
+import { mergeDistillationSettings } from "./distillation/tenant-settings.js";
 
 /** The window the store enforces a budget over, in milliseconds. */
 export const BUDGET_WINDOW_MS = 30 * 24 * 3600 * 1000;
@@ -52,6 +54,7 @@ export class DistillationService {
       enabled: settings.enabled,
       provider: settings.provider,
       model: settings.model,
+      baseUrl: settings.baseUrl,
       keySet: settings.sealedApiKey !== null,
       keyHint: key ? credentialHint(key) : null,
       monthlyBudgetCents: settings.monthlyBudgetCents,
@@ -61,26 +64,9 @@ export class DistillationService {
     };
   }
 
-  /**
-   * The provider this tenant distills with.
-   *
-   * Resolved per request from the account's own settings rather than injected
-   * once for the whole process. The injected provider is the operator's shared
-   * key, which is only reachable when the operator has explicitly said it may
-   * be spent on everybody's behalf.
-   */
-  private providerFor(settings: DistillationSettings): DistillationProvider {
-    if (settings.provider === "anthropic" && settings.sealedApiKey) {
-      const key = openCredential(settings.sealedApiKey);
-      // A key that will not open is a key that cannot be spent: this happens
-      // when MEMOAR_CREDENTIAL_KEY has been rotated, and the account has to set
-      // theirs again. Better to say distillation is unavailable than to fall
-      // back to somebody else's credential.
-      if (key) return new AnthropicDistillationProvider(new AnthropicMessagesClient(key), settings.model ?? undefined);
-      return new DisabledDistillationProvider();
-    }
-    if (process.env.MEMOAR_ALLOW_SHARED_DISTILLATION_KEY === "true") return this.provider;
-    return new DisabledDistillationProvider();
+  /** This account's provider, with this account's credential. See `providerForSettings`. */
+  private providerFor(settings: DistillationSettings): Promise<DistillationProvider> {
+    return providerForSettings(settings, this.provider);
   }
 
   /** Seals a credential, refusing rather than storing one weakly. */
@@ -102,39 +88,8 @@ export class DistillationService {
   }
 
   async updateSettings(context: TenantContext, body: UpdateDistillationSettingsDto): Promise<Record<string, unknown>> {
-    if (body.monthlyBudgetCents !== undefined && (!Number.isInteger(body.monthlyBudgetCents) || body.monthlyBudgetCents < 0)) {
-      throw new BadRequestException({
-        type: "https://memoar.dev/problems/invalid-settings",
-        title: "Invalid settings",
-        status: 400,
-        code: "invalid_settings",
-        detail: "monthlyBudgetCents must be a non-negative integer",
-      });
-    }
     const current = await this.store.getDistillationSettings(context);
-    const next: DistillationSettings = {
-      ...current,
-      ...(body.enabled !== undefined ? { enabled: body.enabled } : {}),
-      ...(body.provider !== undefined ? { provider: body.provider } : {}),
-      ...(body.model !== undefined ? { model: body.model } : {}),
-      ...(body.monthlyBudgetCents !== undefined ? { monthlyBudgetCents: body.monthlyBudgetCents } : {}),
-      // Three states, not two. Absent leaves the stored credential alone —
-      // otherwise every update that did not resend the key would delete it —
-      // null clears it, and a string replaces it.
-      ...(body.apiKey === undefined ? {} : { sealedApiKey: body.apiKey === null ? null : this.seal(body.apiKey) }),
-    };
-    // A provider with no credential cannot distill, and saying so when it is
-    // chosen is far better than a job that fails much later for no stated
-    // reason.
-    if (next.provider !== "none" && next.sealedApiKey === null) {
-      throw new BadRequestException({
-        type: "https://memoar.dev/problems/invalid-settings",
-        title: "Invalid settings",
-        status: 400,
-        code: "invalid_settings",
-        detail: `${next.provider} needs an apiKey: send one with the provider, or set provider to "none"`,
-      });
-    }
+    const next = await mergeDistillationSettings(current, body, (apiKey) => this.seal(apiKey));
     await this.store.saveDistillationSettings(context, next);
     return this.toWire(next);
   }
@@ -171,7 +126,7 @@ export class DistillationService {
       });
     }
     // This account's provider, with this account's credential.
-    const provider = this.providerFor(settings);
+    const provider = await this.providerFor(settings);
     // Clamp so budget arithmetic stays inside int4 even for providers that
     // return an effectively-infinite estimate (e.g. the disabled provider).
     const estimate = Math.min(provider.estimateCostCents(session), 1_000_000_000);
@@ -214,6 +169,7 @@ export class DistillationService {
           markdown: note.markdown,
           source: { sessionId, turnStart: note.turnStart, turnEnd: note.turnEnd },
           provenance: "distillation",
+          workspace: session.workspace.path,
         },
       });
       annotationIds.push(annotation.id);
@@ -238,7 +194,9 @@ export class DistillationService {
   async exportProjectMemory(context: TenantContext, workspace: string, format: "claude" | "agents"): Promise<Record<string, unknown>> {
     const page = await this.store.listSessions(context, { workspace, limit: 100 });
     const notes = (await Promise.all(page.items.map((session) => this.store.listAnnotations(context, session.id))))
-      .flat().filter((annotation) => annotation.kind === "note" && annotation.value.provenance === "distillation");
+      // Every fact, not only distilled ones: a fact saved by hand or by an agent
+      // over save_note is exactly as much the project's memory.
+      .flat().filter(isMemoryFact);
     const title = format === "claude" ? "# Project memory for CLAUDE.md" : "# Project memory for AGENTS.md";
     const markdown = [title, "", ...notes.map((note) => {
       const source = note.value.source && typeof note.value.source === "object" && !Array.isArray(note.value.source)

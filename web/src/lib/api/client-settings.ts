@@ -1,5 +1,7 @@
 import { SharingApi } from './client-sharing';
-import type { ArchiveCapabilities, DistillationSettings, McpStatus, TenantSettings } from './contracts';
+import type {
+  ArchiveCapabilities, DistillationConnection, DistillationModel, DistillationSettings, DistillationTestResult, McpStatus, TenantSettings,
+} from './contracts';
 import type { ApiKeyCreateResult } from '../types';
 
 export class SettingsApi extends SharingApi {
@@ -59,11 +61,25 @@ export class SettingsApi extends SharingApi {
     enabled?: boolean;
     provider?: DistillationSettings['provider'];
     model?: string | null;
+    baseUrl?: string | null;
     apiKey?: string | null;
     monthlyBudgetCents?: number;
   }): Promise<DistillationSettings> {
     this.requireArchive();
     return this.request<DistillationSettings>('/distillation/settings', { method: 'PUT', body: JSON.stringify(update) });
+  }
+
+  /** The models a provider offers. A POST because the body can carry a key. */
+  async listDistillationModels(connection: DistillationConnection): Promise<DistillationModel[]> {
+    this.requireArchive();
+    const result = await this.request<{ models: DistillationModel[] }>('/distillation/models', { method: 'POST', body: JSON.stringify(connection) });
+    return result.models;
+  }
+
+  /** One tiny request to the provider. A failure comes back as `ok: false`, not a throw. */
+  async testDistillationConnection(connection: DistillationConnection): Promise<DistillationTestResult> {
+    this.requireArchive();
+    return this.request<DistillationTestResult>('/distillation/test', { method: 'POST', body: JSON.stringify(connection) });
   }
 
   createApiKey(name: string, scopes: string[]): Promise<ApiKeyCreateResult> {

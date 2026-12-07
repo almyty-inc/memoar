@@ -1,8 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import type { SessionSummary, ShareGrant, Transfer } from '../lib/types';
-import { Button, Modal, PageHeader, cn, formatDate, formatRelative, plural } from '../components/ui';
+import { Button, PageHeader, cn, formatDate, formatRelative, plural } from '../components/ui';
+import { CopiesTab } from './sharing/CopiesTab';
+import { PublicPagesTab } from './sharing/PublicPagesTab';
+import { SendCopyModal } from './sharing/SendCopyModal';
 
 type StatusFilter = 'all' | ShareGrant['status'];
+type Tab = 'public' | 'links' | 'copies';
 
 const STATUS_FILTERS: StatusFilter[] = ['all', 'active', 'revoked', 'expired'];
 
@@ -17,22 +21,23 @@ export function SharingView({ grants, transfers, sessions, asOf, onAcceptTransfe
   onAcceptTransfer: (id: string) => Promise<void>;
   onDeclineTransfer: (id: string) => Promise<void>;
   onRevokeGrant: (id: string) => Promise<void>;
+  /** Sends a masked copy of a session to another account. Named for the API call. */
   onRequestTransfer: (input: { sessionId: string; recipientEmail: string }) => Promise<void>;
   onTeams?: () => void;
 }) {
-  const [tab, setTab] = useState<'links' | 'transfers'>('links');
+  const [tab, setTab] = useState<Tab>('public');
   const [status, setStatus] = useState<StatusFilter>('all');
-  const [transferOpen, setTransferOpen] = useState(false);
+  const [sendOpen, setSendOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const reportError = useCallback((message: string | null) => setError(message), []);
 
   const visibleGrants = useMemo(
     () => (status === 'all' ? grants : grants.filter((grant) => grant.status === status)),
     [grants, status],
   );
 
-  // Every figure is derived from the grants on screen. View counts are not
-  // tracked, so none is shown.
+  // Every figure is derived from what is on screen.
   const stats = useMemo(() => ({
     active: grants.filter((grant) => grant.status === 'active').length,
     expiringThisWeek: grants.filter((grant) => {
@@ -40,7 +45,7 @@ export function SharingView({ grants, transfers, sessions, asOf, onAcceptTransfe
       const at = new Date(grant.expiresAt).valueOf();
       return at > asOf && at - asOf <= WEEK_MS;
     }).length,
-    pendingTransfers: transfers.filter((transfer) => transfer.status === 'pending').length,
+    waiting: transfers.filter((transfer) => transfer.status === 'pending' && transfer.direction === 'incoming').length,
   }), [grants, transfers, asOf]);
 
   const run = async (key: string, action: () => Promise<void>) => {
@@ -59,23 +64,25 @@ export function SharingView({ grants, transfers, sessions, asOf, onAcceptTransfe
     <div className="page sharing-page">
       <PageHeader title="Shared">
         {onTeams ? <Button size="sm" variant="ghost" onClick={onTeams}>Teams</Button> : null}
-        {tab === 'transfers' ? <Button size="sm" disabled={sessions.length === 0} onClick={() => setTransferOpen(true)}>Request transfer</Button> : null}
+        <Button size="sm" disabled={sessions.length === 0} onClick={() => setSendOpen(true)}>Send a copy</Button>
       </PageHeader>
 
       <p className="summary-line">
         <span>{stats.active} active {stats.active === 1 ? 'link' : 'links'}</span>
         <span>{stats.expiringThisWeek} {stats.expiringThisWeek === 1 ? 'link expires' : 'links expire'} this week</span>
-        <span>{plural(stats.pendingTransfers, 'pending transfer')}</span>
+        <span>{plural(stats.waiting, 'copy', 'copies')} waiting for you</span>
       </p>
 
       {error ? <div className="notice notice-error" role="alert"><p><strong>Sharing action failed.</strong> {error}</p></div> : null}
 
       <div className="tabs" role="tablist" aria-label="Sharing sections">
+        <button role="tab" aria-selected={tab === 'public'} onClick={() => setTab('public')} type="button">Public pages</button>
         <button role="tab" aria-selected={tab === 'links'} onClick={() => setTab('links')} type="button">Links <span className="count">{grants.length}</span></button>
         {/* Both counts are what the tab holds. */}
-        <button role="tab" aria-selected={tab === 'transfers'} onClick={() => setTab('transfers')} type="button">Transfers <span className="count">{transfers.length}</span></button>
+        <button role="tab" aria-selected={tab === 'copies'} onClick={() => setTab('copies')} type="button">Copies <span className="count">{transfers.length}</span></button>
       </div>
 
+      {tab === 'public' ? <PublicPagesTab onError={reportError} /> : null}
       {tab === 'links' ? (
         <section role="tabpanel" aria-label="Share links">
           <div className="list-toolbar tab-toolbar">
@@ -85,7 +92,7 @@ export function SharingView({ grants, transfers, sessions, asOf, onAcceptTransfe
                 {STATUS_FILTERS.map((option) => <option key={option} value={option}>{option === 'all' ? 'All statuses' : option.charAt(0).toUpperCase() + option.slice(1)}</option>)}
               </select>
             </label>
-            <span className="meta">A link is made from a session's Share button, after its redaction review.</span>
+            <span className="meta">Private links made before public pages. They keep working until revoked.</span>
           </div>
           <div className="row-list">
             {visibleGrants.length === 0 ? <p className="empty-note">No {status === 'all' ? '' : `${status} `}share links.</p> : null}
@@ -107,72 +114,27 @@ export function SharingView({ grants, transfers, sessions, asOf, onAcceptTransfe
             ))}
           </div>
         </section>
-      ) : (
-        <section role="tabpanel" aria-label="Session transfers">
-          <h2 className="sr-only">Session transfers</h2>
-          <div className="row-list tab-list">
-            {transfers.length === 0 ? <p className="empty-note">No transfers yet.</p> : null}
-            {transfers.map((transfer) => (
-              <div className="row transfer-row" key={transfer.id}>
-                <span className="row-meta direction">{transfer.direction === 'incoming' ? 'From' : 'To'}</span>
-                <span className="row-meta transfer-who">{transfer.direction === 'incoming' ? transfer.senderEmail : transfer.recipientEmail}</span>
-                <span className="row-main">{transfer.sessionTitle}</span>
-                <span className="row-meta">{formatRelative(transfer.createdAt)}</span>
-                {transfer.status === 'pending' && transfer.direction === 'incoming' ? (
-                  <span className="row-actions">
-                    <Button size="sm" variant="primary" disabled={busy === transfer.id} onClick={() => void run(transfer.id, () => onAcceptTransfer(transfer.id))}>Accept</Button>
-                    <Button size="sm" variant="ghost" disabled={busy === transfer.id} onClick={() => void run(transfer.id, () => onDeclineTransfer(transfer.id))}>Decline</Button>
-                  </span>
-                ) : <span className="row-meta status-cell">{transfer.status.charAt(0).toUpperCase() + transfer.status.slice(1)}</span>}
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
+      ) : null}
+      {tab === 'copies' ? (
+        <CopiesTab
+          transfers={transfers}
+          busy={busy}
+          onAccept={(id) => void run(id, () => onAcceptTransfer(id))}
+          onDecline={(id) => void run(id, () => onDeclineTransfer(id))}
+        />
+      ) : null}
 
-      <RequestTransferModal
-        open={transferOpen}
+      <SendCopyModal
+        open={sendOpen}
         sessions={sessions}
-        busy={busy === 'transfer'}
-        onClose={() => setTransferOpen(false)}
-        onSubmit={(input) => void run('transfer', async () => {
+        busy={busy === 'send'}
+        onClose={() => setSendOpen(false)}
+        onSubmit={(input) => void run('send', async () => {
           await onRequestTransfer(input);
-          setTransferOpen(false);
+          setSendOpen(false);
+          setTab('copies');
         })}
       />
     </div>
-  );
-}
-
-function RequestTransferModal({ open, sessions, busy, onClose, onSubmit }: {
-  open: boolean;
-  sessions: SessionSummary[];
-  busy: boolean;
-  onClose: () => void;
-  onSubmit: (input: { sessionId: string; recipientEmail: string }) => void;
-}) {
-  const [sessionId, setSessionId] = useState('');
-  const [recipientEmail, setRecipientEmail] = useState('');
-  const chosen = sessionId || sessions[0]?.id || '';
-
-  return (
-    <Modal open={open} title="Request transfer" description="The recipient gets a redacted copy once they accept." onClose={onClose}>
-      <div className="modal-body">
-        <label className="field-label">Session
-          <select value={chosen} onChange={(event) => setSessionId(event.target.value)}>
-            {sessions.map((session) => <option key={session.id} value={session.id}>{session.title}</option>)}
-          </select>
-        </label>
-        <label className="field-label">Recipient email
-          <input type="email" value={recipientEmail} placeholder="teammate@example.com" onChange={(event) => setRecipientEmail(event.target.value)} />
-        </label>
-      </div>
-      <footer className="modal-actions">
-        <Button variant="ghost" onClick={onClose}>Cancel</Button>
-        <Button variant="primary" disabled={busy || !chosen || !recipientEmail.includes('@')} onClick={() => onSubmit({ sessionId: chosen, recipientEmail })}>
-          {busy ? 'Requesting' : 'Request transfer'}
-        </Button>
-      </footer>
-    </Modal>
   );
 }

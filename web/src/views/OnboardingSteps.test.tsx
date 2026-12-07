@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { OnboardingView } from './OnboardingSteps';
 import type { Machine } from '../lib/types';
@@ -13,21 +13,26 @@ function machine(overrides: Partial<Machine> = {}): Machine {
     lastSeenAt: null,
     agentVersion: '0.3.0',
     sources: [
-      { id: 'claude-code', label: 'Claude Code', enabled: true, state: 'synced', sessionCount: 12, lastSyncAt: null },
-      { id: 'codex', label: 'Codex', enabled: false, state: 'disabled', sessionCount: 0, lastSyncAt: null },
+      { id: 'claude-code', label: 'Claude Code', enabled: true, state: 'synced', sessionCount: 12, lastSyncAt: null, detected: true },
+      { id: 'codex', label: 'Codex', enabled: false, state: 'disabled', sessionCount: 0, lastSyncAt: null, detected: true },
+      { id: 'cursor', label: 'Cursor', enabled: false, sessionCount: 0, lastSyncAt: null, detected: false },
     ],
     ...overrides,
   };
 }
 
-describe('connecting a machine', () => {
-  it('gives commands the agent actually has', () => {
-    // This page offered `npx memoar connect`, which is not one of the CLI's
-    // commands: login, status, sources, sync, search, view, pack, convert,
-    // listen, doctor, capabilities, introspect. Anyone following it ran
-    // something that fails.
-    render(<OnboardingView machines={[]} onComplete={vi.fn()} onRefresh={() => Promise.resolve()} />);
+function page(machines: Machine[] = [], archived = 0, onRefresh: () => Promise<void> = () => Promise.resolve()) {
+  return render(<OnboardingView machines={machines} archived={archived} onComplete={vi.fn()} onRefresh={onRefresh} onNavigate={vi.fn()} />);
+}
 
+function step(name: RegExp) {
+  const heading = screen.getByRole('heading', { name });
+  return heading.closest('li')!;
+}
+
+describe('get started', () => {
+  it('gives commands the agent actually has', () => {
+    page();
     expect(screen.getByText(/^npx memoar login/)).toBeInTheDocument();
     expect(screen.getByText('npx memoar service install')).toBeInTheDocument();
     expect(screen.queryByText(/npx memoar connect/)).not.toBeInTheDocument();
@@ -37,7 +42,7 @@ describe('connecting a machine', () => {
     vi.spyOn(memoarApi, 'getCapabilities').mockResolvedValue({
       contractVersion: '0.5.2', connectors: [], connectorCount: 0, uploadFormats: [],
     });
-    render(<OnboardingView machines={[]} onComplete={vi.fn()} onRefresh={() => Promise.resolve()} />);
+    page();
 
     const mac = await screen.findByRole('link', { name: /macOS/ });
     await vi.waitFor(() => expect(mac).toHaveAttribute(
@@ -48,55 +53,68 @@ describe('connecting a machine', () => {
     expect(screen.getByRole('link', { name: /Linux/ })).toBeInTheDocument();
   });
 
+  it('puts the visitor\'s own platform first', () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Windows NT 10.0; Win64; x64)');
+    page();
+    const links = within(step(/Install memoar/)).getAllByRole('link');
+    expect(links[0]).toHaveTextContent('Download for Windows');
+    expect(links[0]).toHaveClass('button-primary');
+  });
+
   it('names no endpoint for the hosted archive', () => {
     vi.spyOn(memoarApi, 'endpoint', 'get').mockReturnValue('https://api.memoar.dev/v1');
-    render(<OnboardingView machines={[]} onComplete={vi.fn()} onRefresh={() => Promise.resolve()} />);
-
+    page();
     expect(screen.getByText('npx memoar login')).toBeInTheDocument();
   });
 
-  it('reports the machines on the account, not an invented one', () => {
-    // It used to show "Atlas · MacBook Pro" with "284 found" for Claude Code
-    // and a progress bar reading "312 of 542 sessions" — none of it counted,
-    // none of it belonging to anybody's account.
-    render(<OnboardingView machines={[machine()]} onComplete={vi.fn()} onRefresh={() => Promise.resolve()} />);
-
-    expect(screen.getByText('workstation')).toBeInTheDocument();
-    expect(screen.getByText(/darwin · agent 0\.3\.0 · 1 of 2 sources on · 12 sessions/)).toBeInTheDocument();
-    expect(screen.queryByText(/Atlas/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/284|312|542/)).not.toBeInTheDocument();
+  it('starts with nothing done and waits on the install', () => {
+    page();
+    expect(step(/Install memoar/)).toHaveClass('current');
+    expect(step(/Approve this computer/)).not.toHaveClass('done');
+    expect(step(/Sessions arrive/)).not.toHaveClass('done');
+    expect(screen.getByRole('button', { name: 'Open your sessions' })).toBeDisabled();
   });
 
-  it('does not count connectors it cannot see', () => {
-    /*
-      This said "Eleven agents' session stores" — an English literal in a React
-      file bound to a Rust array in another crate. It was accurate the day it
-      was written, and nothing keeps it so: adding a connector is a change in
-      agent/crates/memoar-connectors with no reason to visit this file, and the
-      archive reports no count for the page to read instead.
-    */
-    render(<OnboardingView machines={[]} onComplete={vi.fn()} onRefresh={() => Promise.resolve()} />);
-
-    const explainer = screen.getByText(/session stores/u);
-    expect(explainer).toHaveTextContent(/session stores/u);
-    // No number before the archive has answered, and never a written-out one.
-    expect(explainer.textContent).not.toMatch(/Eleven|eleven|\b\d+\b/u);
-
+  it('waits on approval while a computer is registered but silent', () => {
+    page([machine({ status: 'never_connected', sources: [] })]);
+    expect(step(/Install memoar/)).toHaveClass('done');
+    expect(step(/Approve this computer/)).toHaveClass('current');
   });
 
-  it('waits honestly when no machine has signed in', () => {
+  it('names the computer that checked in and the agents found on it', () => {
+    page([machine({ sources: machine().sources.map((source) => ({ ...source, sessionCount: 0 })) })]);
+    expect(step(/Approve this computer/)).toHaveClass('done');
+    expect(within(step(/Approve this computer/)).getByText('workstation')).toBeInTheDocument();
+    expect(step(/Sessions arrive/)).toHaveClass('current');
+    expect(screen.getByText('Agents found on this computer: Claude Code, Codex.')).toBeInTheDocument();
+    expect(screen.getByText(/Waiting for the first session/)).toBeInTheDocument();
+  });
 
-    render(<OnboardingView machines={[]} onComplete={vi.fn()} onRefresh={() => Promise.resolve()} />);
+  it('counts sessions as they land and opens them once there are some', () => {
+    page([machine()], 37);
+    expect(step(/Sessions arrive/)).toHaveClass('done');
+    expect(screen.getByText('37 sessions so far.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open your sessions' })).toBeEnabled();
+  });
 
-    expect(screen.getByText(/No machine has signed in yet/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Open sessions/ })).toBeDisabled();
+  it('offers next steps', () => {
+    page();
+    expect(screen.getByRole('button', { name: 'Connect your agents' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Invite your team' })).toBeInTheDocument();
+  });
+
+  it('sends Connect your agents to the Connect agents page', () => {
+    const onNavigate = vi.fn();
+    render(<OnboardingView machines={[]} archived={0} onComplete={vi.fn()} onRefresh={() => Promise.resolve()} onNavigate={onNavigate} />);
+    screen.getByRole('button', { name: 'Connect your agents' }).click();
+    expect(onNavigate).toHaveBeenCalledWith('agents');
   });
 
   it('asks the archive again while it waits, so the reader does not have to reload', () => {
     vi.useFakeTimers();
     const refresh = vi.fn().mockResolvedValue(undefined);
     try {
-      render(<OnboardingView machines={[]} onComplete={vi.fn()} onRefresh={refresh} />);
+      page([], 0, refresh);
       expect(refresh).not.toHaveBeenCalled();
       vi.advanceTimersByTime(11_000);
       expect(refresh).toHaveBeenCalled();
@@ -105,11 +123,11 @@ describe('connecting a machine', () => {
     }
   });
 
-  it('stops asking once a machine is there', () => {
+  it('stops asking once sessions are there', () => {
     vi.useFakeTimers();
     const refresh = vi.fn().mockResolvedValue(undefined);
     try {
-      render(<OnboardingView machines={[machine()]} onComplete={vi.fn()} onRefresh={refresh} />);
+      page([machine()], 12, refresh);
       vi.advanceTimersByTime(30_000);
       expect(refresh).not.toHaveBeenCalled();
     } finally {
@@ -126,13 +144,13 @@ describe('the connector count', () => {
       connectorCount: 3,
       uploadFormats: ['chatgpt-export'],
     });
-    render(<OnboardingView machines={[machine()]} onComplete={vi.fn()} onRefresh={vi.fn()} />);
+    page([machine()]);
     expect(await screen.findByText(/3 agents' session stores/u)).toBeInTheDocument();
   });
 
   it('carries no number when the archive cannot be asked', async () => {
     vi.spyOn(memoarApi, 'getCapabilities').mockRejectedValue(new Error('offline'));
-    render(<OnboardingView machines={[machine()]} onComplete={vi.fn()} onRefresh={vi.fn()} />);
+    page([machine()]);
     const explainer = await screen.findByText(/session stores/u);
     expect(explainer.textContent).not.toMatch(/\b\d+\b/u);
   });

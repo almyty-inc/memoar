@@ -26,6 +26,12 @@ export interface ReprocessSelection {
    * placeholder, so a re-parse can name them after their first prompt.
    */
   placeholderTitles?: { sessions: ReadonlyMap<string, SessionParse>; machineId?: string | null } | null;
+  /**
+   * The newest parsed capture of every session, with the same machine rule.
+   * A parse scans the bytes again, so this recomputes the scanner's findings
+   * after the secret catalogue changes. Masks a person placed are kept.
+   */
+  rescanSecrets?: { sessions: ReadonlyMap<string, SessionParse>; machineId?: string | null } | null;
 }
 
 type SessionFilter = NonNullable<ReprocessSelection["staleParser"]>;
@@ -91,10 +97,12 @@ export function selectForReprocess(artifacts: readonly RawArtifactRecord[], sele
   const merged = selection.mergedSessions ? mergedSessionIds(artifacts) : null;
   const stale = selection.staleParser ?? null;
   const titles = selection.placeholderTitles ?? null;
-  const newest = stale || titles ? newestCaptures(artifacts.filter((artifact) => artifact.status === "parsed")) : null;
+  const rescan = selection.rescanSecrets ?? null;
+  const newest = stale || titles || rescan ? newestCaptures(artifacts.filter((artifact) => artifact.status === "parsed")) : null;
   return artifacts
     .filter((artifact) => !stale || (isStale(artifact, stale) && newest!.has(artifact.sha256)))
     .filter((artifact) => !titles || (hasPlaceholderTitle(artifact, titles) && newest!.has(artifact.sha256)))
+    .filter((artifact) => !rescan || (matches(artifact, rescan, () => true) && newest!.has(artifact.sha256)))
     .filter((artifact) => !selection.sha256 || artifact.sha256 === selection.sha256)
     .filter((artifact) => !selection.status || artifact.status === selection.status)
     .filter((artifact) => !merged || artifact.sessionIds.some((sessionId) => merged.has(sessionId)))

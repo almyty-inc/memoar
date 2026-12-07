@@ -97,6 +97,22 @@ for (const implementation of implementations) {
       expect(await store.listMemoryRevisions(alice, first.document.id)).toHaveLength(2);
     });
 
+    it("dates a memory document by when its text changed, not by the last sync", async () => {
+      const store = implementation.create();
+      const path = "/workspace/memoar/CHANGED.md";
+      const first = await store.captureMemoryDocument(alice, capture("One.", { path, capturedAt: "2026-12-01T00:00:00.000Z", modifiedAt: "2026-11-20T00:00:00.000Z" }));
+      expect(first.document.changedAt).toBe("2026-11-20T00:00:00.000Z");
+      expect(first.revision!.modifiedAt).toBe("2026-11-20T00:00:00.000Z");
+
+      const resync = await store.captureMemoryDocument(alice, capture("One.", { path, capturedAt: "2026-12-05T00:00:00.000Z", modifiedAt: "2026-11-20T00:00:00.000Z" }));
+      expect(resync.document.capturedAt).toBe("2026-12-05T00:00:00.000Z");
+      expect(resync.document.changedAt).toBe("2026-11-20T00:00:00.000Z");
+
+      const edited = await store.captureMemoryDocument(alice, capture("Two.", { path, capturedAt: "2026-12-06T00:00:00.000Z" }));
+      expect(edited.document.changedAt, "with no file time, the first capture of new text").toBe("2026-12-06T00:00:00.000Z");
+      expect(edited.revision!.modifiedAt).toBeUndefined();
+    });
+
     it("keeps one tenant's memory out of another's, and out of another machine's", async () => {
       const store = implementation.create();
       const mine = await store.captureMemoryDocument(alice, capture("Alice project rules."));
@@ -340,6 +356,17 @@ for (const implementation of implementations) {
       expect(result.deletedSessions).toBe(1);
       expect(await store.getSession(alice, stale.id)).toBeNull();
       expect(await store.getSession(alice, staleCollected.id)).not.toBeNull();
+    });
+
+    it("deletes a collection only in its own tenant", async () => {
+      const store = implementation.create();
+      const id = "0191cafe-0000-7000-8000-0000000c0009";
+      await store.saveCollection(alice, { id, tenantId: alice.tenantId, name: "gone soon", sessionIds: [], updatedAt: new Date().toISOString() });
+      expect(await store.deleteCollection(bob, id)).toBe(false);
+      expect((await store.listCollections(alice)).map((item) => item.id)).toContain(id);
+      expect(await store.deleteCollection(alice, id)).toBe(true);
+      expect((await store.listCollections(alice)).map((item) => item.id)).not.toContain(id);
+      expect(await store.deleteCollection(alice, id)).toBe(false);
     });
 
     it("creates teams, resolves accounts by email, and lists team-visible sessions across tenants", async () => {

@@ -23,8 +23,13 @@ export interface DistillationProvider {
   distill(session: ArchivedSession, maximumCostCents: number): Promise<DistillationResult>;
 }
 
+/**
+ * One request to a language model. Named for the provider it was first written
+ * for, and now what every provider client implements. `json` asks for the
+ * provider's JSON mode where it has one.
+ */
 export interface AnthropicClientPort {
-  createMessage(input: { model: string; maxTokens: number; system: string; prompt: string }): Promise<{
+  createMessage(input: { model: string; maxTokens: number; system: string; prompt: string; json?: boolean }): Promise<{
     text: string;
     inputTokens: number;
     outputTokens: number;

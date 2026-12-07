@@ -1,4 +1,4 @@
-import { Column, CreateDateColumn, Entity, Index, Unique, UpdateDateColumn } from "typeorm";
+import { Column, CreateDateColumn, Entity, Index, PrimaryColumn, Unique, UpdateDateColumn } from "typeorm";
 
 import type { AnnotationKind } from "../../libs/canonical/src/generated.js";
 
@@ -41,6 +41,28 @@ export class CollectionEntity extends TenantEntity {
   teamId!: string | null;
 
   @UpdateDateColumn({ type: "timestamptz" })
+  updatedAt!: Date;
+}
+
+/** A person's correction to one project, under a key the web app derives from paths. */
+@Entity("project_overrides")
+export class ProjectOverrideEntity {
+  @PrimaryColumn("uuid")
+  tenantId!: string;
+
+  @PrimaryColumn("text")
+  key!: string;
+
+  @Column("text", { nullable: true })
+  displayName!: string | null;
+
+  @Column("text", { array: true, default: () => "'{}'" })
+  aliases!: string[];
+
+  @Column("boolean", { default: false })
+  hidden!: boolean;
+
+  @Column("timestamptz")
   updatedAt!: Date;
 }
 

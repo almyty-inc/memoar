@@ -46,7 +46,7 @@ impl SyncTransport for FakeTransport {
 
 /// Assembled at runtime so the repository's own secret scan does not flag it.
 pub(crate) fn token_fixture() -> String {
-    ["sk", "livefixtureabcdefghijklmnop"].join("_")
+    ["sk", "liveFx7Kq2Lm9Nz4Rt6Vw1Bc"].join("_")
 }
 
 /// A transport that already holds some hashes and refuses others, which is

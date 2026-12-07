@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { pathForLegacyHash, pathForRoute, routeForPath } from './routes';
 
+describe('project addresses', () => {
+  it('name the projects list and one project, by name or by key', () => {
+    expect(routeForPath('/projects')).toEqual({ view: 'projects' });
+    expect(routeForPath('/projects/memoar')).toEqual({ view: 'project', project: 'memoar' });
+    expect(pathForRoute({ view: 'project', project: '/w/api' })).toBe('/projects/%2Fw%2Fapi');
+    expect(routeForPath('/projects/%2Fw%2Fapi')).toEqual({ view: 'project', project: '/w/api' });
+  });
+});
+
 /**
  * Addresses.
  *
@@ -22,10 +31,16 @@ describe('the address of a screen', () => {
   });
 
   it('round-trips every screen', () => {
-    const views = ['timeline', 'search', 'collections', 'import', 'sharing', 'machines', 'memory', 'settings', 'onboarding', 'signin'] as const;
+    const views = ['timeline', 'search', 'collections', 'import', 'sharing', 'machines', 'memory', 'agents', 'settings', 'onboarding', 'signin'] as const;
     for (const view of views) {
       expect(routeForPath(pathForRoute({ view }))).toEqual({ view });
     }
+  });
+
+  it('gives a collection a page of its own', () => {
+    expect(pathForRoute({ view: 'collections', collectionId: 'c-1' })).toBe('/collections/c-1');
+    expect(routeForPath('/collections/c-1')).toEqual({ view: 'collections', collectionId: 'c-1' });
+    expect(routeForPath('/collections/')).toEqual({ view: 'collections' });
   });
 
   it('keeps the code a terminal sent on the device page', () => {

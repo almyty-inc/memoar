@@ -62,6 +62,8 @@ pub(crate) struct SecretRule {
     pub(crate) kind: SecretKind,
     pub(crate) case_insensitive: bool,
     pub(crate) pattern: &'static str,
+    /// What a match's value must look like to be kept. See `secret_value.rs`.
+    pub(crate) value_check: ValueCheck,
 }
 
 const fn rule(
@@ -70,14 +72,27 @@ const fn rule(
     case_insensitive: bool,
     pattern: &'static str,
 ) -> SecretRule {
+    checked(id, kind, case_insensitive, pattern, ValueCheck::Placeholder)
+}
+
+/// A rule whose matched value must pass a check beyond the placeholder test.
+const fn checked(
+    id: &'static str,
+    kind: SecretKind,
+    case_insensitive: bool,
+    pattern: &'static str,
+    value_check: ValueCheck,
+) -> SecretRule {
     SecretRule {
         id,
         kind,
         case_insensitive,
         pattern,
+        value_check,
     }
 }
 
+use crate::secret_value::ValueCheck;
 use SecretKind::{ApiKey, ConnectionString, Credential, Jwt, PrivateKey};
 
 /// In masking order. See the TypeScript table for why each rule is shaped as
@@ -89,11 +104,12 @@ pub(crate) const SECRET_CATALOGUE: &[SecretRule] = &[
         false,
         r#"-----BEGIN (?:[A-Z0-9]+ ){0,3}PRIVATE KEY(?: BLOCK)?-----(?:(?:\r?\n|\\r?\\n)[A-Za-z][A-Za-z-]{0,31}: [A-Za-z0-9 ,.:;/+=()_-]{0,100}){0,4}[A-Za-z0-9+/=\\ \t\r\n]+-----END (?:[A-Z0-9]+ ){0,3}PRIVATE KEY(?: BLOCK)?-----"#,
     ),
-    rule(
+    checked(
         "authorization-header",
         Credential,
         true,
         r#"(?:proxy-)?authorization["']?[ \t]*[:=][ \t]*["']?(?:(?:bearer|basic|token|digest)[ \t]+)?(?<secret>[^ \t\r\n\x0B\x0C"',;{}\[\]\\]+)"#,
+        ValueCheck::Assigned,
     ),
     rule(
         "aws-access-key-id",
@@ -224,11 +240,12 @@ pub(crate) const SECRET_CATALOGUE: &[SecretRule] = &[
         false,
         r#"\bmemoar_[A-Za-z0-9_-]{40,255}"#,
     ),
-    rule(
+    checked(
         "generic-sk-key",
         ApiKey,
         false,
         r#"\bsk[_-][A-Za-z0-9_-]{16,255}"#,
+        ValueCheck::Assigned,
     ),
     rule(
         "jwt",
@@ -236,17 +253,19 @@ pub(crate) const SECRET_CATALOGUE: &[SecretRule] = &[
         false,
         r#"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"#,
     ),
-    rule(
+    checked(
         "url-credentials",
         ConnectionString,
         true,
-        r#"\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?|mssql|sqlserver|clickhouse|cockroachdb|https?|s?ftp|smtps?|ldaps?|ssh|git)://[^:/@ \t\r\n"'\\\[\]]{0,256}:(?<secret>[^@/ \t\r\n"'\\\[\]]{1,256})@"#,
+        r#"\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?|mssql|sqlserver|clickhouse|cockroachdb|https?|s?ftp|smtps?|ldaps?|ssh|git)://(?<user>[^:/@ \t\r\n"'\\\[\]]{0,256}):(?<secret>[^@/ \t\r\n"'\\\[\]]{1,256})@"#,
+        ValueCheck::UrlPassword,
     ),
-    rule(
+    checked(
         "generic-assignment",
         Credential,
         true,
-        r#"\b[A-Za-z0-9_.-]{0,64}(?:api[_-]?key|access[_-]?key|(?:auth|access|refresh|bearer|session|api|bot|npm|github|gitlab|gh|slack|hf|pypi)[_-]?token|client[_-]?secret|private[_-]?key|password|passwd|secret)[A-Za-z0-9_.-]{0,40}["']?[ \t]*[:=][ \t]*["']?(?<secret>[^ \t\r\n\x0B\x0C"',;{}\[\]\\]+)"#,
+        r#"\b(?<key>[A-Za-z0-9_.-]{0,64}(?:api[_-]?key|access[_-]?key|(?:auth|access|refresh|bearer|session|api|bot|npm|github|gitlab|gh|slack|hf|pypi)[_-]?token|client[_-]?secret|private[_-]?key|password|passwd|secret)[A-Za-z0-9_.-]{0,40})["']?[ \t]*[:=][ \t]*["']?(?<secret>[^ \t\r\n\x0B\x0C"',;{}\[\]\\]+)"#,
+        ValueCheck::Assigned,
     ),
 ];
 

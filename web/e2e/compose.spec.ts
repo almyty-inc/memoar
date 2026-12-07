@@ -365,19 +365,19 @@ test.describe('Memoar live Compose browser acceptance', () => {
     await openFixture(page);
     const packResponse = page.waitForResponse((response) => response.url().endsWith('/v1/pack') && response.request().method() === 'POST');
     await page.getByRole('button', { name: 'More actions' }).click();
-    await page.getByRole('menuitem', { name: 'Pack preview' }).click();
+    await page.getByRole('menuitem', { name: 'Preview context pack' }).click();
     expect((await packResponse).ok()).toBeTruthy();
-    const packDialog = page.getByRole('dialog', { name: 'Pack preview' });
+    const packDialog = page.getByRole('dialog', { name: 'Context pack' });
     await expect(packDialog).toContainText(/excerpt/);
     await expect(packDialog).toContainText(/turns \d+ to \d+/);
     await page.getByRole('button', { name: 'Close dialog' }).click();
 
-    await page.getByRole('button', { name: 'Convert', exact: true }).click();
+    await page.getByRole('button', { name: 'Continue in…', exact: true }).click();
     await page.getByRole('radio', { name: /Codex/ }).click();
     const conversionResponse = page.waitForResponse((response) => response.url().endsWith('/v1/convert') && response.request().method() === 'POST');
-    await page.getByRole('button', { name: /Queue conversion/ }).click();
+    await page.getByRole('button', { name: 'Start', exact: true }).click();
     expect((await conversionResponse).status()).toBe(202);
-    await expect(page.getByRole('dialog', { name: 'Resume in another agent' })).toContainText(/Conversion ready|Conversion queued|Conversion running/);
+    await expect(page.getByRole('dialog', { name: 'Continue in another agent' })).toContainText(/Ready\.|Waiting for the archive\.|Writing the session\./);
   });
 
   test('shows registered machines, source state, API keys, and the live MCP endpoint', async ({ page }) => {

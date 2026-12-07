@@ -1,5 +1,6 @@
 import type { ArchivedSession } from "./archive-store.js";
 import { compileRule, SECRET_CATALOGUE, type SecretCatalogueKind } from "./secret-catalogue.js";
+import { acceptsValue, type ValueCheck } from "./secret-value.js";
 import { DEFAULT_TENANT_SETTINGS, type RedactionSettingsRecord } from "./store/records.js";
 
 export type SecretKind = SecretCatalogueKind | "email" | "path" | "custom";
@@ -7,6 +8,8 @@ export type SecretKind = SecretCatalogueKind | "email" | "path" | "custom";
 export interface SecretPattern {
   kind: SecretKind;
   expression: RegExp;
+  /** Only on built-in rules. A tenant's own patterns mask whatever they match. */
+  builtIn?: { check?: ValueCheck };
 }
 
 /**
@@ -19,6 +22,7 @@ export interface SecretPattern {
 export const SECRET_PATTERNS: readonly SecretPattern[] = SECRET_CATALOGUE.map((rule) => ({
   kind: rule.kind,
   expression: compileRule(rule),
+  builtIn: rule.valueCheck ? { check: rule.valueCheck } : {},
 }));
 
 /** An address, which is a person rather than a credential — hence its own switch. */
@@ -74,13 +78,25 @@ export function secretSpan(match: RegExpExecArray | RegExpMatchArray): [number, 
   return [start, start + match[0].length];
 }
 
+/**
+ * Whether a built-in rule's match is a secret and not a type, a reference or a
+ * placeholder. A tenant's own pattern always keeps its match.
+ */
+export function keepsMatch(pattern: SecretPattern, match: RegExpExecArray | RegExpMatchArray): boolean {
+  if (!pattern.builtIn) return true;
+  const groups = match.groups ?? {};
+  return acceptsValue(pattern.builtIn.check, groups.secret ?? match[0], groups.key ?? groups.user);
+}
+
 /** Masks each pattern in order over what the one before it left, as the capture agent does. */
 export function maskLiterals(text: string, patterns: readonly SecretPattern[]): string {
   let masked = text;
-  for (const { kind, expression } of patterns) {
+  for (const pattern of patterns) {
+    const { kind, expression } = pattern;
     const pieces: string[] = [];
     let last = 0;
     for (const match of masked.matchAll(expression)) {
+      if (!keepsMatch(pattern, match)) continue;
       const [start, end] = secretSpan(match);
       pieces.push(masked.slice(last, start), `[REDACTED ${kind}]`);
       last = end;

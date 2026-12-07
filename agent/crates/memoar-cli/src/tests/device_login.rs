@@ -131,6 +131,7 @@ fn browser_args(endpoint: &str) -> LoginArgs {
         endpoint: Some(endpoint.to_owned()),
         web: false,
         no_browser: true,
+        no_service: true,
         email: None,
         password: None,
         token: None,

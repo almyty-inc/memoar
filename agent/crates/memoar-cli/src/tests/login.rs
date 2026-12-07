@@ -22,6 +22,7 @@ fn login_args(endpoint: &str) -> LoginArgs {
         redact_home_paths: false,
         web: false,
         no_browser: false,
+        no_service: true,
     }
 }
 
@@ -60,6 +61,7 @@ fn login_trades_the_hour_long_token_for_a_capture_key() {
             redact_home_paths: false,
             web: false,
             no_browser: false,
+            no_service: true,
         },
         true,
         &paths,

@@ -1,5 +1,6 @@
 import { Type } from "class-transformer";
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from "class-validator";
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUrl, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from "class-validator";
+import { DISTILLATION_PROVIDERS, type DistillationProviderName } from "./distillation/providers/catalog.js";
 
 export class RedactionSettingsDto {
   @IsOptional()
@@ -60,13 +61,22 @@ export class UpdateDistillationSettingsDto {
   enabled?: boolean;
 
   @IsOptional()
-  @IsIn(["none", "anthropic"])
-  provider?: "none" | "anthropic";
+  @IsIn(DISTILLATION_PROVIDERS)
+  provider?: DistillationProviderName;
 
   @IsOptional()
   @IsString()
   @MaxLength(200)
   model?: string | null;
+
+  /**
+   * Where requests go. Absent leaves it as stored, null means the provider's
+   * preset address, and a string replaces it.
+   */
+  @ValidateIf((_object, value) => value !== null && value !== undefined)
+  @IsUrl({ protocols: ["http", "https"], require_protocol: true, require_tld: false })
+  @MaxLength(500)
+  baseUrl?: string | null;
 
   /**
    * The account's own provider key.

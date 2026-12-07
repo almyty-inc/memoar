@@ -30,6 +30,28 @@ export function sourceLabel(source: string): string {
 }
 
 /**
+ * Agents memoar can connect to that it does not capture sessions from, by the
+ * ids `memoar integrate` takes. Kept beside the sources so every screen names
+ * an agent the same way.
+ */
+const INTEGRATION_LABELS: Readonly<Record<string, string>> = {
+  gemini: 'Gemini CLI',
+  vscode: 'VS Code (GitHub Copilot)',
+  'copilot-cli': 'GitHub Copilot CLI',
+  windsurf: 'Windsurf',
+  devin: 'Devin Desktop',
+  cline: 'Cline',
+};
+
+/**
+ * The one name for an agent, wherever it appears: session rows, memory files
+ * and the connect page all go through this.
+ */
+export function agentLabel(agent: string): string {
+  return SOURCE_LABELS[agent] ?? INTEGRATION_LABELS[agent] ?? agent;
+}
+
+/**
  * What a machine's connection state is called.
  *
  * The status is an enum on the wire, and the enum was being printed: a machine

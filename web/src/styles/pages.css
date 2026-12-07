@@ -38,6 +38,16 @@
 .steps li.done { color: var(--text); }
 .step-mark { display: grid; place-items: center; width: 20px; height: 20px; border: 1.5px solid var(--control); border-radius: 50%; }
 .steps li.done .step-mark { color: #fff; background: linear-gradient(135deg, #2775f7, #26c5cf 65%, #85e5ba); border: 0; }
+.setup-steps { display: grid; gap: var(--sp-6); margin-bottom: var(--sp-7); list-style: none; }
+.setup-steps li { display: flex; gap: var(--sp-4); align-items: flex-start; color: var(--text-2); }
+.setup-steps li.done, .setup-steps li.current { color: var(--text); }
+.setup-steps .step-mark { flex: none; font-size: var(--fs-meta); font-weight: var(--fw-bold); }
+.setup-steps li.current .step-mark { color: var(--accent); border-color: var(--accent); }
+.setup-steps li.done .step-mark { color: #fff; background: linear-gradient(135deg, #2775f7, #26c5cf 65%, #85e5ba); border: 0; }
+.setup-step-body { display: grid; flex: 1; gap: var(--sp-3); min-width: 0; }
+.setup-step-body .section-title { margin: 0; }
+.next-steps { display: grid; gap: var(--sp-2); list-style: none; }
+.setup-banner { margin-top: var(--sp-1); }
 .command-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); margin-top: var(--sp-4); }
 .install-command code { color: var(--text); }
 
@@ -80,34 +90,7 @@
 .facet-mode p { color: var(--text-2); font-size: var(--fs-2); }
 .search-page > * { max-width: 1100px; }
 
-/* Memory. */
-.memory-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-7); align-items: start; }
-.memory-layout:not(:has(.memory-detail)) { grid-template-columns: minmax(0, 1fr); }
-.memory-list { display: grid; gap: var(--sp-6); }
-.memory-group { margin-bottom: var(--sp-2); padding-left: var(--sp-4); color: var(--text-2); font-size: var(--fs-2); font-weight: var(--fw-semibold); }
-.memory-group.mono { font-size: var(--fs-meta); }
-.memory-row { gap: var(--sp-3); }
-.memory-open { display: grid; flex: 1; gap: 1px; min-width: 0; padding: 0; text-align: left; background: none; border: 0; }
-.memory-open:hover .memory-title { color: var(--accent); }
-.memory-title { font-size: 14.5px; font-weight: var(--fw-bold); }
-.memory-path { min-width: 0; overflow: hidden; color: var(--text-2); font-family: var(--mono); font-size: var(--fs-meta); text-overflow: ellipsis; white-space: nowrap; }
-.memory-readers { display: flex; flex: none; gap: var(--sp-1); }
-.memory-detail { position: sticky; top: var(--sp-5); display: grid; gap: var(--sp-5); padding: var(--sp-6); background: var(--surround-flat); border-radius: var(--r-card); }
-.memory-detail h2 { font-size: 20px; letter-spacing: -0.02em; }
-.memory-redaction { display: grid; gap: var(--sp-3); }
-.memory-revisions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-.memory-text { background: var(--bg); }
-.memory-text pre { max-height: 480px; overflow: auto; white-space: pre-wrap; }
-.memory-convert { display: grid; gap: var(--sp-3); padding-top: var(--sp-5); border-top: 1px solid var(--line); }
-.memory-convert h3 { font-size: 15px; }
-.memory-convert-controls { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: end; }
-.memory-convert-controls label { display: grid; gap: var(--sp-1); color: var(--text-2); font-size: var(--fs-2); font-weight: var(--fw-semibold); }
-.memory-convert-controls select { width: auto; }
-.memory-convert-result { display: grid; gap: var(--sp-2); font-size: var(--fs-2); }
-.memory-convert-result ul { display: grid; gap: var(--sp-1); list-style: none; }
-.memory-convert-result li { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
-.memory-convert-sources { color: var(--text-2); }
-.memory-convert-command code { font-size: var(--fs-meta); }
+/* Memory has its own file, memory.css. */
 
 /* Sharing and teams. */
 .share-row .row-main, .transfer-row .row-main { font-weight: var(--fw-bold); }

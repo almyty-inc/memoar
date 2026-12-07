@@ -21,6 +21,7 @@ mod integrate;
 mod listen;
 mod lock;
 mod login;
+mod login_next;
 mod logout;
 mod machine;
 mod mcp;
@@ -29,6 +30,7 @@ mod plan_report;
 mod progress;
 mod query;
 mod revoke;
+mod server;
 mod service;
 mod settings;
 mod sse;
@@ -60,6 +62,7 @@ pub use crate::error::{
 };
 pub use crate::integrate::IntegrateArgs;
 pub use crate::mcp::{McpArgs, McpCallArgs, McpCommand};
+pub use crate::server::{ArchiveProbe, endpoint_candidates, probe_archive};
 pub use crate::service::args::{
     ServiceChangeArgs, ServiceCommand, ServiceLogsArgs, ServiceNameArgs,
 };
@@ -71,7 +74,7 @@ use serde_json::Value;
 use crate::convert::convert;
 use crate::doctor::doctor;
 use crate::listen::listen;
-use crate::login::login;
+use crate::login_next::login_and_follow_up;
 use crate::logout::logout;
 use crate::memory::memory;
 use crate::query::{pack, search, view};
@@ -95,7 +98,7 @@ pub fn tui(json: bool, paths: &RuntimePaths) -> Result<(), AppError> {
 
 pub fn execute(cli: &Cli, paths: &RuntimePaths) -> Result<CommandOutput, AppError> {
     match &cli.command {
-        Command::Login(args) => login(args, cli.json, paths),
+        Command::Login(args) => login_and_follow_up(args, cli.json, paths),
         Command::Logout(args) => logout(args, paths),
         Command::Status => status(paths),
         Command::Service { command } => crate::service::service(command, paths, cli.json),

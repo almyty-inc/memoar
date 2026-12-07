@@ -1,12 +1,13 @@
 import { ChevronRight } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { cn, plural } from '../../components/ui';
 import { languageForPath } from '../../lib/highlight';
 import type { ContentBlock } from '../../lib/types';
 import { CodeBlock, DiffView } from './CodeBlock';
+import { LongOutput } from './LongOutput';
+import type { ToolResult } from './transcript-model';
 
 type ToolCall = Extract<ContentBlock, { kind: 'tool_call' }>;
-type ToolResult = Extract<ContentBlock, { kind: 'tool_result' }>;
 type Kind = 'shell' | 'read' | 'edit' | 'write' | 'patch' | 'search' | 'other';
 
 const KINDS: Array<[Kind, RegExp]> = [
@@ -41,35 +42,45 @@ function preview(call: ToolCall): string {
 }
 
 function lineCount(value: string): number {
-  return value ? value.replace(/\n$/u, '').split('\n').length : 0;
+  if (!value) return 0;
+  let count = 1;
+  const end = value.endsWith('\n') ? value.length - 1 : value.length;
+  for (let index = 0; index < end; index += 1) if (value.charCodeAt(index) === 10) count += 1;
+  return count;
 }
 
 /** The last thing a command printed, which is usually its verdict. */
 function lastLine(value: string): string {
-  const line = value.trim().split('\n').at(-1)?.trim() ?? '';
+  const trimmed = value.trimEnd();
+  const line = trimmed.slice(trimmed.lastIndexOf('\n') + 1).trim();
   return line.length > 48 ? `${line.slice(0, 47)}…` : line;
 }
 
 /**
  * One step: a dot for how it went, what was done, and the outcome on the
  * right. It opens onto what it produced, when it produced anything.
+ *
+ * The body is a function and is only drawn once the step is open. A closed
+ * step used to highlight its whole output anyway, so a page of file reads paid
+ * for every file before the reader saw a line.
  */
-function Step({ result, label, outcome, children, open }: {
+function Step({ result, label, outcome, body, open: initiallyOpen = false }: {
   result: ToolResult | undefined;
   label: ReactNode;
   outcome?: string | undefined;
-  children?: ReactNode;
+  body?: (() => ReactNode) | undefined;
   open?: boolean;
 }) {
+  const [open, setOpen] = useState(initiallyOpen);
   const failed = result?.status === 'error';
   const dot = <span className={cn('dot', result ? (failed ? 'dot-danger' : 'dot-ok') : '')} aria-hidden="true" />;
   const end = outcome ? <em className={cn('step-outcome', failed ? 'is-failed' : result ? 'is-ok' : '')}>{outcome}</em> : null;
   const status = failed ? <span className="sr-only">failed</span> : null;
-  if (!children) return <div className="step">{dot}<span className="step-label">{label}</span>{status}{end}</div>;
+  if (!body) return <div className="step">{dot}<span className="step-label">{label}</span>{status}{end}</div>;
   return (
-    <details className="tool-block step-block" open={open}>
+    <details className="tool-block step-block" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary className="step">{dot}<span className="step-label">{label}</span>{status}{end}<ChevronRight size={13} className="tool-chevron" aria-hidden="true" /></summary>
-      <div className="tool-body">{children}</div>
+      {open ? <div className="tool-body">{body()}</div> : null}
     </details>
   );
 }
@@ -87,9 +98,8 @@ export function ToolBlock({ call, result }: { call: ToolCall; result?: ToolResul
   if (kind === 'shell') {
     const command = text(call.data, 'command', 'cmd') || preview(call);
     return (
-      <Step result={result} label={<>Ran <code>{command}</code></>} outcome={failed ? lastLine(output) || 'failed' : lastLine(output)}>
-        {output ? <CodeBlock code={output} copy={false} className="code-block code-flush terminal-block" /> : null}
-      </Step>
+      <Step result={result} label={<>Ran <code>{command}</code></>} outcome={failed ? lastLine(output) || 'failed' : lastLine(output)}
+        body={output ? () => <LongOutput text={output} render={(shown) => <CodeBlock code={shown} copy={false} className="code-block code-flush terminal-block" />} /> : undefined} />
     );
   }
 
@@ -110,35 +120,35 @@ export function ToolBlock({ call, result }: { call: ToolCall; result?: ToolResul
   if (kind === 'patch') {
     const patch = text(call.data, 'input', 'patch');
     return (
-      <Step result={result} label={<>Patched {plural(lineCount(patch), 'line')}</>} outcome={failed ? 'failed' : undefined} open>
-        <CodeBlock code={patch} language="diff" copy={false} className="code-block code-flush" />
-      </Step>
+      <Step result={result} label={<>Patched {plural(lineCount(patch), 'line')}</>} outcome={failed ? 'failed' : undefined} open
+        body={() => <LongOutput text={patch} render={(shown) => <CodeBlock code={shown} language="diff" copy={false} className="code-block code-flush" />} />} />
     );
   }
 
   if (kind === 'read') {
     const path = preview(call);
     return (
-      <Step result={result} label={<>Read <code>{path}</code></>} outcome={failed ? 'failed' : output ? plural(lineCount(output), 'line') : undefined}>
-        {output ? <CodeBlock code={output} language={languageForPath(path)} copy={false} className="code-block code-flush" /> : null}
-      </Step>
+      <Step result={result} label={<>Read <code>{path}</code></>} outcome={failed ? 'failed' : output ? plural(lineCount(output), 'line') : undefined}
+        body={output ? () => <LongOutput text={output} render={(shown) => <CodeBlock code={shown} language={languageForPath(path)} copy={false} className="code-block code-flush" />} /> : undefined} />
     );
   }
 
   const arg = preview(call);
   return (
-    <Step result={result} label={<>{call.name}{arg ? <> <code>{arg}</code></> : null}</>} outcome={failed ? 'failed' : output ? plural(lineCount(output), 'line') : undefined}>
-      <CodeBlock code={JSON.stringify(call.data, null, 2)} language="json" copy={false} className="code-block code-flush" />
-      {output ? <pre className={cn('tool-output', failed && 'text-danger')}>{output}</pre> : null}
-    </Step>
+    <Step result={result} label={<>{call.name}{arg ? <> <code>{arg}</code></> : null}</>} outcome={failed ? 'failed' : output ? plural(lineCount(output), 'line') : undefined}
+      body={() => (
+        <>
+          <CodeBlock code={JSON.stringify(call.data, null, 2)} language="json" copy={false} className="code-block code-flush" />
+          {output ? <LongOutput text={output} render={(shown) => <pre className={cn('tool-output', failed && 'text-danger')}>{shown}</pre>} /> : null}
+        </>
+      )} />
   );
 }
 
 /** A result whose call is not in the session, shown on its own. */
 export function OrphanResult({ result }: { result: ToolResult }) {
   return (
-    <Step result={result} label={result.status === 'error' ? 'Tool error' : 'Tool result'} outcome={plural(lineCount(result.text), 'line')}>
-      <pre className={cn('tool-output', result.status === 'error' && 'text-danger')}>{result.text}</pre>
-    </Step>
+    <Step result={result} label={result.status === 'error' ? 'Tool error' : 'Tool result'} outcome={plural(lineCount(result.text), 'line')}
+      body={() => <LongOutput text={result.text} render={(shown) => <pre className={cn('tool-output', result.status === 'error' && 'text-danger')}>{shown}</pre>} />} />
   );
 }

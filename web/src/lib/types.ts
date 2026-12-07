@@ -6,13 +6,20 @@ export type ViewId =
   | 'sharing'
   | 'machines'
   | 'memory'
+  /** How to give each coding agent memoar's tools: `memoar integrate`. */
+  | 'agents'
   | 'teams'
   | 'settings'
   | 'onboarding'
   | 'signin'
   /** Approving a `memoar login` started in a terminal. */
   | 'device'
+  /** Approving an MCP connector, such as claude.ai, that asked for access over OAuth. */
+  | 'oauth-consent'
   | 'session'
+  | 'projects'
+  /** One project's page, /projects/:name. */
+  | 'project'
   /** An address with no screen behind it. It has no path of its own: it is
       whatever the reader typed, and the address bar keeps saying so. */
   | 'not-found';
@@ -63,6 +70,20 @@ export interface SessionSummary {
   pinned?: boolean;
   score?: number;
   highlight?: string;
+  /** The session that ran this one as a sub-agent. */
+  parentSessionId?: string;
+  /** The earlier part of the conversation, before its context ran out. */
+  continuesSessionId?: string;
+  /** The later part that continues this one. */
+  continuedBySessionId?: string;
+  subagentCount?: number;
+  compactionCount?: number;
+}
+
+/** The parts of a conversation, oldest first, and the sub-agents a session ran. */
+export interface RelatedSessions {
+  chain: SessionSummary[];
+  subagents: SessionSummary[];
 }
 
 export interface TimelineGroup {
@@ -103,6 +124,30 @@ export interface SessionDetailData {
   tokenTotals: { input: number; output: number; cacheRead: number };
   /** Where the turns not loaded yet start. Null once the whole session is here. */
   nextCursor: string | null;
+}
+
+/** The figures a session header shows, for the whole session when `complete`. */
+export interface SessionStats {
+  turns: number;
+  /** Turns where the person typed something, not counting compaction notes. */
+  userPrompts: number;
+  toolCalls: number;
+  /** Times the agent compacted its context. */
+  compactions: number;
+  /** Distinct files an edit, write or patch named. */
+  filesTouched: number;
+  firstTurnAt: string | null;
+  lastTurnAt: string | null;
+  /** First turn to last, on the wall clock. */
+  spanMinutes: number;
+  /** The gaps between turns that were work, leaving out long pauses. */
+  activeMinutes: number;
+  tokens: { input: number; output: number; cacheRead: number };
+  models: string[];
+  /** Turns per slice of the span, oldest first. */
+  activity: number[];
+  /** False when the figures cover only the turns loaded so far. */
+  complete: boolean;
 }
 
 export interface SearchAggregation {
@@ -225,6 +270,8 @@ export interface MachineSource {
   state?: 'synced' | 'syncing' | 'attention' | 'disabled';
   sessionCount: number;
   lastSyncAt: string | null;
+  /** Whether the agent found this store on the machine, when it says. */
+  detected?: boolean;
 }
 
 export interface Machine {
@@ -304,7 +351,10 @@ export interface MemoryDocument {
   /** The supported tools that read this path. */
   readers: string[];
   contentHash: string;
+  /** When the file was last synced. Moves on every sync. */
   capturedAt: string;
+  /** When the file's content last changed. Absent on archives older than contract 0.5.2. */
+  changedAt?: string;
   /**
    * What the secret scanner made of this file, and whether anyone has looked.
    * The same three words a session's status uses, because it is the same
@@ -361,4 +411,43 @@ export interface MemoryRevision {
   text: string;
   size: number;
   capturedAt: string;
+  /** The file's modification time when this content was first captured. */
+  modifiedAt?: string;
+}
+
+export const MEMORY_FACT_KINDS = ['fact', 'decision', 'convention', 'solution', 'environment'] as const;
+export type MemoryFactKind = (typeof MEMORY_FACT_KINDS)[number];
+
+/** A fact saved from a session, cited to it. */
+export interface MemoryFact {
+  id: string;
+  sessionId: string;
+  sessionTitle: string | null;
+  workspace: string | null;
+  topic: string | null;
+  kind: MemoryFactKind;
+  markdown: string;
+  turnStart: number | null;
+  turnEnd: number | null;
+  /** Who wrote it down. `agent` means an agent called save_note. */
+  origin: 'distillation' | 'manual' | 'agent';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MemoryFactInput {
+  sessionId: string;
+  markdown: string;
+  topic?: string;
+  kind?: MemoryFactKind;
+  turnStart?: number;
+  turnEnd?: number;
+}
+
+/** Draft facts the provider read out of a session. Nothing is saved yet. */
+export interface FactProposal {
+  sessionId: string;
+  facts: { topic: string; kind: Exclude<MemoryFactKind, 'fact'>; markdown: string; turnStart: number; turnEnd: number }[];
+  costCents: number;
+  remainingCents: number;
 }

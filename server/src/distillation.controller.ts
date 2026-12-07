@@ -6,10 +6,15 @@ import type { TenantContext } from "./archive-store.js";
 import { Tenant } from "./auth.js";
 import { ExportProjectMemoryQueryDto, UpdateDistillationSettingsDto } from "./settings.dto.js";
 import { DistillationService } from "./distillation.service.js";
+import { ProposeFactsDto } from "./distillation-proposals.dto.js";
+import { DistillationProposalsService, type DistillationProposal } from "./distillation-proposals.service.js";
 
 @Controller("distillation")
 export class DistillationController {
-  constructor(private readonly distillation: DistillationService) {}
+  constructor(
+    private readonly distillation: DistillationService,
+    private readonly proposals: DistillationProposalsService,
+  ) {}
 
   @Get("settings")
   getSettings(@Tenant() context: TenantContext) { return this.distillation.getSettings(context); }
@@ -25,6 +30,17 @@ export class DistillationController {
   @Post("sessions/:sessionId")
   @HttpCode(202)
   run(@Tenant() context: TenantContext, @Param("sessionId", ParseUUIDPipe) sessionId: string) { return this.distillation.run(context, sessionId); }
+
+  /** Draft facts for a person to review. Nothing is saved until they accept one. */
+  @Post("sessions/:sessionId/proposals")
+  @HttpCode(200)
+  propose(
+    @Tenant() context: TenantContext,
+    @Param("sessionId", ParseUUIDPipe) sessionId: string,
+    @Body() body: ProposeFactsDto,
+  ): Promise<DistillationProposal> {
+    return this.proposals.propose(context, sessionId, body);
+  }
 
   @Post("projects/export")
   export(@Tenant() context: TenantContext, @Query() query: ExportProjectMemoryQueryDto) {

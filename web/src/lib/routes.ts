@@ -8,8 +8,9 @@ import type { ViewId } from './types';
  * all: the opened session was held in memory, so a reload dropped you back to
  * the timeline and there was nothing to send anyone.
  */
-const VIEW_PATHS: Readonly<Record<Exclude<ViewId, 'session' | 'not-found'>, string>> = {
+const VIEW_PATHS: Readonly<Record<Exclude<ViewId, 'session' | 'project' | 'not-found'>, string>> = {
   timeline: '/timeline',
+  projects: '/projects',
   search: '/search',
   collections: '/collections',
   import: '/import',
@@ -17,16 +18,22 @@ const VIEW_PATHS: Readonly<Record<Exclude<ViewId, 'session' | 'not-found'>, stri
   teams: '/teams',
   machines: '/machines',
   memory: '/memory',
+  agents: '/agents',
   settings: '/settings',
   onboarding: '/connect',
   signin: '/login',
   device: '/device',
+  'oauth-consent': '/oauth/consent',
 };
 
 export interface Route {
   view: ViewId;
   /** Present on /sessions/:id, which is what makes a session linkable. */
   sessionId?: string;
+  /** Present on /projects/:name: the project's name, or its key when names collide. */
+  project?: string;
+  /** Present on /collections/:id, one collection opened as a page. */
+  collectionId?: string;
   /** /signup is the sign-in screen already switched to creating an account. */
   creating?: boolean;
   /**
@@ -34,6 +41,11 @@ export interface Route {
    * that signing in on the way keeps it.
    */
   deviceCode?: string;
+  /**
+   * The pending request an MCP connector started, from /oauth/consent?request=.
+   * Part of the route so that signing in on the way keeps it.
+   */
+  oauthRequest?: string;
 }
 
 export const SIGN_UP_PATH = '/signup';
@@ -46,9 +58,12 @@ export const SIGN_UP_PATH = '/signup';
  */
 export function pathForRoute(route: Route): string {
   if (route.view === 'session') return route.sessionId ? `/sessions/${route.sessionId}` : VIEW_PATHS.timeline;
+  if (route.view === 'project') return route.project ? `${VIEW_PATHS.projects}/${encodeURIComponent(route.project)}` : VIEW_PATHS.projects;
+  if (route.view === 'collections' && route.collectionId) return `${VIEW_PATHS.collections}/${encodeURIComponent(route.collectionId)}`;
   if (route.view === 'not-found') return window.location.pathname;
   if (route.view === 'signin' && route.creating) return SIGN_UP_PATH;
   if (route.view === 'device' && route.deviceCode) return `${VIEW_PATHS.device}?code=${encodeURIComponent(route.deviceCode)}`;
+  if (route.view === 'oauth-consent' && route.oauthRequest) return `${VIEW_PATHS['oauth-consent']}?request=${encodeURIComponent(route.oauthRequest)}`;
   return VIEW_PATHS[route.view];
 }
 
@@ -66,6 +81,10 @@ export function routeForPath(pathname: string, search = ''): Route {
     const code = new URLSearchParams(search).get('code')?.trim();
     return code ? { view: 'device', deviceCode: code } : { view: 'device' };
   }
+  if (path === VIEW_PATHS['oauth-consent']) {
+    const request = new URLSearchParams(search).get('request')?.trim();
+    return request ? { view: 'oauth-consent', oauthRequest: request } : { view: 'oauth-consent' };
+  }
   // The overview dashboard is gone: the session list is the home screen, so a
   // bookmark to it lands there rather than on a 404.
   if (path === '/' || path === '/overview') return { view: 'timeline' };
@@ -73,6 +92,11 @@ export function routeForPath(pathname: string, search = ''): Route {
 
   const session = /^\/sessions\/([^/]+)$/u.exec(path);
   if (session) return { view: 'session', sessionId: decodeURIComponent(session[1]!) };
+  const project = /^\/projects\/([^/]+)$/u.exec(path);
+  if (project) return { view: 'project', project: decodeURIComponent(project[1]!) };
+
+  const collection = /^\/collections\/([^/]+)$/u.exec(path);
+  if (collection) return { view: 'collections', collectionId: decodeURIComponent(collection[1]!) };
 
   const entry = Object.entries(VIEW_PATHS).find(([, value]) => value === path);
   return entry ? { view: entry[0] as ViewId } : { view: 'not-found' };

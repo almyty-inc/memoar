@@ -33,6 +33,14 @@ export interface TokenClaims {
    * token even while other keys on the account stay live.
    */
   credentialId?: string;
+  /**
+   * The connected app this token was issued to, for a token minted by the
+   * OAuth token endpoint. It lives as long as that grant does: see
+   * mcp-oauth/grant-liveness.ts.
+   */
+  grantId?: string;
+  /** The resource (RFC 8707) an OAuth token was issued for. Checked on every use. */
+  aud?: string;
 }
 
 /** The subset of the Express request the guard and decorators read. */

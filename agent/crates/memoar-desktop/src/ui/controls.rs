@@ -41,7 +41,7 @@ fn blue_shadow() -> [BoxShadow; 1] {
 /// blue. `keys` is a shortcut hint drawn after the label, if any.
 pub(crate) fn button(
     label: impl Fn() -> String + Copy + 'static,
-    id: &'static str,
+    id: &str,
     primary: impl Fn() -> bool + Copy + 'static,
     enabled: impl Fn() -> bool + Copy + 'static,
     keys: Option<String>,
@@ -198,12 +198,13 @@ pub(crate) fn field(
 /// An on/off switch with the switch role, its state also said in words
 /// before it.
 pub(crate) fn switch(
-    label: &'static str,
-    id: &'static str,
+    label: impl Into<String>,
+    id: &str,
     on: impl Fn() -> bool + Copy + 'static,
     press: impl Fn() + 'static,
 ) -> impl IntoElement {
     let l = look();
+    let label: String = label.into();
     let (width, height) = (36.0, 20.0);
     let knob = height - 4.0;
     view()
@@ -220,7 +221,7 @@ pub(crate) fn switch(
             view()
                 .test_id(id)
                 .role(|| AccessibilityRole::Switch)
-                .label(move || label.to_owned())
+                .label(move || label.clone())
                 .accessibility_state(move || AccessibilityState {
                     checked: Some(if on() { Checked::True } else { Checked::False }),
                     ..AccessibilityState::default()

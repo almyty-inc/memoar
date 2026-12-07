@@ -7,7 +7,9 @@ mod chrome;
 mod controls;
 mod look;
 mod page;
+mod settings;
 mod sign_in;
+mod sign_in_server;
 mod status;
 mod style;
 
@@ -16,6 +18,7 @@ use nsh_core::ui::prelude::*;
 use nsh_core::{BoxShadow, Color};
 
 use crate::controller::Controller;
+use crate::setup_ctl::Route;
 use look::look;
 use page::page;
 
@@ -25,6 +28,7 @@ enum Screen {
     Loading,
     SignIn,
     Status,
+    Settings,
 }
 
 fn screen_of(ctl: Controller) -> Screen {
@@ -33,7 +37,8 @@ fn screen_of(ctl: Controller) -> Screen {
     } else {
         match ctl.status.get() {
             None => Screen::Loading,
-            Some(status) if status.signed_in => Screen::Status,
+            Some(status) if status.signed_in && ctl.route.get() == Route::Home => Screen::Status,
+            Some(status) if status.signed_in => Screen::Settings,
             Some(_) => Screen::SignIn,
         }
     }
@@ -81,6 +86,10 @@ fn content(ctl: Controller) -> impl IntoElement {
         .child(when(
             move || screen.get() == Screen::Status,
             move || status::screen(ctl),
+        ))
+        .child(when(
+            move || screen.get() == Screen::Settings,
+            move || settings::screen(ctl),
         ))
 }
 

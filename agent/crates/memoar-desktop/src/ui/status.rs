@@ -5,15 +5,16 @@ use nsh_core::ui::FontWeight;
 use nsh_core::ui::prelude::*;
 
 use super::agents;
-use super::controls::{button, switch};
+use super::controls::button;
 use super::look::{look, motion};
 use super::page::page_with;
 use super::style::{
-    BASE, SMALL, below, fact, fact_id, failure_text, label, maybe, note, row, section, title,
+    BASE, SMALL, below, fact, fact_id, failure_text, label, maybe, note, row, title,
 };
-use crate::capture::{Redaction, Status};
+use crate::capture::Status;
 use crate::controller::Controller;
 use crate::schedule::{Mode, caption};
+use crate::setup_ctl::Route;
 use crate::words;
 
 const CAPTURE_KEYS: &str = "mod+r";
@@ -43,7 +44,6 @@ pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
             },
         ))
         .child(below(20.0, facts(ctl, status)))
-        .child(below(24.0, masks(ctl)))
         .child(maybe(12.0, move || {
             ctl.notice.get().map(|notice| note(move || notice.clone()))
         }));
@@ -164,7 +164,11 @@ fn facts(ctl: Controller, status: impl Fn() -> Status + Copy + 'static) -> impl 
 /// The agents found on this machine, each with its mark.
 fn sources(status: impl Fn() -> Status + Copy + 'static) -> impl IntoElement {
     row(false).child(label("Sources")).child(dynamic(move || {
-        let names = status().sources;
+        let Status {
+            sources: names,
+            agents: counts,
+            ..
+        } = status();
         if names.is_empty() {
             return text(words::sources(&names))
                 .text_size(px(14.0))
@@ -173,6 +177,11 @@ fn sources(status: impl Fn() -> Status + Copy + 'static) -> impl IntoElement {
         }
         let mut found = view().flex_row().flex_wrap().gap_x(px(14.0)).gap_y(px(6.0));
         for name in names {
+            // The sessions captured from it, when the queue has any.
+            let sessions = counts
+                .iter()
+                .find(|agent| agent.name == name)
+                .map(|agent| agent.sessions.to_string());
             found = found.child(
                 view()
                     .flex_row()
@@ -183,6 +192,11 @@ fn sources(status: impl Fn() -> Status + Copy + 'static) -> impl IntoElement {
                         text(name)
                             .text_size(px(14.0))
                             .font_weight(FontWeight::MEDIUM),
+                    )
+                    .child(
+                        text(sessions.unwrap_or_default())
+                            .text_size(px(SMALL))
+                            .text_color(look().text_2),
                     ),
             );
         }
@@ -190,70 +204,20 @@ fn sources(status: impl Fn() -> Status + Copy + 'static) -> impl IntoElement {
     }))
 }
 
-/// What is masked before upload. The window has to show it and let it be
-/// changed: a first sign-in masks secrets only, and nobody should have to edit
-/// `config.json` to choose otherwise.
-fn masks(ctl: Controller) -> impl IntoElement {
-    let current = move || {
-        ctl.status
-            .get()
-            .and_then(|status| status.redaction)
-            .unwrap_or_default()
-    };
-    let toggle = move |change: fn(&mut Redaction)| {
-        let mut next = current();
-        change(&mut next);
-        ctl.set_redaction(next);
-    };
-    view().child(section("Masked before upload")).child(
-        view()
-            .child(mask(
-                true,
-                "Secrets such as keys and tokens",
-                "mask-secrets",
-                move || current().secrets,
-                move || toggle(|next| next.secrets = !next.secrets),
-            ))
-            .child(mask(
-                false,
-                "Email addresses",
-                "mask-email",
-                move || current().email_addresses,
-                move || toggle(|next| next.email_addresses = !next.email_addresses),
-            ))
-            .child(mask(
-                false,
-                "Home directory paths",
-                "mask-home",
-                move || current().home_paths,
-                move || toggle(|next| next.home_paths = !next.home_paths),
-            )),
-    )
-}
-
-fn mask(
-    first: bool,
-    label: &'static str,
-    id: &'static str,
-    on: impl Fn() -> bool + Copy + 'static,
-    press: impl Fn() + 'static,
-) -> impl IntoElement {
-    row(first)
-        .child(
-            text(label)
-                .text_size(px(14.0))
-                .font_weight(FontWeight::MEDIUM)
-                .flex_1(),
-        )
-        .child(switch(label, id, on, press))
-}
-
-/// Leaving the window: the web app, or this machine's sign-in.
+/// Leaving the window: settings, the web app, or this machine's sign-in.
 fn footer(ctl: Controller) -> impl IntoElement {
     view()
         .flex_row()
-        .justify_end()
         .gap(px(8.0))
+        .child(button(
+            || "Settings".to_owned(),
+            "open-settings",
+            || false,
+            || true,
+            None,
+            move || ctl.open(Route::Menu),
+        ))
+        .child(view().flex_1())
         .child(button(
             || "Open web app".to_owned(),
             "open-web-app",

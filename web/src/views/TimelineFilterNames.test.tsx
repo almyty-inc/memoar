@@ -32,7 +32,7 @@ describe('the timeline filters', () => {
       />,
     );
 
-    expect(screen.getByLabelText('Filter by source')).toBeInTheDocument();
+    expect(screen.getByLabelText('Filter by agent')).toBeInTheDocument();
     expect(screen.getByLabelText('Filter by project')).toBeInTheDocument();
     expect(screen.getByLabelText('Filter by date')).toBeInTheDocument();
   });

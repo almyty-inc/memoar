@@ -3,7 +3,8 @@ import { Button, plural } from '../../components/ui';
 import type { WireSessionFacets } from '../../lib/api/wire';
 import { sourceLabel } from '../../lib/source-labels';
 import type { Machine, SessionSummary } from '../../lib/types';
-import { workspaceLabel } from '../../lib/workspace';
+import { groupProjects, projectOptions, type ProjectOption, type ProjectPathStats, type ProjectSummary } from '../../lib/project-index';
+import { projectOf } from '../../lib/projects';
 
 export interface Filters {
   source: string;
@@ -56,17 +57,28 @@ export function sourceOptions(machines: Machine[], sessions: SessionSummary[], c
  * older than the loaded page is still offered. Until they arrive, the
  * projects among the loaded sessions stand in.
  */
-export function workspaceOptions(sessions: SessionSummary[], chosen: string, facets?: WireSessionFacets | null): string[] {
-  const workspaces = new Set(facets ? facets.workspaces.map((entry) => entry.path) : sessions.map((session) => session.workspace));
-  for (const session of sessions) workspaces.add(session.workspace);
-  if (chosen !== 'all') workspaces.add(chosen);
-  return [...workspaces].sort();
+export function workspaceOptions(sessions: SessionSummary[], chosen: string, facets?: WireSessionFacets | null, known?: ProjectSummary[] | null): { options: ProjectOption[]; paths: Map<string, string[]> } {
+  if (known) {
+    // The archive's projects: the same names and counts as the sidebar.
+    const options = projectOptions(known, true);
+    if (chosen !== 'all' && !options.some((option) => option.value === chosen)) options.push({ value: chosen, label: projectOf(chosen).name });
+    return { options, paths: new Map(known.map((project) => [project.key, project.paths])) };
+  }
+  const stats = new Map<string, ProjectPathStats>();
+  for (const entry of facets?.workspaces ?? []) stats.set(entry.path, { path: entry.path, sessions: entry.sessions, lastActivityAt: entry.lastUpdatedAt });
+  for (const session of sessions) if (!stats.has(session.workspace)) stats.set(session.workspace, { path: session.workspace, sessions: 0, lastActivityAt: session.updatedAt });
+  const projects = groupProjects([...stats.values()]);
+  // Counts come from the archive only. Counted from a loaded page they would
+  // be too low and read as fact.
+  const options = projectOptions(projects, Boolean(facets));
+  if (chosen !== 'all' && !options.some((option) => option.value === chosen)) options.push({ value: chosen, label: projectOf(chosen).name });
+  return { options, paths: new Map(projects.map((project) => [project.key, project.paths])) };
 }
 
 /** A compact row of plain dropdowns, each with a name a screen reader can say. */
 export function TimelineFilters({ sources, workspaces, filters, onChange, shown }: {
   sources: Array<[string, string]>;
-  workspaces: string[];
+  workspaces: ProjectOption[];
   filters: Filters;
   onChange: (filters: Filters) => void;
   /** How many sessions the archive says match, once it has answered. */
@@ -81,7 +93,7 @@ export function TimelineFilters({ sources, workspaces, filters, onChange, shown 
   return (
     <section className="list-toolbar" aria-label="Session filters">
       {/* Pills with the agent's colour. The active one is solid ink. */}
-      <div className="chips" role="group" aria-label="Filter by source">
+      <div className="chips" role="group" aria-label="Filter by agent">
         <button type="button" className="chip" aria-pressed={filters.source === 'all'} onClick={() => onChange({ ...filters, source: 'all' })}>All</button>
         {sources.map(([value, label]) => (
           <button key={value} type="button" className="chip" aria-pressed={filters.source === value} onClick={() => onChange({ ...filters, source: filters.source === value ? 'all' : value })}>
@@ -93,7 +105,11 @@ export function TimelineFilters({ sources, workspaces, filters, onChange, shown 
         <span className="sr-only">Filter by project</span>
         <select className="select-plain" value={filters.workspace} onChange={(event) => onChange({ ...filters, workspace: event.target.value })}>
           <option value="all">All projects</option>
-          {workspaces.map((value) => <option key={value} value={value}>{workspaceLabel(value)}</option>)}
+          {workspaces.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}{option.count === undefined ? '' : ` (${option.count})`}
+            </option>
+          ))}
         </select>
       </label>
       <label>

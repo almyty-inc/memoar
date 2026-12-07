@@ -137,7 +137,8 @@ export interface JobRecord {
   updatedAt: string;
 }
 
-export type DistillationProviderName = "none" | "anthropic";
+export type { DistillationProviderName } from "../distillation/providers/catalog.js";
+import type { DistillationProviderName } from "../distillation/providers/catalog.js";
 
 /**
  * What an account has before it has chosen anything.
@@ -150,6 +151,7 @@ export function defaultDistillationSettings(now = new Date()): DistillationSetti
     enabled: false,
     provider: "none",
     model: null,
+    baseUrl: null,
     sealedApiKey: null,
     monthlyBudgetCents: 0,
     monthlySpentCents: 0,
@@ -168,6 +170,11 @@ export interface DistillationSettings {
    */
   provider: DistillationProviderName;
   model: string | null;
+  /**
+   * Where requests go. Null means the provider's preset address, and only the
+   * custom OpenAI-compatible provider has no preset.
+   */
+  baseUrl: string | null;
   /**
    * The tenant's own API key, AES-256-GCM sealed. Never leaves the process in
    * this form or any other: the API reports only whether one is set and its

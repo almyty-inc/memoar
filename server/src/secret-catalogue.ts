@@ -31,6 +31,8 @@
  * behind, so a private key is removed before a `private_key=` rule could cut it
  * in half, and the vendor rules claim a token before the generic ones.
  */
+import type { ValueCheck } from "./secret-value.js";
+
 export type SecretCatalogueKind = "api_key" | "jwt" | "private_key" | "credential" | "connection_string";
 
 export interface SecretRule {
@@ -40,6 +42,13 @@ export interface SecretRule {
   kind: SecretCatalogueKind;
   caseInsensitive: boolean;
   pattern: string;
+  /**
+   * What a match's value must look like to be kept. See secret-value.ts. A
+   * rule that names one may also name a `key` group (the key word of an
+   * assignment) or a `user` group (the user of a URL), which the check reads.
+   * Every rule, checked or not, drops an `xxxxx` or "example" placeholder.
+   */
+  valueCheck?: ValueCheck;
 }
 
 /** Anything that can follow `=` or `:` as a value, short of a delimiter, quote or backslash. */
@@ -67,10 +76,12 @@ export const SECRET_CATALOGUE: readonly SecretRule[] = [
   },
   {
     // Anchored on the header name, not on the word `Bearer`, which is English.
+    // `Bearer $TOKEN` and `Bearer <token>` are code and docs, not credentials.
     id: "authorization-header",
     kind: "credential",
     caseInsensitive: true,
     pattern: String.raw`(?:proxy-)?authorization["']?[ \t]*[:=][ \t]*["']?(?:(?:bearer|basic|token|digest)[ \t]+)?(?<secret>${VALUE}+)`,
+    valueCheck: "assigned",
   },
   { id: "aws-access-key-id", kind: "api_key", caseInsensitive: false, pattern: String.raw`\b(?:AKIA|ASIA|ABIA|ACCA|A3T[A-Z0-9])[A-Z0-9]{16}\b` },
   {
@@ -122,7 +133,9 @@ export const SECRET_CATALOGUE: readonly SecretRule[] = [
     id: "generic-sk-key",
     kind: "api_key",
     caseInsensitive: false,
+    // Checked like a value, so `sk-loading-spinner-container` is a class name.
     pattern: String.raw`\bsk[_-][A-Za-z0-9_-]{16,255}`,
+    valueCheck: "assigned",
   },
   {
     id: "jwt",
@@ -134,10 +147,13 @@ export const SECRET_CATALOGUE: readonly SecretRule[] = [
     // Only the password is masked, so the URL still says which database it was.
     // Brackets are excluded, as in every value class here, so a token an
     // earlier rule replaced with a marker is not masked and counted twice.
+    // A password that repeats the user (`postgres:postgres`), is a local
+    // default or is a placeholder is not kept.
     id: "url-credentials",
     kind: "connection_string",
     caseInsensitive: true,
-    pattern: String.raw`\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?|mssql|sqlserver|clickhouse|cockroachdb|https?|s?ftp|smtps?|ldaps?|ssh|git)://[^:/@ \t\r\n"'\\\[\]]{0,256}:(?<secret>[^@/ \t\r\n"'\\\[\]]{1,256})@`,
+    pattern: String.raw`\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?|mssql|sqlserver|clickhouse|cockroachdb|https?|s?ftp|smtps?|ldaps?|ssh|git)://(?<user>[^:/@ \t\r\n"'\\\[\]]{0,256}):(?<secret>[^@/ \t\r\n"'\\\[\]]{1,256})@`,
+    valueCheck: "url-password",
   },
   {
     /*
@@ -148,11 +164,17 @@ export const SECRET_CATALOGUE: readonly SecretRule[] = [
       quote on either side. The value stops before the closing quote, so
       `"k": "v"` stays well-formed JSON. `token` alone is not a key word:
       `"max_tokens": 4096` is accounting, not a credential.
+
+      Most matches in code are not secrets: `apiKey: string`,
+      `password=$DB_PASSWORD`, `secretName: tls-cert`. The value check keeps a
+      match only when its value looks random and its key does not end in a
+      word like `path` or `name`.
     */
     id: "generic-assignment",
     kind: "credential",
     caseInsensitive: true,
-    pattern: String.raw`\b[A-Za-z0-9_.-]{0,64}(?:api[_-]?key|access[_-]?key|(?:auth|access|refresh|bearer|session|api|bot|npm|github|gitlab|gh|slack|hf|pypi)[_-]?token|client[_-]?secret|private[_-]?key|password|passwd|secret)[A-Za-z0-9_.-]{0,40}["']?[ \t]*[:=][ \t]*["']?(?<secret>${VALUE}+)`,
+    pattern: String.raw`\b(?<key>[A-Za-z0-9_.-]{0,64}(?:api[_-]?key|access[_-]?key|(?:auth|access|refresh|bearer|session|api|bot|npm|github|gitlab|gh|slack|hf|pypi)[_-]?token|client[_-]?secret|private[_-]?key|password|passwd|secret)[A-Za-z0-9_.-]{0,40})["']?[ \t]*[:=][ \t]*["']?(?<secret>${VALUE}+)`,
+    valueCheck: "assigned",
   },
 ];
 

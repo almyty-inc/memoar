@@ -1,21 +1,21 @@
 import { useState } from 'react';
-import { Button } from '../components/ui';
+import { Button, CopyButton } from '../components/ui';
 import { memoarApi } from '../lib/api';
+import { agentLabel } from '../lib/source-labels';
 import { MEMORY_DIALECTS, type MemoryConversionBundle, type MemoryDialect, type MemoryDocument } from '../lib/types';
 
 /**
- * Porting one tool's standing instructions into another's dialect.
+ * Copy to another agent: the same instructions, at the file the other agent
+ * reads.
  *
- * The same text at the other tool's path — nothing rewritten, no frontmatter
- * invented, no model involved. What this panel shows is what *would* be
- * written: the paths, and which of your files went into each one. Writing it
- * onto a machine is `memoar memory convert --here`, deliberately, because that
- * is a change to somebody's disk and it belongs where the disk is.
+ * The text is copied as it is. Nothing is rewritten, no frontmatter is
+ * invented and no model is involved. The panel shows what would be written
+ * and where, and the command that writes it on a machine, because writing to
+ * somebody's disk belongs on that machine.
  *
- * Every dialect is offered rather than only the ones with a file in this scope.
- * Which tools have a user-wide file and which only a project one is the
- * server's table; keeping a copy of it here would be a fourth place for it to
- * drift, and the refusal the archive sends back says exactly what is missing.
+ * Every agent is offered rather than only the ones with a file in this scope.
+ * Which agents have a user-wide file and which only a project one is the
+ * server's table, and the refusal it sends back says exactly what is missing.
  */
 export function MemoryConvertPanel({ document }: { document: MemoryDocument }) {
   const [source, setSource] = useState(document.readers[0] ?? 'claude-code');
@@ -36,39 +36,37 @@ export function MemoryConvertPanel({ document }: { document: MemoryDocument }) {
         ...(document.workspacePath ? { workspacePath: document.workspacePath } : {}),
       }));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'That conversion could not be prepared');
+      setError(cause instanceof Error ? cause.message : 'The copy could not be prepared');
     } finally {
       setBusy(false);
     }
   };
 
+  const command = bundle ? `memoar memory convert --source ${bundle.source} --target ${bundle.target} --scope ${bundle.scope} --here` : '';
+
   return (
     <div className="memory-convert">
-      <h3>Port to another tool</h3>
+      <h3>Copy to another agent</h3>
       <p className="meta">
-        The same text, at the path {target} reads. Nothing is rewritten and nothing is written to
-        a machine here.
+        The same text, saved where {agentLabel(target)} looks for it. Nothing is rewritten. Run the command
+        shown on the machine where the file should go.
       </p>
       <div className="memory-convert-controls">
         <label>
-          From
-          <select value={source} onChange={(event) => setSource(event.target.value)} aria-label="Convert from">
-            {document.readers.map((reader) => <option key={reader} value={reader}>{reader}</option>)}
+          Read by
+          <select value={source} onChange={(event) => setSource(event.target.value)} aria-label="Copy from agent">
+            {document.readers.map((reader) => <option key={reader} value={reader}>{agentLabel(reader)}</option>)}
           </select>
         </label>
         <label>
-          To
-          <select
-            value={target}
-            onChange={(event) => setTarget(event.target.value as MemoryDialect)}
-            aria-label="Convert to"
-          >
+          Copy to
+          <select value={target} onChange={(event) => setTarget(event.target.value as MemoryDialect)} aria-label="Copy to agent">
             {MEMORY_DIALECTS.filter((dialect) => dialect !== source)
-              .map((dialect) => <option key={dialect} value={dialect}>{dialect}</option>)}
+              .map((dialect) => <option key={dialect} value={dialect}>{agentLabel(dialect)}</option>)}
           </select>
         </label>
         <Button size="sm" onClick={() => void preview()} disabled={busy}>
-          {busy ? 'Preparing' : 'Show the port'}
+          {busy ? 'Preparing' : `Copy to ${agentLabel(target)}`}
         </Button>
       </div>
 
@@ -89,9 +87,7 @@ export function MemoryConvertPanel({ document }: { document: MemoryDocument }) {
               </li>
             ))}
           </ul>
-          <p className="memory-convert-command">
-            <code>memoar memory convert --source {bundle.source} --target {bundle.target} --scope {bundle.scope} --here</code>
-          </p>
+          <div className="command"><code>{command}</code><CopyButton value={command} label="Copy command" /></div>
         </div>
       ) : null}
     </div>

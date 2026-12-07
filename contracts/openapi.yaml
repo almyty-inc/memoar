@@ -17,6 +17,12 @@ tags:
   - name: Convert
   - name: Machines
   - name: MCP
+  - name: OAuth
+    description: >-
+      OAuth 2.1 for the remote MCP endpoint, per the MCP authorization
+      specification 2025-11-25. A connector discovers it from the
+      WWW-Authenticate header on /mcp, registers itself, and sends the person
+      to a consent page in the web app.
   - name: Operations
 paths:
   /ingest/unparsed:
@@ -595,11 +601,23 @@ paths:
     get:
       tags: [Sessions]
       operationId: listSessions
+      description: >-
+        Sessions by last activity, newest first. A sub-agent session whose
+        parent is archived, and an earlier part of a conversation that was
+        continued in a later session, are left out of the list and of its
+        total. They are reached through `GET /sessions/{sessionId}/related`.
       parameters:
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Limit'
         - { name: agent, in: query, schema: { type: string } }
-        - { name: workspace, in: query, schema: { type: string } }
+        - name: workspace
+          in: query
+          description: >-
+            Repeatable. A session matches when its workspace path contains any
+            one of the values, compared case-insensitively.
+          style: form
+          explode: true
+          schema: { type: array, items: { type: string } }
         - { name: machineId, in: query, schema: { $ref: '#/components/schemas/Uuid' } }
         - { name: model, in: query, schema: { type: string } }
         - { name: from, in: query, schema: { type: string, format: date-time } }
@@ -637,6 +655,44 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/SessionFacets' }
+  /sessions/{sessionId}/related:
+    get:
+      tags: [Sessions]
+      operationId: getRelatedSessions
+      description: >-
+        The sessions around one. `chain` is every part of its conversation,
+        oldest first and including the session itself, when the context ran
+        out and the conversation went on in a new session. `subagents` are
+        the sessions it ran, such as Claude Code subagents and Codex approval
+        reviews, in the order they started.
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+      responses:
+        '200':
+          description: The conversation's parts and the session's sub-agents
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RelatedSessions' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+  /sessions/{sessionId}/stats:
+    get:
+      tags: [Sessions]
+      operationId: getSessionStats
+      description: >-
+        Figures about the whole session, computed over every turn without
+        sending its text: prompts, tool calls, compactions, files written,
+        active time and a 24-bucket activity strip. Active time leaves out
+        every pause longer than 30 minutes, as `durationMinutes` on a summary
+        does.
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+      responses:
+        '200':
+          description: Session figures
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionStats' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
   /sessions/{sessionId}/export:
     get:
       tags: [Sessions]
@@ -839,7 +895,98 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Collection' }
+  /collections/{collectionId}:
+    patch:
+      tags: [Collections]
+      operationId: updateCollection
+      description: Renames a collection or changes its description. An empty description clears it. Omitted fields stay as they are.
+      parameters:
+        - $ref: '#/components/parameters/CollectionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { name: { type: string, minLength: 1, maxLength: 200 }, description: { type: string, maxLength: 2000 } } }
+      responses:
+        '200':
+          description: Collection updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Collection' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+    delete:
+      tags: [Collections]
+      operationId: deleteCollection
+      description: Deletes a collection and its memberships. The sessions in it are not deleted.
+      parameters:
+        - $ref: '#/components/parameters/CollectionId'
+      responses:
+        '204': { description: Collection deleted }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+  /projects:
+    get:
+      tags: [Projects]
+      operationId: listProjects
+      description: >-
+        Every workspace path the archive holds sessions from, most recent
+        activity first, and the project overrides stored for this account. The
+        server does not group paths into projects. The client derives project
+        keys from paths and applies the overrides.
+      responses:
+        '200':
+          description: Workspace paths and project overrides
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProjectList' }
+  /projects/{key}:
+    patch:
+      tags: [Projects]
+      operationId: updateProject
+      description: >-
+        Creates or changes the override for one project. Fields left out keep
+        their value. Aliases in addAliases are added, then those in
+        removeAliases are removed.
+      parameters:
+        - name: key
+          in: path
+          required: true
+          description: The client's project key, URL-encoded.
+          schema: { type: string, minLength: 1, maxLength: 512 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProjectPatch' }
+      responses:
+        '200':
+          description: The override as stored
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProjectOverride' }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
   /collections/{collectionId}/sessions:
+    post:
+      tags: [Collections]
+      operationId: addSessionsToCollection
+      description: Adds several sessions in one write. Sessions already in the collection stay once. Ids the caller cannot read are skipped.
+      parameters:
+        - $ref: '#/components/parameters/CollectionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sessionIds]
+              properties:
+                sessionIds: { type: array, minItems: 1, maxItems: 500, items: { $ref: '#/components/schemas/Uuid' } }
+      responses:
+        '200':
+          description: The collection after the additions
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Collection' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
     get:
       tags: [Collections]
       operationId: listCollectionSessions
@@ -997,6 +1144,155 @@ paths:
               schema: { $ref: '#/components/schemas/SessionSummary' }
         '403': { $ref: '#/components/responses/ProblemResponse' }
         '404': { $ref: '#/components/responses/ProblemResponse' }
+  /sharing/public:
+    get:
+      tags: [Sharing]
+      operationId: listPublicShares
+      description: The caller's public session pages, newest first, with view counts. The snapshots themselves are not listed.
+      responses:
+        '200':
+          description: Public pages
+          content:
+            application/json:
+              schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/PublicShare' } } } }
+    post:
+      tags: [Sharing]
+      operationId: publishSession
+      description: >-
+        Publishes a snapshot of one session at /s/{slug}, readable by anyone
+        with the link and no account. Requires a completed redaction review of
+        the session as it is now. The snapshot is masked by the review and the
+        tenant's redaction settings, then filtered by the options. Turns added
+        later do not appear until the owner takes a new snapshot.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/PublicShareOptions'
+                - type: object
+                  required: [sessionId, redactionReviewId]
+                  properties:
+                    sessionId: { $ref: '#/components/schemas/Uuid' }
+                    redactionReviewId: { $ref: '#/components/schemas/Uuid' }
+                    expiresAt: { type: [string, 'null'], format: date-time }
+      responses:
+        '201':
+          description: Published
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublicShare' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/RedactionReviewRequired' }
+  /sharing/public/preview:
+    post:
+      tags: [Sharing]
+      operationId: previewPublicShare
+      description: The page exactly as a visitor would see it with these options. Nothing is stored and nothing leaves the account.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/PublicShareOptions'
+                - type: object
+                  required: [sessionId]
+                  properties:
+                    sessionId: { $ref: '#/components/schemas/Uuid' }
+      responses:
+        '200':
+          description: The page a visitor would see
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublicSessionView' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+  /sharing/public/{shareId}/snapshot:
+    post:
+      tags: [Sharing]
+      operationId: refreshPublicShare
+      description: Takes the snapshot again with the given options, which default to the current ones. Requires a completed review of the session as it is now.
+      parameters:
+        - { name: shareId, in: path, required: true, schema: { $ref: '#/components/schemas/Uuid' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/PublicShareOptions'
+                - type: object
+                  required: [redactionReviewId]
+                  properties:
+                    redactionReviewId: { $ref: '#/components/schemas/Uuid' }
+                    expiresAt: { type: [string, 'null'], format: date-time }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublicShare' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/RedactionReviewRequired' }
+  /sharing/public/{shareId}:
+    delete:
+      tags: [Sharing]
+      operationId: unpublishPublicShare
+      description: The link stops working at once and the snapshot is deleted.
+      parameters:
+        - { name: shareId, in: path, required: true, schema: { $ref: '#/components/schemas/Uuid' } }
+      responses:
+        '204': { description: Unpublished }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+  /public/sessions/{slug}:
+    get:
+      tags: [Sharing]
+      operationId: readPublicSession
+      description: >-
+        Public, unauthenticated read of a published session page. Rate limited
+        per address (MEMOAR_PUBLIC_RATE_LIMIT, 60 a minute by default). Serves
+        only the published snapshot. Unknown, unpublished and expired pages are
+        the same 404. Each read counts one view. Always sent with
+        X-Robots-Tag noindex: the web page decides indexing from allowIndexing.
+      security: []
+      parameters:
+        - { name: slug, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: The published page
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PublicSessionView'
+                  - type: object
+                    required: [publishedAt, allowIndexing]
+                    properties:
+                      publishedAt: { type: string, format: date-time }
+                      allowIndexing: { type: boolean }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '429': { $ref: '#/components/responses/ProblemResponse' }
+  /public/sessions/{slug}/card:
+    get:
+      tags: [Sharing]
+      operationId: readPublicSessionCard
+      description: >-
+        A small HTML page with Open Graph and Twitter tags for one published
+        session, for link-preview crawlers that do not run scripts. It
+        redirects a browser to the web page. Sent with X-Robots-Tag noindex
+        unless the owner allowed indexing. Same limits and 404s as the JSON read.
+      security: []
+      parameters:
+        - { name: slug, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Preview page
+          content:
+            text/html:
+              schema: { type: string }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '429': { $ref: '#/components/responses/ProblemResponse' }
   /convert:
     post:
       tags: [Convert]
@@ -1404,8 +1700,17 @@ paths:
               type: object
               properties:
                 enabled: { type: boolean }
-                provider: { type: string, enum: [none, anthropic] }
+                provider: { $ref: '#/components/schemas/DistillationProviderName' }
                 model: { type: string, nullable: true }
+                baseUrl:
+                  type: string
+                  nullable: true
+                  format: uri
+                  maxLength: 500
+                  description: >-
+                    Omit to leave it as stored, send null for the provider's
+                    preset address. Changing provider without sending baseUrl,
+                    model or apiKey resets each of them.
                 apiKey:
                   type: string
                   nullable: true
@@ -1438,6 +1743,41 @@ paths:
         '404': { $ref: '#/components/responses/ProblemResponse' }
         '409':
           description: Distillation is not opted in, or the estimated cost exceeds the remaining monthly budget
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /distillation/sessions/{sessionId}/proposals:
+    post:
+      tags: [Distillation]
+      operationId: proposeMemoryFacts
+      description: >
+        Runs the account's provider on one session, or on a span of its turns,
+        and returns draft facts for a person to review. Nothing is saved. Spends
+        the monthly budget like runDistillation.
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                turnStart: { type: integer, minimum: 0 }
+                turnEnd: { type: integer, minimum: 0 }
+      responses:
+        '200':
+          description: Draft facts
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DistillationProposal' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409':
+          description: >
+            Distillation is not opted in (distillation_not_opted_in), no provider
+            is configured (distillation_provider_unconfigured), the estimate
+            exceeds the budget (distillation_cost_cap_exceeded), or the provider
+            failed (distillation_failed)
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/Problem' }
@@ -1474,6 +1814,73 @@ paths:
                   format: { type: string, enum: [claude, agents] }
                   markdown: { type: string }
                   noteCount: { type: integer }
+  /distillation/models:
+    post:
+      tags: [Distillation]
+      operationId: listDistillationModels
+      description: >-
+        Asks a provider for the models it offers, before or after its settings
+        are saved. A POST because the body can carry a key. With apiKey absent
+        the stored key is used when provider is the stored provider.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DistillationConnection' }
+      responses:
+        '200':
+          description: The models the provider lists
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [models]
+                properties:
+                  models:
+                    type: array
+                    items:
+                      type: object
+                      required: [id]
+                      properties:
+                        id: { type: string }
+                        label: { type: string }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '502':
+          description: The provider refused or could not be reached. detail says why in plain words.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /distillation/test:
+    post:
+      tags: [Distillation]
+      operationId: testDistillationConnection
+      description: >-
+        Sends one tiny request to a provider. With a model it asks that model
+        for a one-word answer. Without one it lists the models. A failure is a
+        200 with ok false and the provider's error in plain words.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/DistillationConnection' }
+                - type: object
+                  properties:
+                    model: { type: string, nullable: true, maxLength: 200 }
+      responses:
+        '200':
+          description: Whether the provider answered, and what it said
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, message]
+                properties:
+                  ok: { type: boolean }
+                  message: { type: string }
+                  model: { type: string }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
   /machines:
     get:
       tags: [Machines]
@@ -1648,6 +2055,318 @@ paths:
                   expiresAt: { type: string, format: date-time }
                   scopes: { type: array, items: { type: string } }
         '403': { $ref: '#/components/responses/ProblemResponse' }
+  /mcp:
+    post:
+      tags: [MCP]
+      operationId: mcpStreamableHttp
+      security: [{ bearerAuth: [] }, { apiKey: [] }]
+      description: >-
+        The remote MCP endpoint (Streamable HTTP, JSON-RPC). Served at /v1/mcp
+        and, unchanged, at /mcp outside the prefix. Takes an API key holding
+        mcp:use in X-Memoar-Key, a handshake token, or an OAuth access token
+        from /oauth/token whose audience is this endpoint. A refused request
+        carries a WWW-Authenticate challenge naming the Protected Resource
+        Metadata for the path used (RFC 9728 section 5.1).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: 'A JSON-RPC 2.0 request, notification or response.' }
+      responses:
+        '200':
+          description: The JSON-RPC response
+          content:
+            application/json:
+              schema: { type: object }
+        '202': { description: A notification or response was accepted }
+        '401':
+          description: No valid credential
+          headers:
+            WWW-Authenticate:
+              description: 'Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource/v1/mcp", scope="mcp:use archive:write", with error="invalid_token" when a credential was presented'
+              schema: { type: string }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '403':
+          description: The credential lacks mcp:use (WWW-Authenticate carries error="insufficient_scope")
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { description: MCP rate limit exceeded, as a JSON-RPC error }
+  /.well-known/oauth-protected-resource:
+    servers: [{ url: http://localhost:4000, description: Served at the origin root, outside /v1 }]
+    get:
+      tags: [OAuth]
+      operationId: getProtectedResourceMetadata
+      security: []
+      description: >-
+        Protected Resource Metadata (RFC 9728) for the documented MCP address,
+        /v1/mcp. Any origin may read it.
+      responses:
+        '200':
+          description: The metadata document
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProtectedResourceMetadata' }
+  /.well-known/oauth-protected-resource/v1/mcp:
+    servers: [{ url: http://localhost:4000, description: Served at the origin root, outside /v1 }]
+    get:
+      tags: [OAuth]
+      operationId: getProtectedResourceMetadataV1Mcp
+      security: []
+      description: Protected Resource Metadata for /v1/mcp, the document the challenge on /v1/mcp names.
+      responses:
+        '200':
+          description: The metadata document
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProtectedResourceMetadata' }
+  /.well-known/oauth-protected-resource/mcp:
+    servers: [{ url: http://localhost:4000, description: Served at the origin root, outside /v1 }]
+    get:
+      tags: [OAuth]
+      operationId: getProtectedResourceMetadataMcp
+      security: []
+      description: Protected Resource Metadata for /mcp, the document the challenge on /mcp names.
+      responses:
+        '200':
+          description: The metadata document
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProtectedResourceMetadata' }
+  /.well-known/oauth-authorization-server:
+    servers: [{ url: http://localhost:4000, description: Served at the origin root, outside /v1 }]
+    get:
+      tags: [OAuth]
+      operationId: getAuthorizationServerMetadata
+      security: []
+      description: Authorization Server Metadata (RFC 8414). The issuer is the API origin (MEMOAR_PUBLIC_URL).
+      responses:
+        '200':
+          description: The metadata document
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthorizationServerMetadata' }
+  /oauth/register:
+    post:
+      tags: [OAuth]
+      operationId: registerOAuthClient
+      security: []
+      description: >-
+        Dynamic Client Registration (RFC 7591). Redirect URIs must use https,
+        or http to localhost, 127.0.0.1 or [::1]. Unknown metadata is ignored.
+        A client registering token_endpoint_auth_method none gets no secret.
+        Counted per address against MEMOAR_REGISTRATION_RATE_LIMIT (30 per ten
+        minutes by default). Errors use the RFC 7591 shape, not problem+json.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OAuthClientRegistrationRequest' }
+      responses:
+        '201':
+          description: The registered client
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OAuthClientRegistration' }
+        '400':
+          description: invalid_redirect_uri or invalid_client_metadata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OAuthErrorResponse' }
+        '429': { $ref: '#/components/responses/ProblemResponse' }
+  /oauth/authorize:
+    get:
+      tags: [OAuth]
+      operationId: authorizeOAuthClient
+      security: []
+      description: >-
+        The authorization endpoint (authorization code grant with PKCE). On a
+        valid request it redirects to the web app's /oauth/consent page. An
+        unknown client_id or unregistered redirect_uri is answered here with
+        400 and never redirected. Every other error redirects to redirect_uri
+        with error, error_description, state and iss.
+      parameters:
+        - { name: response_type, in: query, required: true, schema: { type: string, enum: [code] } }
+        - { name: client_id, in: query, required: true, schema: { type: string } }
+        - { name: redirect_uri, in: query, required: false, schema: { type: string, format: uri }, description: 'Optional only when the client registered exactly one. A loopback URI may use any port.' }
+        - { name: code_challenge, in: query, required: true, schema: { type: string, pattern: '^[A-Za-z0-9_-]{43}$' } }
+        - { name: code_challenge_method, in: query, required: true, schema: { type: string, enum: [S256] } }
+        - { name: state, in: query, required: false, schema: { type: string } }
+        - { name: scope, in: query, required: false, schema: { type: string }, description: 'Space-separated subset of mcp:use archive:write. mcp:use is always granted. offline_access is accepted and ignored: refresh tokens go to every client that registered the refresh_token grant.' }
+        - { name: resource, in: query, required: false, schema: { type: string, format: uri }, description: 'RFC 8707. The MCP endpoint, /v1/mcp or /mcp on this origin, or the origin itself. Defaults to /v1/mcp.' }
+      responses:
+        '302': { description: To the consent page, or back to redirect_uri with an error }
+        '400':
+          description: Unknown client or redirect URI
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OAuthErrorResponse' }
+  /oauth/token:
+    post:
+      tags: [OAuth]
+      operationId: requestOAuthToken
+      security: []
+      description: >-
+        The token endpoint. authorization_code requires the PKCE code_verifier
+        and spends the code once. A second use of a code revokes the grant it
+        produced. refresh_token rotates the refresh token on every use, and a
+        retired one presented again revokes the grant. Access tokens last an
+        hour, carry mcp:use (plus archive:write when granted), are bound to the
+        MCP resource, and open /mcp and nothing else. Clients authenticate as
+        they registered: client_id alone (none), client_secret in the body, or
+        HTTP Basic. Errors use the RFC 6749 shape.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: '#/components/schemas/OAuthTokenRequest' }
+      responses:
+        '200':
+          description: Tokens
+          headers:
+            Cache-Control: { schema: { type: string, enum: [no-store] } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OAuthTokenResponse' }
+        '400':
+          description: invalid_request, invalid_grant, invalid_scope, invalid_target, unauthorized_client or unsupported_grant_type
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OAuthErrorResponse' }
+        '401':
+          description: invalid_client
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OAuthErrorResponse' }
+  /oauth/revoke:
+    post:
+      tags: [OAuth]
+      operationId: revokeOAuthToken
+      security: []
+      description: >-
+        Token revocation (RFC 7009). Revoking a refresh or access token
+        disconnects the app it was issued to. Answers 200 for a token it does
+        not know.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string }
+                token_type_hint: { type: string, enum: [access_token, refresh_token] }
+                client_id: { type: string }
+                client_secret: { type: string }
+      responses:
+        '200': { description: Revoked, or nothing to revoke }
+        '401':
+          description: invalid_client
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OAuthErrorResponse' }
+  /oauth/requests/{handle}:
+    get:
+      tags: [OAuth]
+      operationId: getOAuthConsentRequest
+      description: >-
+        What is asking for access, for the web app's consent page. Answered for
+        a signed-in browser session only (code browser_session_required).
+      parameters:
+        - { name: handle, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: The pending request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OAuthConsentRequest' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404':
+          description: No such request (code oauth_request_unknown)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '409':
+          description: Already answered (code oauth_request_used)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '410':
+          description: Expired after ten minutes (code oauth_request_expired)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+  /oauth/requests/{handle}/decision:
+    post:
+      tags: [OAuth]
+      operationId: decideOAuthConsentRequest
+      description: >-
+        Approves or denies a pending request from a signed-in browser session.
+        Approving binds it to the caller's account and tenant. The answer says
+        where to send the browser: the client's redirect URI with a code valid
+        for two minutes, or with error=access_denied. Answers with the same
+        problems as GET /oauth/requests/{handle}.
+      parameters:
+        - { name: handle, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [approve]
+              properties:
+                approve: { type: boolean }
+      responses:
+        '200':
+          description: Where to send the browser
+          content:
+            application/json:
+              schema: { type: object, required: [redirectTo], properties: { redirectTo: { type: string, format: uri } } }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { $ref: '#/components/responses/ProblemResponse' }
+        '410': { $ref: '#/components/responses/ProblemResponse' }
+  /oauth/apps:
+    get:
+      tags: [OAuth]
+      operationId: listConnectedApps
+      description: The apps this account connected over OAuth and has not revoked, newest first. Browser sessions only.
+      responses:
+        '200':
+          description: Connected apps
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/ConnectedApp' } }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+  /oauth/apps/{appId}:
+    delete:
+      tags: [OAuth]
+      operationId: revokeConnectedApp
+      description: Disconnects an app. Its access tokens stop working on their next use and its refresh tokens are refused. Browser sessions only.
+      parameters:
+        - { name: appId, in: path, required: true, schema: { $ref: '#/components/schemas/Uuid' } }
+      responses:
+        '204': { description: Revoked }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404':
+          description: No live app of this account has this id (code oauth_grant_unknown)
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
   /memory:
     get:
       tags: [Memory]
@@ -1787,6 +2506,70 @@ paths:
               schema: { $ref: '#/components/schemas/MemoryDocument' }
         '404': { description: No such memory document }
         '409': { $ref: '#/components/responses/ProblemResponse' }
+  /memory/facts:
+    get:
+      tags: [Memory]
+      operationId: listMemoryFacts
+      summary: Facts saved from sessions, newest first
+      description: >
+        A fact is a session note with markdown in it, whether distillation, a
+        person or an agent over save_note wrote it. Each is joined to the title
+        and project of the session it cites.
+      parameters:
+        - { name: workspace, in: query, required: false, schema: { type: string, maxLength: 4096 } }
+      responses:
+        '200':
+          description: Facts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/MemoryFact' } }
+    post:
+      tags: [Memory]
+      operationId: createMemoryFact
+      summary: Save a fact, cited to the session it came from
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MemoryFactWrite' }
+      responses:
+        '201':
+          description: The saved fact
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MemoryFact' }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+  /memory/facts/{factId}:
+    patch:
+      tags: [Memory]
+      operationId: updateMemoryFact
+      parameters:
+        - { name: factId, in: path, required: true, schema: { $ref: '#/components/schemas/Uuid' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MemoryFactUpdate' }
+      responses:
+        '200':
+          description: The edited fact
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MemoryFact' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+    delete:
+      tags: [Memory]
+      operationId: deleteMemoryFact
+      parameters:
+        - { name: factId, in: path, required: true, schema: { $ref: '#/components/schemas/Uuid' } }
+      responses:
+        '204': { description: Deleted }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
 security:
   - bearerAuth: []
 components:
@@ -1942,6 +2725,105 @@ components:
       required: [deviceCode]
       properties:
         deviceCode: { type: string, minLength: 1, maxLength: 256 }
+    ProtectedResourceMetadata:
+      type: object
+      required: [resource, authorization_servers, scopes_supported, bearer_methods_supported]
+      properties:
+        resource: { type: string, format: uri }
+        authorization_servers: { type: array, items: { type: string, format: uri } }
+        scopes_supported: { type: array, items: { type: string, enum: ['mcp:use', 'archive:write'] } }
+        bearer_methods_supported: { type: array, items: { type: string, enum: [header] } }
+        resource_name: { type: string }
+    AuthorizationServerMetadata:
+      type: object
+      required: [issuer, authorization_endpoint, token_endpoint, registration_endpoint, response_types_supported, code_challenge_methods_supported]
+      properties:
+        issuer: { type: string, format: uri }
+        authorization_endpoint: { type: string, format: uri }
+        token_endpoint: { type: string, format: uri }
+        registration_endpoint: { type: string, format: uri }
+        revocation_endpoint: { type: string, format: uri }
+        scopes_supported: { type: array, items: { type: string } }
+        response_types_supported: { type: array, items: { type: string, enum: [code] } }
+        response_modes_supported: { type: array, items: { type: string } }
+        grant_types_supported: { type: array, items: { type: string, enum: [authorization_code, refresh_token] } }
+        token_endpoint_auth_methods_supported: { type: array, items: { type: string, enum: [none, client_secret_post, client_secret_basic] } }
+        revocation_endpoint_auth_methods_supported: { type: array, items: { type: string } }
+        code_challenge_methods_supported: { type: array, items: { type: string, enum: [S256] } }
+        authorization_response_iss_parameter_supported: { type: boolean }
+    OAuthClientRegistrationRequest:
+      type: object
+      required: [redirect_uris]
+      properties:
+        redirect_uris: { type: array, minItems: 1, maxItems: 10, items: { type: string, format: uri, maxLength: 2000 } }
+        client_name: { type: string, maxLength: 200 }
+        client_uri: { type: string, format: uri, description: 'Kept only when https.' }
+        token_endpoint_auth_method: { type: string, enum: [none, client_secret_post, client_secret_basic], default: client_secret_basic }
+        grant_types: { type: array, items: { type: string, enum: [authorization_code, refresh_token] }, description: 'Defaults to both.' }
+        response_types: { type: array, items: { type: string, enum: [code] } }
+        scope: { type: string, description: 'Space-separated subset of mcp:use archive:write.' }
+    OAuthClientRegistration:
+      type: object
+      required: [client_id, client_id_issued_at, client_name, redirect_uris, grant_types, response_types, token_endpoint_auth_method, scope]
+      properties:
+        client_id: { type: string }
+        client_secret: { type: string, description: 'Only for a confidential client. Shown once.' }
+        client_secret_expires_at: { type: integer, description: '0: the secret does not expire.' }
+        client_id_issued_at: { type: integer }
+        client_name: { type: string }
+        client_uri: { type: string, format: uri }
+        redirect_uris: { type: array, items: { type: string, format: uri } }
+        grant_types: { type: array, items: { type: string } }
+        response_types: { type: array, items: { type: string } }
+        token_endpoint_auth_method: { type: string }
+        scope: { type: string }
+    OAuthTokenRequest:
+      type: object
+      required: [grant_type]
+      properties:
+        grant_type: { type: string, enum: [authorization_code, refresh_token] }
+        code: { type: string }
+        redirect_uri: { type: string, format: uri }
+        code_verifier: { type: string, minLength: 43, maxLength: 128 }
+        refresh_token: { type: string }
+        client_id: { type: string }
+        client_secret: { type: string }
+        resource: { type: string, format: uri }
+        scope: { type: string, description: 'On refresh, may only narrow the granted scopes.' }
+    OAuthTokenResponse:
+      type: object
+      required: [access_token, token_type, expires_in, scope]
+      properties:
+        access_token: { type: string }
+        token_type: { type: string, enum: [Bearer] }
+        expires_in: { type: integer, description: 'Seconds. 3600.' }
+        refresh_token: { type: string, description: 'Present when the client registered the refresh_token grant. Rotates on every use and lasts 30 days unused.' }
+        scope: { type: string }
+    OAuthErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+        error_description: { type: string }
+    OAuthConsentRequest:
+      type: object
+      required: [clientName, clientUri, redirectHost, scopes, expiresAt]
+      properties:
+        clientName: { type: string, description: 'Self-declared by the client at registration.' }
+        clientUri: { type: [string, 'null'], format: uri }
+        redirectHost: { type: string, description: 'The host the answer is sent to.' }
+        scopes: { type: array, items: { type: string, enum: ['mcp:use', 'archive:write'] } }
+        expiresAt: { type: string, format: date-time }
+    ConnectedApp:
+      type: object
+      required: [id, clientName, clientUri, scopes, connectedAt, lastUsedAt]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        clientName: { type: string }
+        clientUri: { type: [string, 'null'], format: uri }
+        scopes: { type: array, items: { type: string } }
+        connectedAt: { type: string, format: date-time }
+        lastUsedAt: { type: [string, 'null'], format: date-time }
     AuthMethods:
       type: object
       required: [password, signup, oauth]
@@ -2051,13 +2933,44 @@ components:
         workspace: { type: string }
         branch: { type: string }
         model: { type: string }
-        updatedAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time, description: 'When the first turn was taken.' }
+        updatedAt: { type: string, format: date-time, description: 'When the last turn was taken. The list is ordered by it.' }
         turnCount: { type: integer }
         tokenCount: { type: integer, minimum: 0 }
-        durationMinutes: { type: integer, minimum: 0 }
+        durationMinutes:
+          type: integer
+          minimum: 0
+          description: >-
+            Active minutes: the gaps between consecutive turns added up, each
+            gap counted only when it is 30 minutes or shorter. Not the span
+            from the first turn to the last, which counts every night a
+            session stayed open.
         redactionStatus: { type: string, enum: [clear, findings, reviewed] }
         score: { type: number }
         highlight: { type: string }
+        parentSessionId:
+          $ref: '#/components/schemas/Uuid'
+          description: The archived session that ran this one as a sub-agent.
+        continuesSessionId:
+          $ref: '#/components/schemas/Uuid'
+          description: The archived session this one continues after the context ran out.
+        continuedBySessionId:
+          $ref: '#/components/schemas/Uuid'
+          description: The archived session that continues this one.
+        subagentCount: { type: integer, minimum: 1, description: 'Archived sub-agent sessions this one ran.' }
+        compactionCount:
+          type: integer
+          minimum: 1
+          description: >-
+            How often the conversation's context was compacted up to this
+            session: the compaction markers inside it, plus one for each
+            earlier part archived as a session of its own.
+    RelatedSessions:
+      type: object
+      required: [chain, subagents]
+      properties:
+        chain: { type: array, items: { $ref: '#/components/schemas/SessionSummary' }, description: 'Oldest first, including the session asked about.' }
+        subagents: { type: array, items: { $ref: '#/components/schemas/SessionSummary' }, description: 'In the order they started.' }
     SessionPage:
       type: object
       required: [items, total, nextCursor]
@@ -2101,6 +3014,68 @@ components:
               path: { type: string, minLength: 1 }
               sessions: { type: integer, minimum: 1 }
               lastUpdatedAt: { type: string, format: date-time }
+    SessionStats:
+      type: object
+      description: >-
+        A turn counts as a compaction when a text or system block says the
+        context was compacted or it holds a compaction marker block, and
+        otherwise as a user prompt when it is a user turn with non-empty text.
+        Active time sums the gaps between consecutive turns that are 30
+        minutes or shorter, the same rule as `durationMinutes`. Activity splits first to last
+        turn into 24 equal buckets.
+      required: [turns, userPrompts, toolCalls, compactions, filesTouched, firstTurnAt, lastTurnAt, spanMinutes, activeMinutes, tokens, models, activity]
+      properties:
+        turns: { type: integer, minimum: 0 }
+        userPrompts: { type: integer, minimum: 0 }
+        toolCalls: { type: integer, minimum: 0 }
+        compactions: { type: integer, minimum: 0 }
+        filesTouched: { type: integer, minimum: 0, description: 'Distinct files named by writing tool calls and diff blocks.' }
+        firstTurnAt: { type: [string, 'null'], format: date-time }
+        lastTurnAt: { type: [string, 'null'], format: date-time }
+        spanMinutes: { type: integer, minimum: 0 }
+        activeMinutes: { type: integer, minimum: 0 }
+        tokens:
+          type: object
+          required: [input, output, cacheRead]
+          properties:
+            input: { type: integer, minimum: 0 }
+            output: { type: integer, minimum: 0 }
+            cacheRead: { type: integer, minimum: 0 }
+        models: { type: array, items: { type: string }, description: 'In order of first appearance.' }
+        activity: { type: array, items: { type: integer, minimum: 0 }, minItems: 24, maxItems: 24 }
+    ProjectPath:
+      type: object
+      required: [path, sessions, lastActivityAt, agents, tokenCount, branches]
+      properties:
+        path: { type: string }
+        sessions: { type: integer, minimum: 1 }
+        lastActivityAt: { type: string, format: date-time }
+        agents: { type: array, items: { type: string }, description: 'Source tools that captured sessions here.' }
+        tokenCount: { type: integer, minimum: 0, description: 'Input plus output tokens across these sessions.' }
+        branches: { type: array, items: { type: string }, description: 'Distinct non-empty branches.' }
+    ProjectOverride:
+      type: object
+      required: [key, aliases, hidden, updatedAt]
+      properties:
+        key: { type: string, minLength: 1, maxLength: 512 }
+        displayName: { type: string, minLength: 1, maxLength: 120 }
+        aliases: { type: array, items: { type: string }, maxItems: 200 }
+        hidden: { type: boolean }
+        updatedAt: { type: string, format: date-time }
+    ProjectList:
+      type: object
+      required: [paths, overrides]
+      properties:
+        paths: { type: array, items: { $ref: '#/components/schemas/ProjectPath' }, description: 'Most recent activity first.' }
+        overrides: { type: array, items: { $ref: '#/components/schemas/ProjectOverride' } }
+    ProjectPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        displayName: { type: [string, 'null'], minLength: 1, maxLength: 120, description: 'Trimmed. Null clears the name.' }
+        addAliases: { type: array, items: { type: string, minLength: 1, maxLength: 1024 }, maxItems: 200 }
+        removeAliases: { type: array, items: { type: string, minLength: 1, maxLength: 1024 }, maxItems: 200 }
+        hidden: { type: boolean }
     SessionChunk:
       type: object
       required: [session, turns, provenance, nextCursor]
@@ -2216,17 +3191,41 @@ components:
       required: [enabled, provider, keySet, monthlyBudgetCents, monthlySpentCents, remainingCents, budgetWindowStartedAt]
       properties:
         enabled: { type: boolean }
-        provider:
-          type: string
-          enum: [none, anthropic]
-          description: An enum rather than a boolean, so adding a provider is a new value and not a second field.
+        provider: { $ref: '#/components/schemas/DistillationProviderName' }
         model: { type: string, nullable: true }
+        baseUrl:
+          type: string
+          nullable: true
+          description: Where requests go. Null means the provider's preset address.
         keySet: { type: boolean }
         keyHint: { type: string, nullable: true, description: Last four characters of the stored credential. }
         monthlyBudgetCents: { type: integer, minimum: 0 }
         monthlySpentCents: { type: integer, minimum: 0 }
         remainingCents: { type: integer, minimum: 0 }
         budgetWindowStartedAt: { type: string, format: date-time }
+    DistillationProviderName:
+      type: string
+      enum: [none, anthropic, openai, mistral, groq, openrouter, deepseek, together, gemini, ollama, lmstudio, openai-compatible]
+      description: >-
+        An enum rather than a boolean, so adding a provider is a new value and
+        not a second field. anthropic and gemini have their own wire shapes.
+        Every other value speaks the OpenAI chat completions shape, and
+        openai-compatible is that shape at a base URL the account gives.
+        ollama and lmstudio need no key.
+    DistillationConnection:
+      type: object
+      required: [provider]
+      properties:
+        provider:
+          type: string
+          enum: [anthropic, openai, mistral, groq, openrouter, deepseek, together, gemini, ollama, lmstudio, openai-compatible]
+        baseUrl: { type: string, nullable: true, format: uri, maxLength: 500 }
+        apiKey:
+          type: string
+          nullable: true
+          writeOnly: true
+          maxLength: 500
+          description: Omit to use the stored key when provider is the stored provider. Never returned or logged.
     DistillationJob:
       type: object
       required: [id, sessionId, status, createdAt]
@@ -2241,6 +3240,60 @@ components:
         outputTokens: { type: integer }
         remainingCents: { type: integer }
         error: { type: string }
+    MemoryFactKind: { type: string, enum: [decision, solution, environment, convention, fact] }
+    DistillationProposal:
+      type: object
+      required: [sessionId, facts, costCents, remainingCents]
+      properties:
+        sessionId: { $ref: '#/components/schemas/Uuid' }
+        facts:
+          type: array
+          items:
+            type: object
+            required: [topic, kind, markdown, turnStart, turnEnd]
+            properties:
+              topic: { type: string }
+              kind: { type: string, enum: [decision, solution, environment, convention] }
+              markdown: { type: string }
+              turnStart: { type: integer }
+              turnEnd: { type: integer }
+        costCents: { type: integer }
+        remainingCents: { type: integer }
+    MemoryFact:
+      type: object
+      required: [id, sessionId, sessionTitle, workspace, topic, kind, markdown, turnStart, turnEnd, origin, createdAt, updatedAt]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        sessionId: { $ref: '#/components/schemas/Uuid' }
+        sessionTitle: { type: [string, 'null'] }
+        workspace: { type: [string, 'null'] }
+        topic: { type: [string, 'null'] }
+        kind: { $ref: '#/components/schemas/MemoryFactKind' }
+        markdown: { type: string }
+        turnStart: { type: [integer, 'null'] }
+        turnEnd: { type: [integer, 'null'] }
+        origin:
+          type: string
+          enum: [distillation, manual, agent]
+          description: Who wrote it down. agent means an agent called save_note over MCP.
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    MemoryFactWrite:
+      type: object
+      required: [sessionId, markdown]
+      properties:
+        sessionId: { $ref: '#/components/schemas/Uuid' }
+        markdown: { type: string, minLength: 1, maxLength: 20000 }
+        topic: { type: string, maxLength: 200 }
+        kind: { $ref: '#/components/schemas/MemoryFactKind' }
+        turnStart: { type: integer, minimum: 0 }
+        turnEnd: { type: integer, minimum: 0 }
+    MemoryFactUpdate:
+      type: object
+      properties:
+        markdown: { type: string, minLength: 1, maxLength: 20000 }
+        topic: { type: string, maxLength: 200 }
+        kind: { $ref: '#/components/schemas/MemoryFactKind' }
     TenantSettings:
       type: object
       required: [redaction, retention]
@@ -2307,6 +3360,65 @@ components:
         recipientEmail: { type: string, format: email }
         status: { type: string, enum: [pending, accepted, declined, expired] }
         createdAt: { type: string, format: date-time }
+    PublicShareOptions:
+      type: object
+      properties:
+        hideThinking: { type: boolean, default: true }
+        hideToolOutputs: { type: boolean, default: false }
+        hiddenTurnIds: { type: array, maxItems: 10000, items: { $ref: '#/components/schemas/Uuid' } }
+        hiddenBlockIds: { type: array, maxItems: 10000, items: { $ref: '#/components/schemas/Uuid' } }
+        allowIndexing: { type: boolean, default: false }
+    PublicShare:
+      type: object
+      required: [id, sessionId, slug, status, options, createdAt, publishedAt, viewCount]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        sessionId: { $ref: '#/components/schemas/Uuid' }
+        slug: { type: string, description: 'The page is /s/{slug} on the web app.' }
+        status: { type: string, enum: [active, unpublished, expired] }
+        options:
+          allOf:
+            - $ref: '#/components/schemas/PublicShareOptions'
+            - required: [hideThinking, hideToolOutputs, hiddenTurnIds, hiddenBlockIds, allowIndexing]
+        title: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+        publishedAt: { type: string, format: date-time }
+        expiresAt: { type: [string, 'null'], format: date-time }
+        viewCount: { type: integer, minimum: 0 }
+    PublicSessionView:
+      type: object
+      description: A published session page. It carries no account, machine or workspace path, only the last segment of the path as project.
+      required: [title, agent, project, createdAt, updatedAt, turnCount, tokens, models, turns]
+      properties:
+        title: { type: string }
+        agent: { type: string }
+        project: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        turnCount: { type: integer, minimum: 0 }
+        tokens: { type: object, required: [input, output], properties: { input: { type: integer }, output: { type: integer } } }
+        models: { type: array, items: { type: string } }
+        turns:
+          type: array
+          items:
+            type: object
+            required: [id, role, createdAt, blocks]
+            properties:
+              id: { $ref: '#/components/schemas/Uuid' }
+              role: { type: string, enum: [user, assistant, tool] }
+              createdAt: { type: string, format: date-time }
+              model: { type: string }
+              blocks:
+                type: array
+                items:
+                  type: object
+                  required: [id, kind]
+                  properties:
+                    id: { $ref: '#/components/schemas/Uuid' }
+                    kind: { type: string, enum: [text, thinking, tool_call, tool_result, diff, artifact, attachment, error] }
+                    text: { type: string }
+                    name: { type: string }
+                    language: { type: string }
     ConversionRequest:
       type: object
       required: [sessionId, target, fallback]
@@ -2348,7 +3460,16 @@ components:
           items: { type: string }
           description: The supported tools that read this path - a fact about the file, not its owner.
         contentHash: { type: string, pattern: '^[a-f0-9]{64}$' }
-        capturedAt: { type: string, format: date-time }
+        capturedAt:
+          type: string
+          format: date-time
+          description: When the file was last synced. Moves on every sync, changed or not.
+        changedAt:
+          type: string
+          format: date-time
+          description: >
+            When the file's content last changed: the file's modification time
+            when the agent sent one, else the first capture of this content.
         redactionStatus:
           type: string
           enum: [clear, findings, reviewed]
@@ -2373,6 +3494,7 @@ components:
         text: { type: string }
         size: { type: integer, minimum: 0 }
         capturedAt: { type: string, format: date-time }
+        modifiedAt: { type: string, format: date-time, description: The file's modification time when this content was first captured }
     MemoryCapture:
       type: object
       description: >
@@ -2388,6 +3510,7 @@ components:
         readers: { type: array, items: { type: string } }
         text: { type: string }
         capturedAt: { type: string, format: date-time }
+        modifiedAt: { type: string, format: date-time, description: The file's modification time on disk }
     MemoryConversionRequest:
       type: object
       required: [source, target, scope]

@@ -4,6 +4,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 use crate::secret_catalogue::COMPILED_CATALOGUE;
+use crate::secret_value::accepts;
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -164,6 +165,10 @@ pub(crate) fn mask_secrets(text: &mut String) -> u32 {
         let mut last = 0;
         let mut found = 0_u32;
         for captures in compiled.regex.captures_iter(text) {
+            // A type name, a variable or a placeholder where a secret would be.
+            if !accepts(compiled.rule.value_check, &captures) {
+                continue;
+            }
             let whole = captures.get(0).expect("group 0 always participates");
             let secret = captures.name("secret").unwrap_or(whole);
             output.push_str(&text[last..secret.start()]);

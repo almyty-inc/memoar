@@ -55,7 +55,18 @@ if ! grep -q listening "$scratch/stub.log"; then
   exit 1
 fi
 
+# "Connect your agents" registers the memoar command for agents to start. A
+# placeholder stands in for it: nothing runs it, the tests only read the
+# config entries written for it.
+printf '' >"$scratch/memoar$(exe_suffix)"
+
+# Connecting an agent writes into its config, found under the capture home
+# unless one of these points elsewhere. Unset, every write stays in scratch.
+unset CLAUDE_CONFIG_DIR CODEX_HOME GEMINI_CLI_HOME GOOSE_PATH_ROOT CLINE_DATA_DIR \
+  CLINE_DIR COPILOT_HOME MEMOAR_ENDPOINT
+
 MEMOAR_CONFIG_DIR=$(native_path "$scratch/config") \
   MEMOAR_DATA_DIR=$(native_path "$scratch/data") \
   MEMOAR_CAPTURE_HOME=$(native_path "$scratch/home") \
+  MEMOAR_CLI=$(native_path "$scratch/memoar$(exe_suffix)") \
   nsh test "$@"

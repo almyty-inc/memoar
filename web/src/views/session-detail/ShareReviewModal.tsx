@@ -1,148 +1,104 @@
-import { useEffect, useState } from 'react';
-import { memoarApi } from '../../lib/api';
-import type { Annotation, ShareGrant } from '../../lib/types';
-import { Button, CopyButton, Modal, plural } from '../../components/ui';
+import { useEffect, useRef, useState } from 'react';
+import { Button, Modal, plural } from '../../components/ui';
+import { findingLabel, groupFindings, useFindings } from './share-findings';
+import { ShareInviteStep } from './ShareInviteStep';
+import { SharePublicStep } from './SharePublicStep';
 
-/** Turns the chosen expiry option into the timestamp the contract expects. */
-function expiresAt(option: string): string | null {
-  if (option === 'never') return null;
-  const days = Number(option);
-  return new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
-}
+export { groupFindings } from './share-findings';
 
-/** A finding the secret scanner recorded against this session. */
-interface RedactionFinding {
-  id: string;
-  kind: string;
-  preview: string;
-}
-
-function readFindings(annotations: Annotation[]): RedactionFinding[] {
-  return annotations
-    .filter((annotation) => annotation.kind === 'redaction_mask')
-    .map((annotation) => ({
-      id: annotation.id,
-      kind: typeof annotation.value.kind === 'string' ? annotation.value.kind : 'secret',
-      preview: typeof annotation.value.preview === 'string' ? annotation.value.preview : '',
-    }));
-}
+type Audience = 'public' | 'invite';
 
 /**
- * One row per kind, most frequent first. A long session had 216 findings,
- * each its own row reading "Credential … Masked", which ran off the screen
- * and told the reader nothing the count does not.
+ * Sharing a session, in two steps.
+ *
+ * First the check: what the secret scan found, each kind once with a count,
+ * all of it masked for anyone the session is shared with. A session where the
+ * scan found nothing skips straight past it. Then who it is for: anyone with a
+ * link, as a public page, or named memoar accounts, as a copy each.
+ *
+ * The private viewer and importer links this dialog used to make are no
+ * longer offered here. Their server endpoints are unchanged, and links made
+ * before still open at /s/<token>.
  */
-export function groupFindings(findings: readonly RedactionFinding[]): { kind: string; count: number; previews: string[] }[] {
-  const groups = new Map<string, { count: number; previews: Set<string> }>();
-  for (const finding of findings) {
-    const group = groups.get(finding.kind) ?? { count: 0, previews: new Set<string>() };
-    group.count += 1;
-    // A few distinct examples, so the reader can tell what was caught.
-    if (finding.preview && finding.preview !== '…' && group.previews.size < 3) group.previews.add(finding.preview);
-    groups.set(finding.kind, group);
-  }
-  return [...groups]
-    .map(([kind, group]) => ({ kind, count: group.count, previews: [...group.previews] }))
-    .sort((a, b) => b.count - a.count || a.kind.localeCompare(b.kind));
-}
-
-/** "aws_access_key" is what the scanner calls it; this is what a person calls it. */
-function findingLabel(kind: string): string {
-  return kind.replaceAll('_', ' ').replace(/^./u, (first) => first.toUpperCase());
-}
-
-export function ShareReviewModal({ open, approved, link, busy, error, sessionId, onApprove, onCreate, onClose }: {
+export function ShareReviewModal({ open, approved, error, sessionId, onApprove, onClose }: {
   open: boolean;
   approved: boolean;
-  link: string | null;
-  busy: boolean;
   /** Why the last attempt did not work, said inside the dialog that covers the page. */
   error: string | null;
   sessionId: string;
   onApprove: () => void;
-  onCreate: (permission: ShareGrant['permission'], expiresAt: string | null) => void;
   onClose: () => void;
 }) {
-  /*
-    What the scanner actually found, read from the session's redaction masks.
-    This is the gate that decides whether a session may leave the archive.
-  */
-  const [findings, setFindings] = useState<RedactionFinding[] | null>(null);
-  const [findingsError, setFindingsError] = useState<string | null>(null);
+  // Kept past approval, so the second step can say when nothing was found.
+  const { findings, error: findingsError } = useFindings(sessionId, open && !approved);
+  const clean = findings !== null && findings.length === 0;
+  const [audience, setAudience] = useState<Audience>('public');
+  const autoApproved = useRef(false);
+
+  // Nothing to check means nothing to approve. The review is still recorded,
+  // because a link can only be made against one.
   useEffect(() => {
-    if (!open || approved) return;
-    let cancelled = false;
-    void memoarApi.listAnnotations(sessionId)
-      .then((response) => { if (!cancelled) setFindings(readFindings(response.items)); })
-      .catch((cause: unknown) => {
-        if (!cancelled) setFindingsError(cause instanceof Error ? cause.message : 'Findings could not be read');
-      });
-    return () => { cancelled = true; };
-  }, [open, approved, sessionId]);
-  const [permission, setPermission] = useState<ShareGrant['permission']>('viewer');
-  const [expiry, setExpiry] = useState('7');
+    if (!open) { autoApproved.current = false; return; }
+    if (approved || findings === null || findings.length > 0 || autoApproved.current) return;
+    autoApproved.current = true;
+    onApprove();
+  }, [open, approved, findings, onApprove]);
+
+  // An approval that failed leaves the error on screen and the button to try again.
+  const checking = !approved && (findings === null || findings.length === 0) && !findingsError && !error;
 
   return (
     <Modal
       open={open}
-      title={approved ? 'Create share link' : 'Review what leaves your archive'}
-      description={approved ? 'The reviewed mask applies to every view and import through this link.' : 'Every finding below is masked for anyone you share with.'}
+      title={approved ? 'Share this session' : checking ? 'Checking for secrets' : 'Check before sharing'}
+      {...(approved || checking ? {} : { description: 'These are masked for anyone you share with. They see [REDACTED] in their place.' })}
       onClose={onClose}
     >
       {!approved ? (
         <>
           <div className="modal-body">
-            <p>
-              <strong>{findings === null ? 'Reading findings' : `${plural(findings.length, 'finding')} in this session`}</strong>{' '}
-              <span className="muted">
-                {findings === null
-                  ? 'From the secret scan made when the session was archived.'
-                  : findings.length
-                    ? 'The mask is recorded against the session as it stands now.'
-                    : 'The scan flagged nothing. Approving records that decision against the session as it stands now.'}
-              </span>
-            </p>
+            {checking ? <p className="meta" aria-live="polite">Reading what the secret scan found</p> : null}
+            {findings && findings.length > 0 ? (
+              <>
+                <p><strong>{plural(findings.length, 'finding')} in this session</strong></p>
+                <div className="row-list">
+                  {groupFindings(findings).map((group) => (
+                    <div className="row" key={group.kind}>
+                      <span className="row-main">{findingLabel(group.kind)} <span className="meta">{plural(group.count, 'finding')}</span></span>
+                      {group.previews.map((preview) => <code key={preview} className="meta">{preview}</code>)}
+                      <span className="row-meta">Masked</span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : null}
             {findingsError ? <p role="alert" className="error-note">{findingsError}</p> : null}
             {error ? <p role="alert" className="error-note">{error}</p> : null}
-            {/* Read-only on purpose: the server masks every finding and the
-                review carries no per-finding decision. */}
-            {findings && findings.length > 0 ? (
-              <div className="row-list">
-                {groupFindings(findings).map((group) => (
-                  <div className="row" key={group.kind}>
-                    <span className="row-main">{findingLabel(group.kind)} <span className="meta">{plural(group.count, 'finding')}</span></span>
-                    {group.previews.map((preview) => <code key={preview} className="meta">{preview}</code>)}
-                    <span className="row-meta">Masked</span>
-                  </div>
-                ))}
-              </div>
-            ) : null}
           </div>
-          <footer className="modal-actions"><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" onClick={onApprove}>Approve redactions</Button></footer>
+          <footer className="modal-actions">
+            <Button variant="ghost" onClick={onClose}>Cancel</Button>
+            {checking ? null : <Button variant="primary" onClick={onApprove}>{findings?.length ? 'Mask these and continue' : 'Continue'}</Button>}
+          </footer>
         </>
       ) : (
         <>
           <div className="modal-body">
-            <div className="choice-list" role="radiogroup" aria-label="Permission">
-              <label className="choice"><input type="radio" name="permission" checked={permission === 'viewer'} onChange={() => setPermission('viewer')} /><strong>Viewer</strong><small>Read the redacted session</small></label>
-              <label className="choice"><input type="radio" name="permission" checked={permission === 'importer'} onChange={() => setPermission('importer')} /><strong>Importer</strong><small>Copy it into another archive</small></label>
-            </div>
-            <label className="field-label">Link expires
-              <select value={expiry} onChange={(event) => setExpiry(event.target.value)}>
-                <option value="7">In 7 days</option><option value="30">In 30 days</option><option value="never">Never</option>
-              </select>
-            </label>
+            {clean ? <p className="meta">Nothing sensitive found.</p> : null}
             {error ? <p role="alert" className="error-note">{error}</p> : null}
-            {link ? <div className="command"><code>{link}</code><CopyButton value={link} label="Copy share link" /></div> : null}
+            <div className="choice-list" role="radiogroup" aria-label="Who can see it">
+              <label className="choice">
+                <input type="radio" name="audience" checked={audience === 'public'} onChange={() => setAudience('public')} />
+                <strong>Anyone with the link</strong><small>A public page. No memoar account needed.</small>
+              </label>
+              <label className="choice">
+                <input type="radio" name="audience" checked={audience === 'invite'} onChange={() => setAudience('invite')} />
+                <strong>Only people I invite</strong><small>A copy in their memoar archive.</small>
+              </label>
+            </div>
           </div>
-          <footer className="modal-actions">
-            <Button variant="ghost" onClick={onClose}>{link ? 'Done' : 'Cancel'}</Button>
-            {link ? null : (
-              <Button variant="primary" disabled={busy} onClick={() => onCreate(permission, expiresAt(expiry))}>
-                {busy ? 'Creating' : 'Create secure link'}
-              </Button>
-            )}
-          </footer>
+          {audience === 'public'
+            ? <SharePublicStep key="public" sessionId={sessionId} onClose={onClose} />
+            : <ShareInviteStep key="invite" sessionId={sessionId} onClose={onClose} />}
         </>
       )}
     </Modal>

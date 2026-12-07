@@ -135,6 +135,20 @@ pub(crate) fn query(name: &str, paths: &RuntimePaths) -> Query {
     }
 }
 
+/// Whether this configuration already has a service installed.
+pub(crate) fn installed(paths: &RuntimePaths) -> bool {
+    load_record(paths).is_some()
+}
+
+/// `memoar service install` with no flags, as `login` offers it.
+pub(crate) fn install_default(paths: &RuntimePaths) -> Result<CommandOutput, AppError> {
+    let args = ServiceChangeArgs {
+        service: ServiceNameArgs { name: None },
+        force: false,
+    };
+    install(&args, paths)
+}
+
 fn install(args: &ServiceChangeArgs, paths: &RuntimePaths) -> Result<CommandOutput, AppError> {
     let paths = absolute_paths(paths)?;
     // A service for a configuration nobody signed in would stop at once.

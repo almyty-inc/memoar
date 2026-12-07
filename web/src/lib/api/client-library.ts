@@ -1,4 +1,4 @@
-import { DeviceApi } from './client-device';
+import { MemoryFactsApi } from './client-memory';
 import { mapCollection, mapSession } from './mappers';
 import type { ListResponse, WireCollection, WireSessionSummary } from './wire';
 import type {
@@ -11,7 +11,7 @@ import type {
   SessionSummary,
 } from '../types';
 
-export class MemoarApiClient extends DeviceApi {
+export class MemoarApiClient extends MemoryFactsApi {
   listMemory(): Promise<{ items: MemoryDocument[] }> {
     return this.request<{ items: MemoryDocument[] }>('/memory');
   }
@@ -81,6 +81,32 @@ export class MemoarApiClient extends DeviceApi {
   async listCollectionSessions(collectionId: string): Promise<SessionSummary[]> {
     const page = await this.request<ListResponse<WireSessionSummary>>(`/collections/${collectionId}/sessions`);
     return page.items.map(mapSession);
+  }
+
+  async listCollections(): Promise<Collection[]> {
+    this.requireArchive();
+    const page = await this.request<ListResponse<WireCollection>>('/collections');
+    return page.items.map(mapCollection);
+  }
+
+  /** Several sessions in one write, so parallel additions cannot drop each other. */
+  async addSessionsToCollection(collectionId: string, sessionIds: readonly string[]): Promise<Collection> {
+    return mapCollection(await this.request<WireCollection>(`/collections/${collectionId}/sessions`, {
+      method: 'POST',
+      body: JSON.stringify({ sessionIds }),
+    }));
+  }
+
+  /** An empty description clears it. A field left out stays as it was. */
+  async updateCollection(collectionId: string, changes: { name?: string; description?: string }): Promise<Collection> {
+    return mapCollection(await this.request<WireCollection>(`/collections/${collectionId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(changes),
+    }));
+  }
+
+  deleteCollection(collectionId: string): Promise<void> {
+    return this.request<void>(`/collections/${collectionId}`, { method: 'DELETE' });
   }
 
   async createCollection(name: string, description: string): Promise<Collection> {

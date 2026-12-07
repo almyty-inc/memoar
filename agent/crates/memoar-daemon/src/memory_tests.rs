@@ -128,3 +128,27 @@ fn sends_the_title_nowhere_and_the_path_everywhere() {
         "a global file has no project"
     );
 }
+
+#[test]
+fn sends_when_the_file_itself_last_changed() {
+    // The archive dates a file by its own modification time, not by the sync
+    // that happened to read it.
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("home");
+    let path = home.join(".claude/CLAUDE.md");
+    write(&path, "be terse");
+    let expected: chrono::DateTime<chrono::Utc> =
+        fs::metadata(&path).unwrap().modified().unwrap().into();
+
+    let transport = Recording::default();
+    MemorySync::new().run(&transport, &home, &[], "machine", "2026-08-20T00:00:00Z");
+
+    let requests = transport.requests.borrow();
+    let body = serde_json::to_value(&requests[0]).unwrap();
+    let sent = chrono::DateTime::parse_from_rfc3339(body["modifiedAt"].as_str().unwrap()).unwrap();
+    assert_eq!(sent.timestamp_millis(), expected.timestamp_millis());
+    assert_eq!(
+        body["capturedAt"], "2026-08-20T00:00:00Z",
+        "the sync time is sent separately"
+    );
+}

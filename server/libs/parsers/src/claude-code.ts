@@ -2,7 +2,8 @@ import type { Turn } from "../../canonical/src/generated.js";
 import { claudeCodeIdentity } from "./claude-code-identity.js";
 import { claudeCodeWorkspace, ClaudeCodeUsage } from "./claude-code-usage.js";
 import { parseBlock } from "./blocks.js";
-import { recordTurn } from "./claude-code-records.js";
+import { claudeCodeLineage, subagentParentFromPath } from "./claude-code-lineage.js";
+import { datedFromNeighbours, recordTurn } from "./claude-code-records.js";
 import { incrementUuid, isRecord, mapParent, MIN_JSON_SHARE, readJsonLines, stringValue, turnId, withModelAndTokens, type JsonLinesReport } from "./common.js";
 import type { ParseRequest, ParseResult, VersionedParser } from "./types.js";
 import { parserVersion } from "./versions.js";
@@ -99,15 +100,20 @@ export class ClaudeCodeV1Parser implements VersionedParser {
     let recordOrdinal = 0;
     const mintRecordBlock = () => incrementUuid(request.seed.id, 0x9000000 + (recordOrdinal += 1));
     const turns: Turn[] = [];
+    const undated = new Set<number>();
     const usage = new ClaudeCodeUsage(records);
     for (const [index, record] of read.records.entries()) {
       const isMessage = stringValue(record, "uuid") !== null && isRecord(record.message);
+      if (stringValue(record, "timestamp") === null) undated.add(turns.length);
       if (isMessage) {
         turns.push(this.messageTurn(record, uniqueId(stringValue(record, "uuid")!), turns.length, mintBlock, request, usage));
         continue;
       }
       const extra = recordTurn(record, mintRecordBlock);
-      if (!extra) continue;
+      if (!extra) {
+        undated.delete(turns.length);
+        continue;
+      }
       const leaf = stringValue(record, "leafUuid");
       const nativeId = stringValue(record, "uuid") ?? `summary:${leaf ?? index}`;
       turns.push({
@@ -120,6 +126,7 @@ export class ClaudeCodeV1Parser implements VersionedParser {
         ext: extra.ext,
       });
     }
+    datedFromNeighbours(turns, undated);
     // A transcript names its own conversation, its working directory and its
     // branch. Without the session id the archive identified a capture by the
     // hash of the file, so the same conversation captured again after it grew
@@ -140,6 +147,11 @@ export class ClaudeCodeV1Parser implements VersionedParser {
       return value && (record.type === "custom-title" || record.type === "ai-title") ? [{ custom: record.type === "custom-title", value }] : [];
     });
     const title = (titles.findLast((entry) => entry.custom) ?? titles.at(-1))?.value;
+    // A sidechain without an agent id still sits in its parent's directory.
+    const parentByPath = !parent && first.isSidechain === true ? subagentParentFromPath(request.seed.source.nativeSessionId) : null;
+    const claudeCode = parent
+      ? { parentNativeSessionId: parent.nativeSessionId, agentId: parent.agentId }
+      : parentByPath ? { parentNativeSessionId: parentByPath } : claudeCodeLineage(read.records, nativeSessionId);
     return {
       kind: "parsed",
       parser: parserVersion(this.source),
@@ -147,7 +159,7 @@ export class ClaudeCodeV1Parser implements VersionedParser {
         ...request.seed,
         ...(nativeSessionId ? { source: { ...request.seed.source, nativeSessionId } } : {}),
         ...(title ? { title } : {}),
-        ...(parent ? { ext: { ...request.seed.ext, claudeCode: { parentNativeSessionId: parent.nativeSessionId, agentId: parent.agentId } } } : {}),
+        ...(claudeCode ? { ext: { ...request.seed.ext, claudeCode } } : {}),
         ...(cwd || branch ? {
           workspace: {
             ...request.seed.workspace,

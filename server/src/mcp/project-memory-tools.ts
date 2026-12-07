@@ -33,7 +33,7 @@ const EXPORT_SESSION_WINDOW = 100;
 export const PROJECT_MEMORY_TOOLS: readonly Tool[] = [
   {
     name: "export_project_memory",
-    description: `Render the distilled notes for one workspace as CLAUDE.md- or AGENTS.md-style markdown, each note cited to its source session and turn span. Reads existing notes; it does not run distillation. It gathers notes from the ${EXPORT_SESSION_WINDOW} most recent sessions of the workspace, so on an older workspace this is recent project memory rather than all of it, and noteCount counts what that window held.`,
+    description: `Render the facts saved for one workspace as CLAUDE.md- or AGENTS.md-style markdown, each cited to its source session and turn span. Facts are distilled, saved by a person in the web app, or saved by an agent with save_note. Reads existing facts; it does not run distillation. It gathers notes from the ${EXPORT_SESSION_WINDOW} most recent sessions of the workspace, so on an older workspace this is recent project memory rather than all of it, and noteCount counts what that window held.`,
     inputSchema: {
       type: "object",
       required: ["workspace"],

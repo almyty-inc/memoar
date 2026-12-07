@@ -64,7 +64,7 @@ afterEach(() => {
 describe('the timeline filters, answered by the archive', () => {
   it('offer an agent that has no session on the loaded page', () => {
     view();
-    const chips = screen.getByRole('group', { name: 'Filter by source' });
+    const chips = screen.getByRole('group', { name: 'Filter by agent' });
     expect(chips).toHaveTextContent('Antigravity CLI');
     // A source a machine is set up for but that has captured nothing is not offered.
     expect(chips).not.toHaveTextContent('Goose');
@@ -113,7 +113,7 @@ describe('the timeline filters, answered by the archive', () => {
     const projects = screen.getByLabelText('Filter by project');
     await waitFor(() => expect(projects).toHaveTextContent('old-project'));
     expect(projects, 'the loaded page still counts').toHaveTextContent('memoar');
-    expect(screen.getByRole('group', { name: 'Filter by source' })).toHaveTextContent('Zed');
+    expect(screen.getByRole('group', { name: 'Filter by agent' })).toHaveTextContent('Zed');
 
     fireEvent.change(projects, { target: { value: '/work/old-project' } });
     await waitFor(() => expect(load).toHaveBeenCalledWith({ workspace: '/work/old-project' }, null));
@@ -123,7 +123,7 @@ describe('the timeline filters, answered by the archive', () => {
     const loadFacets = vi.fn().mockRejectedValue(new Error('offline'));
     view({ loadFacets });
     await waitFor(() => expect(loadFacets).toHaveBeenCalled());
-    expect(screen.getByRole('group', { name: 'Filter by source' })).toHaveTextContent('Antigravity CLI');
+    expect(screen.getByRole('group', { name: 'Filter by agent' })).toHaveTextContent('Antigravity CLI');
     expect(screen.getByLabelText('Filter by project')).toHaveTextContent('memoar');
   });
 });

@@ -1,5 +1,7 @@
 import { memoarApi, type DistillationSettings } from '../../lib/api';
-import { Badge, Button, Toggle } from '../../components/ui';
+import { Badge, Toggle } from '../../components/ui';
+import { DistillationProviderForm } from './DistillationProviderForm';
+import { presetFor } from './distillationProviders';
 
 /** Cents, as an amount a person recognises. */
 function money(cents: number): string {
@@ -15,15 +17,18 @@ export function DistillationTab({ distillation, setDistillation, distillationErr
   apiKeyDraft: string;
   setApiKeyDraft: (value: string) => void;
 }) {
+  // Local runners need no key, so a chosen provider is enough for them.
+  const configured = Boolean(distillation && distillation.provider !== 'none' && (distillation.keySet || !presetFor(distillation.provider)?.keyRequired));
+  const active = Boolean(distillation?.enabled) && configured;
   return (
     <section className="settings-section">
       <header>
         <div>
           <h2>Distillation</h2>
-          <p>Reads sessions with a language model and keeps the decisions as notes. It runs on your own provider key.</p>
+          <p>Reads sessions with a language model and keeps the decisions as notes. It runs on your own provider key or on a model on your own machine.</p>
         </div>
-        <Badge className={distillation?.enabled && distillation.keySet ? 'status-active' : undefined}>
-          <span className={distillation?.enabled && distillation.keySet ? 'dot dot-ok' : 'dot'} aria-hidden="true" /> {distillation?.enabled && distillation.keySet ? 'Active' : 'Off'}
+        <Badge className={active ? 'status-active' : undefined}>
+          <span className={active ? 'dot dot-ok' : 'dot'} aria-hidden="true" /> {active ? 'Active' : 'Off'}
         </Badge>
       </header>
 
@@ -33,76 +38,29 @@ export function DistillationTab({ distillation, setDistillation, distillationErr
       */}
       <p className="settings-note">
         This is the only part of Memoar that sends your sessions to a third party. Nothing is sent until you
-        choose a provider and add a key, and the key is stored encrypted and never shown again.
+        choose a provider and save it. A key is stored encrypted and never shown again. A local model such as
+        Ollama or LM Studio keeps your sessions on your own machine.
       </p>
 
       {distillationError ? <p role="alert" className="error-note">{distillationError}</p> : null}
 
-      <div className="form-grid">
-        <label className="field-label">Provider
-          <select
-            value={distillation?.provider ?? 'none'}
-            disabled={!distillation || distillationSaving}
-            onChange={(event) => {
-              const provider = event.target.value as DistillationSettings['provider'];
-              // Choosing "none" clears the key: keeping somebody's
-              // credential after they turned the feature off would be
-              // holding a secret with no reason to.
-              void persistDistillation(provider === 'none' ? { provider, apiKey: null } : { provider });
-            }}
-          >
-            <option value="none">None, distillation off</option>
-            <option value="anthropic">Anthropic</option>
-          </select>
-        </label>
-
-        <label className="field-label">Model
-          <input
-            type="text"
-            placeholder="claude-opus-5"
-            value={distillation?.model ?? ''}
-            disabled={!distillation || distillationSaving}
-            onChange={(event) => setDistillation(distillation ? { ...distillation, model: event.target.value } : null)}
-            onBlur={(event) => void persistDistillation({ model: event.target.value || null })}
-          />
-        </label>
-      </div>
-
-      <div className="form-grid">
-        <label className="field-label">
-          {distillation?.keySet ? `API key (one ending ${distillation.keyHint ?? '••••'} is stored)` : 'API key'}
-          <input
-            type="password"
-            autoComplete="off"
-            placeholder={distillation?.keySet ? 'Enter a new key to replace it' : 'sk-ant-…'}
-            value={apiKeyDraft}
-            disabled={!distillation || distillationSaving}
-            onChange={(event) => setApiKeyDraft(event.target.value)}
-          />
-        </label>
-        <div className="actions">
-          <Button
-            variant="primary"
-            size="sm"
-            disabled={apiKeyDraft.length < 8 || distillationSaving}
-            onClick={() => void persistDistillation({ provider: 'anthropic', apiKey: apiKeyDraft })}
-          >
-            {distillation?.keySet ? 'Replace key' : 'Save key'}
-          </Button>
-          {distillation?.keySet ? (
-            <Button size="sm" disabled={distillationSaving} onClick={() => void persistDistillation({ provider: 'none', apiKey: null })}>
-              Remove key
-            </Button>
-          ) : null}
-        </div>
-      </div>
+      <DistillationProviderForm
+        // A new key whenever the saved settings change, so the draft restarts
+        // from what is stored rather than from what was typed before.
+        key={distillation ? `${distillation.provider}|${distillation.baseUrl ?? ''}|${distillation.model ?? ''}|${distillation.keyHint ?? ''}` : 'loading'}
+        distillation={distillation}
+        saving={distillationSaving}
+        persist={persistDistillation}
+        apiKeyDraft={apiKeyDraft}
+        setApiKeyDraft={setApiKeyDraft}
+      />
 
       <div className="form-grid">
         <Toggle
           checked={distillation?.enabled ?? false}
           onChange={(value) => void persistDistillation({ enabled: value })}
           label="Distil sessions"
-          hint={distillation?.keySet ? 'Runs only when you ask for a session to be distilled' : 'Add a key first'}
+          hint={configured ? 'Runs only when you ask for a session to be distilled' : 'Choose a provider first'}
         />
         <label className="field-label">Monthly limit
           <input

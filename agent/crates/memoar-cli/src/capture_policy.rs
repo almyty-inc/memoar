@@ -145,6 +145,9 @@ pub(crate) fn policy(args: &PolicyArgs, paths: &RuntimePaths) -> Result<CommandO
         data: json!({
             "changed": changed,
             "policy": policy_value(&policy, origin),
+            // What was set, as it was written (`90d`, `all`, a date), beside
+            // the instant it works out to today. Absent is the default.
+            "sinceSetting": config.capture.since,
             "minFreeBytes": config.capture.min_free_bytes,
             "disk": disk_value(paths, &config),
             "appliesFrom": "the next capture",

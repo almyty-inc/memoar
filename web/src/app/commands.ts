@@ -1,19 +1,22 @@
 import type { Command } from '../components/command-search';
 import { formatRelative } from '../components/ui';
 import { saveTheme, type ThemeChoice } from '../lib/theme';
-import { workspaceLabel } from '../lib/workspace';
+import { projectSlug, type ProjectSummary } from '../lib/project-index';
+import { NO_PROJECT_KEY, projectName, projectPath } from '../lib/projects';
+import { sourceLabel } from '../lib/source-labels';
 import type { Machine, SessionSummary, ViewId } from '../lib/types';
 import { requestSessionAction } from '../views/session-detail/session-actions';
 
 const PLACES: Array<[ViewId, string, string?]> = [
   ['timeline', 'Sessions', 'home list'],
   ['search', 'Search', 'find transcripts'],
-  ['memory', 'Memory', 'claude.md agents.md instructions'],
+  ['memory', 'Memory', 'claude.md agents.md instructions facts'],
+  ['agents', 'Connect agents', 'mcp integrate skill claude code codex cursor'],
   ['collections', 'Collections'],
   ['sharing', 'Shared', 'links transfers'],
   ['teams', 'Teams'],
   ['machines', 'Machines', 'sources capture'],
-  ['onboarding', 'Connect a machine', 'setup install login'],
+  ['onboarding', 'Get started', 'setup install login connect a machine'],
   ['import', 'Import', 'upload archive'],
   ['settings', 'Settings', 'api keys mcp redaction retention'],
 ];
@@ -27,6 +30,16 @@ export function agentCounts(machines: Machine[]): Array<{ source: string; label:
     counts.set(source.id, entry);
   }
   return [...counts.values()].filter((entry) => entry.count > 0).sort((left, right) => right.count - left.count);
+}
+
+/** Projects listed in the sidebar, by most recent activity. */
+const SIDEBAR_PROJECTS = 6;
+
+export interface ProjectLink { slug: string; key: string; name: string; count: number }
+
+export function sidebarProjects(projects: ProjectSummary[] | null): ProjectLink[] {
+  const listed = (projects ?? []).filter((project) => !project.hidden && project.key !== NO_PROJECT_KEY);
+  return listed.slice(0, SIDEBAR_PROJECTS).map((project) => ({ slug: projectSlug(project, listed), key: project.key, name: project.name, count: project.sessions }));
 }
 
 /** Recent sessions listed before anything is typed. The rest need a query. */
@@ -49,9 +62,10 @@ export function buildCommands({ sessions, openSessionId, navigate, openSession, 
 
   if (openSessionId) {
     const actions: Array<[string, string, () => void, string?]> = [
-      ['convert-codex', 'Convert to Codex', () => requestSessionAction('convert', 'codex'), 'c'],
-      ['convert-claude', 'Convert to Claude Code', () => requestSessionAction('convert', 'claude-code')],
-      ['convert-agy', 'Convert to Antigravity', () => requestSessionAction('convert', 'antigravity-cli')],
+      ['convert-codex', `Continue in ${sourceLabel('codex')}`, () => requestSessionAction('convert', 'codex'), 'c'],
+      ['convert-claude', `Continue in ${sourceLabel('claude-code')}`, () => requestSessionAction('convert', 'claude-code')],
+      ['convert-agy', `Continue in ${sourceLabel('antigravity-cli')}`, () => requestSessionAction('convert', 'antigravity-cli')],
+      ['memory', 'Save to memory', () => requestSessionAction('memory'), 'm'],
       ['export', 'Export session', () => requestSessionAction('export'), 'e'],
       ['share', 'Share session', () => requestSessionAction('share'), 's'],
       ['copy-id', 'Copy session id', () => requestSessionAction('copy-id'), 'y'],
@@ -69,8 +83,8 @@ export function buildCommands({ sessions, openSessionId, navigate, openSession, 
       id: `session-${session.id}`,
       group: 'Sessions',
       label: () => session.title,
-      keywords: `${session.sourceLabel} ${workspaceLabel(session.workspace)}`,
-      detail: `${workspaceLabel(session.workspace)} · ${formatRelative(session.updatedAt)}`,
+      keywords: `${session.sourceLabel} ${projectPath(session.workspace)}`,
+      detail: `${projectName(session.workspace)} · ${session.sourceLabel} · ${formatRelative(session.updatedAt)}`,
       matchLabel: true,
       needsQuery: index >= RECENT,
       run: () => openSession(session),

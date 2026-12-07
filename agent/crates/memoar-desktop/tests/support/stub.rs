@@ -24,6 +24,8 @@ pub const PASSWORD: &str = "correct horse battery staple";
 pub const REVOKED_EMAIL: &str = "revoked@example.com";
 pub const API_KEY: &str = "memoar_stub-api-key";
 const REVOKED_KEY: &str = "memoar_stub-revoked";
+/// The contract the stub says it speaks: an archive as new as the app.
+const CONTRACT_VERSION: &str = "0.5.2";
 const CAPTURE_KEY: &str = "memoar_stub-capture";
 const ACCESS_TOKEN: &str = "stub-access-token";
 const REVOKED_ACCESS_TOKEN: &str = "stub-access-token-revoked";
@@ -62,6 +64,15 @@ pub fn serve(address: &str) -> String {
 
 fn handle(mut stream: TcpStream, archive: &Archive) -> std::io::Result<()> {
     let request = read_request(&mut stream)?;
+    // A command channel with nothing on it: open for a while, then closed,
+    // as the archive's own stream is between commands.
+    if request.method == "GET" && request.path.ends_with("/commands/stream") {
+        println!("GET {} -> 200 (stream)", request.path);
+        stream.write_all(b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\n")?;
+        stream.flush()?;
+        std::thread::sleep(std::time::Duration::from_secs(20));
+        return Ok(());
+    }
     let (status, body) = answer(&request, archive);
     // One line per request, which is what a failing CI run has to go on.
     println!(
@@ -169,6 +180,18 @@ fn answer(request: &Request, archive: &Archive) -> (u16, Value) {
     if route == ("POST", "/v1/auth/device/token") {
         return (200, json!({ "accessToken": ACCESS_TOKEN }));
     }
+    // Public, as the archive's is: the server check asks it before sign-in.
+    if route == ("GET", "/v1/capabilities") {
+        return (
+            200,
+            json!({
+                "contractVersion": CONTRACT_VERSION,
+                "connectors": [],
+                "connectorCount": 0,
+                "uploadFormats": []
+            }),
+        );
+    }
     if let Err(refusal) = authorized(request) {
         return refusal;
     }
@@ -222,6 +245,7 @@ fn answer(request: &Request, archive: &Archive) -> (u16, Value) {
             )
         }
         ("GET", path) if path.starts_with("/v1/sessions") => (200, json!({ "items": [] })),
+        ("GET", "/v1/ingest/unparsed") => (200, json!({ "items": [] })),
         ("POST", "/v1/memory") => (200, json!({ "document": {}, "revision": {} })),
         _ => problem(404, "The stub archive does not serve this."),
     }

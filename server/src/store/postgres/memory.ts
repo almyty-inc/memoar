@@ -15,6 +15,7 @@ function toDocument(row: MemoryDocumentRow): MemoryDocument {
     readers: row.readers,
     contentHash: row.contentHash,
     capturedAt: row.capturedAt.toISOString(),
+    ...(row.changedAt ? { changedAt: row.changedAt.toISOString() } : {}),
     visibility: row.visibility,
     redactionStatus: row.redactionStatus,
     redactionFindings: row.redactionFindings,
@@ -31,7 +32,22 @@ function toRevision(row: MemoryRevisionRow): MemoryRevision {
     text: row.text,
     size: row.size,
     capturedAt: row.capturedAt.toISOString(),
+    ...(row.modifiedAt ? { modifiedAt: row.modifiedAt.toISOString() } : {}),
   };
+}
+
+/**
+ * When the document's content last changed.
+ *
+ * A sync that finds the same text keeps the time already recorded. New text
+ * takes the file's own modification time, or the moment it was first seen when
+ * the agent did not send one. A document from before the column existed takes
+ * the time its current revision was recorded.
+ */
+function changedAtFor(capture: MemoryCapture, existing: MemoryDocumentRow | null, revision: MemoryRevisionRow | null): Date {
+  const stamp = capture.modifiedAt ?? capture.capturedAt;
+  if (existing?.contentHash !== capture.contentHash) return new Date(stamp);
+  return existing.changedAt ?? revision?.modifiedAt ?? revision?.capturedAt ?? new Date(stamp);
 }
 
 export class PostgresMemoryStore implements MemoryStore {
@@ -86,6 +102,9 @@ export class PostgresMemoryStore implements MemoryStore {
       // and whichever process captures it.
       const id = uuidV5(`${context.tenantId}:memory:${capture.machineId}:${capture.path}`);
       const existing = await documents.findOneBy({ id, tenantId: context.tenantId });
+      const revisions = manager.getRepository(MemoryRevisionEntity);
+      const already = await revisions.findOneBy({ tenantId: context.tenantId, documentId: id, contentHash: capture.contentHash });
+      const changedAt = changedAtFor(capture, existing, already);
 
       await documents.save(documents.create({
         id,
@@ -98,6 +117,7 @@ export class PostgresMemoryStore implements MemoryStore {
         readers: capture.readers,
         contentHash: capture.contentHash,
         capturedAt: new Date(capture.capturedAt),
+        changedAt,
         visibility: capture.visibility,
         // A completed review survives a capture that found the file unchanged —
         // the agent re-reads these on a timer, and a review undone every few
@@ -114,8 +134,6 @@ export class PostgresMemoryStore implements MemoryStore {
         return { document: toDocument(unchanged), revision: null };
       }
 
-      const revisions = manager.getRepository(MemoryRevisionEntity);
-      const already = await revisions.findOneBy({ tenantId: context.tenantId, documentId: id, contentHash: capture.contentHash });
       // A file edited and then reverted returns to a revision that is already
       // recorded; that is the same text, not a new one.
       const revision = already ?? await revisions.save(revisions.create({
@@ -126,6 +144,7 @@ export class PostgresMemoryStore implements MemoryStore {
         text: capture.text,
         size: Buffer.byteLength(capture.text, "utf8"),
         capturedAt: new Date(capture.capturedAt),
+        modifiedAt: capture.modifiedAt ? new Date(capture.modifiedAt) : null,
       }));
 
       const saved = await documents.findOneByOrFail({ id, tenantId: context.tenantId });

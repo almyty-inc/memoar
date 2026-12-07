@@ -43,15 +43,23 @@ fn catches_a_secret_in_every_shape_it_is_written_in() {
     let cases: &[(&str, &str, &str)] = &[
         (
             "json-quoted.jsonl",
-            r#"{"api_key": "sk-live-abc123"}"#,
-            "sk-live-abc123",
+            r#"{"api_key": "sk-live-Q8zT4lM2"}"#,
+            "sk-live-Q8zT4lM2",
         ),
-        ("json-camel.jsonl", r#"{"apiKey":"abcdef"}"#, "abcdef"),
-        ("toml-spaced.toml", r#"api_key = "abc123""#, "abc123"),
+        (
+            "json-camel.jsonl",
+            r#"{"apiKey":"q8Zt4Lm2Vz"}"#,
+            "q8Zt4Lm2Vz",
+        ),
+        (
+            "toml-spaced.toml",
+            r#"api_key = "Xk9mP2vQ7r""#,
+            "Xk9mP2vQ7r",
+        ),
         (
             "env-export.sh",
-            r#"export OPENAI_API_KEY="abcdefghij""#,
-            "abcdefghij",
+            r#"export OPENAI_API_KEY="N7f2kQ9xLw""#,
+            "N7f2kQ9xLw",
         ),
         (
             "aws.env",
@@ -60,24 +68,24 @@ fn catches_a_secret_in_every_shape_it_is_written_in() {
         ),
         (
             "header.txt",
-            "Authorization: Bearer abcdef123456",
-            "abcdef123456",
+            "Authorization: Bearer 7Fj2kL9mQ4xR",
+            "7Fj2kL9mQ4xR",
         ),
         (
             "header.json",
-            r#"{"authorization":"Bearer abcdef123456"}"#,
-            "abcdef123456",
+            r#"{"authorization":"Bearer 7Fj2kL9mQ4xR"}"#,
+            "7Fj2kL9mQ4xR",
         ),
         (
             "nested.jsonl",
-            r#"{"role":"user","content":"access_token: abc123def456"}"#,
-            "abc123def456",
+            r#"{"role":"user","content":"access_token: Lm2Vz7Rn3Kp9"}"#,
+            "Lm2Vz7Rn3Kp9",
         ),
         // The two shapes that already worked, so a rewrite cannot lose them.
         (
             "plain-equals.jsonl",
-            "api_key=super-secret-value",
-            "super-secret-value",
+            "api_key=Hx7-v4lue-9QzK2",
+            "Hx7-v4lue-9QzK2",
         ),
         ("colon.log", "password: hunter2hunter2", "hunter2hunter2"),
     ];
@@ -108,7 +116,7 @@ fn leaves_the_document_it_rewrote_well_formed() {
         &queue,
         temp.path(),
         "line.jsonl",
-        r#"{"api_key": "sk-live-abc123", "model": "opus"}"#,
+        r#"{"api_key": "sk-live-Q8zT4lM2", "model": "opus"}"#,
     );
     let value: serde_json::Value = serde_json::from_str(&stored)
         .unwrap_or_else(|error| panic!("redaction broke the JSON: {error}: {stored}"));
@@ -219,8 +227,9 @@ fn catches_vendor_tokens_written_without_a_key_name() {
     let queue = OfflineQueue::open(&temp.path().join("queue.sqlite3")).unwrap();
     let body = "FAKEfakeFAKEfakeFAKEfakeFAKEfake0000";
     let tokens = [
-        ["AKIA", "FAKEEXAMPLE0000Z"].concat(),
-        ["ASIA", "FAKEEXAMPLE1111Y"].concat(),
+        // Not `EXAMPLE`: a key with that word in it is a documentation key.
+        ["AKIA", "FAKEFAKEFAKE000Z"].concat(),
+        ["ASIA", "FAKEFAKEFAKE111Y"].concat(),
         ["AIza", &body[..35]].concat(),
         ["xoxp", "-0000000000-", &body[..12]].concat(),
         ["xoxa", "-0000000000-", &body[..12]].concat(),

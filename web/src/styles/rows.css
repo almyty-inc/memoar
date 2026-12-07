@@ -73,6 +73,11 @@
 .session-row-meta > span:first-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .session-row-meta { display: flex; flex-wrap: nowrap; gap: 0 6px; margin-top: 1px; overflow: hidden; white-space: nowrap; color: var(--text-2); font-size: var(--fs-meta); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
 .session-row-meta > span + span::before { content: "·"; margin-right: 6px; }
+/* The project, so a row says which codebase it was before anything else. */
+.session-row-project { color: var(--text); font-weight: var(--fw-semibold); cursor: pointer; }
+.session-row-project:hover { text-decoration: underline; text-underline-offset: 2px; }
+.session-row-project .project-context::before { margin-right: 4px; }
+.session-row-project .project-context { margin-left: 4px; }
 
 .list-end { display: flex; gap: var(--sp-3); align-items: center; justify-content: center; height: 48px; color: var(--text-2); font-size: var(--fs-2); }
 
