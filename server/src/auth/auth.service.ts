@@ -16,11 +16,13 @@ import { hashSecret, TokenService, verifySecret } from "./tokens.js";
 
 import { CredentialsService } from "./credentials.service.js";
 
-import { resolveOAuthAccount, type DevAccount } from "./oauth-accounts.js";
+import type { DevAccount } from "./oauth-accounts.js";
 
 import { BrowserSessionService } from "./browser-sessions.js";
 
-import { callbackUrl, exchangeCodeForProfile, isOAuthProvider, providerCredentials } from "./oauth-provider.js";
+import { beginOAuthSignIn, completeOAuthSignIn } from "./oauth-sign-in.js";
+
+import { RefreshTokenService, type BrowserGrant, type IssuedRefresh } from "./refresh-tokens.service.js";
 
 import { sessionTokenLive } from "./token-liveness.js";
 
@@ -31,6 +33,8 @@ import type { TokenClaims } from "./types.js";
 /** The contract's User: who is signed in, and whether they have a password to change. */
 export type SignedInUser = { id: string; email: string; displayName: string; hasPassword: boolean };
 export type AuthSession = { accessToken: string; expiresAt: string; user: SignedInUser };
+/** A new sign-in: the contract's AuthSession, and the refresh token that goes in a cookie beside it. */
+export type SignIn = AuthSession & { refresh: IssuedRefresh };
 
 @Injectable()
 export class AuthService {
@@ -42,6 +46,7 @@ export class AuthService {
     @Inject(ARCHIVE_STORE) private readonly store: ArchiveStore,
     @Inject(BrowserSessionService) private readonly sessions: BrowserSessionService,
     @Inject(CredentialsService) private readonly credentials: CredentialsService,
+    @Inject(RefreshTokenService) private readonly refreshTokens: RefreshTokenService,
   ) {
     // Without a database there is nowhere to keep accounts, so the one the
     // operator named in the environment lives in memory for as long as the
@@ -59,7 +64,7 @@ export class AuthService {
     }
   }
 
-  async login(email: string, password: string): Promise<AuthSession> {
+  async login(email: string, password: string, staySignedIn = false): Promise<SignIn> {
     const normalizedEmail = email.trim().toLowerCase();
     let user: DevAccount | null = null;
     if (this.dataSource) {
@@ -68,13 +73,21 @@ export class AuthService {
       if (identity && row) user = { id: row.id, email: row.email, displayName: row.displayName, tenantId: identity.tenantId, passwordHash: identity.secretHash };
     } else user = this.devUsers.get(normalizedEmail) ?? null;
     if (!user || !verifySecret(password, user.passwordHash)) throw new UnauthorizedException("Invalid credentials");
-    const issued = this.tokens.issue({
-      sub: user.id,
-      tenantId: user.tenantId,
-      scopes: PASSWORD_SCOPES,
-      type: "browser",
-    }, 3600);
-    return { accessToken: issued.token, expiresAt: issued.expiresAt, user: { id: user.id, email: user.email, displayName: user.displayName, hasPassword: true } };
+    return this.signIn({ id: user.id, email: user.email, displayName: user.displayName, hasPassword: true }, user.tenantId, staySignedIn);
+  }
+
+  /**
+   * An access token, the first refresh token of a new sign-in, and who it is.
+   * The refresh token is the controller's to put in a cookie and never in a body.
+   */
+  private async signIn(user: SignedInUser, tenantId: string, staySignedIn: boolean): Promise<SignIn> {
+    const granted = await this.refreshTokens.start({ userId: user.id, tenantId }, staySignedIn);
+    return { accessToken: granted.accessToken, expiresAt: granted.expiresAt, user, refresh: granted.refresh };
+  }
+
+  /** See refresh-tokens.service.ts. Null when the sign-in behind the token has ended. */
+  refresh(refreshToken: string): Promise<BrowserGrant | null> {
+    return this.refreshTokens.rotate(refreshToken, (claims) => this.sessionLive(claims));
   }
 
   /**
@@ -102,7 +115,7 @@ export class AuthService {
    * that resolves to nothing — either half alone is an account that looks
    * created and is not.
    */
-  async register(email: string, password: string, displayName?: string): Promise<AuthSession> {
+  async register(email: string, password: string, displayName?: string, staySignedIn = false): Promise<SignIn> {
     if (!signupOpen()) throw registrationClosed();
     const normalizedEmail = email.trim().toLowerCase();
     const name = displayName?.trim() || normalizedEmail.split("@")[0] || normalizedEmail;
@@ -124,8 +137,7 @@ export class AuthService {
       this.devUsers.set(normalizedEmail, {
         id: userId, tenantId, email: normalizedEmail, passwordHash: hashSecret(password), displayName: name,
       });
-      const local = this.tokens.issue({ sub: userId, tenantId, scopes: PASSWORD_SCOPES, type: "browser" }, 3600);
-      return { accessToken: local.token, expiresAt: local.expiresAt, user: { id: userId, email: normalizedEmail, displayName: name, hasPassword: true } };
+      return this.signIn({ id: userId, email: normalizedEmail, displayName: name, hasPassword: true }, tenantId, staySignedIn);
     }
 
     try {
@@ -159,8 +171,7 @@ export class AuthService {
       throw error;
     }
 
-    const issued = this.tokens.issue({ sub: userId, tenantId, scopes: PASSWORD_SCOPES, type: "browser" }, 3600);
-    return { accessToken: issued.token, expiresAt: issued.expiresAt, user: { id: userId, email: normalizedEmail, displayName: name, hasPassword: true } };
+    return this.signIn({ id: userId, email: normalizedEmail, displayName: name, hasPassword: true }, tenantId, staySignedIn);
   }
 
   /**
@@ -185,67 +196,26 @@ export class AuthService {
     return changeAccountPassword({ dataSource: this.dataSource, devUsers: this.devUsers }, context, claims, currentPassword, newPassword);
   }
 
-  /**
-   * Where to send the browser, and the nonce that browser must keep.
-   *
-   * The nonce is the caller's to store — as a cookie, in the controller — and
-   * it is the only thing distinguishing this browser's sign-in from a state
-   * anybody could have obtained from the same public endpoint.
-   */
-  beginOAuth(provider: string): { url: string; stateNonce: string } {
-    const normalized = provider.toLowerCase();
-    if (!isOAuthProvider(normalized)) throw new UnauthorizedException("Unsupported OAuth provider");
-    const { clientId } = providerCredentials(normalized);
-    const authorize = normalized === "github" ? "https://github.com/login/oauth/authorize" : "https://accounts.google.com/o/oauth2/v2/auth";
-    const { state, nonce } = this.tokens.issueOAuthState(normalized);
-    const url = new URL(authorize);
-    url.searchParams.set("client_id", clientId);
-    url.searchParams.set("redirect_uri", callbackUrl(normalized));
-    url.searchParams.set("scope", normalized === "github" ? "read:user user:email" : "openid email profile");
-    url.searchParams.set("state", state);
-    if (normalized === "google") url.searchParams.set("response_type", "code");
-    return { url: url.toString(), stateNonce: nonce };
+  /** See oauth-sign-in.ts. */
+  beginOAuth(provider: string, staySignedIn = false): { url: string; stateNonce: string } {
+    return beginOAuthSignIn(this.tokens, provider, staySignedIn);
+  }
+
+  /** See oauth-sign-in.ts. The refresh token is the controller's to set as a cookie on the redirect. */
+  completeOAuth(provider: string, code: string, state: string, stateNonce: string | null): Promise<{ url: string; refresh: IssuedRefresh }> {
+    const deps = { tokens: this.tokens, refreshTokens: this.refreshTokens, dataSource: this.dataSource, devUsers: this.devUsers };
+    return completeOAuthSignIn(deps, provider, code, state, stateNonce);
   }
 
   /**
-   * Turns a provider callback into a session on this archive.
-   *
-   * Two things this used to get wrong, both of which handed out an account the
-   * operator had not agreed to:
-   *
-   * The signup gate was never consulted, so a closed archive that happened to
-   * have GITHUB_CLIENT_ID set let anybody with a GitHub account in, fully
-   * scoped, while /auth/register correctly refused them.
-   *
-   * And the tenant was the user's own id rather than the tenant on their
-   * identity, so the same person arriving by password and by provider got two
-   * tenants and, the second time, an empty archive. No identity row was written
-   * at all, which is also why looking a colleague up by email to add them to a
-   * team could never find anybody who had only ever signed in with a provider.
-   *
-   * The state was also checked without any reference to the browser presenting
-   * it, so a signed, unexpired state obtained from the public begin endpoint
-   * finished a sign-in in anybody's browser: see oauth-state-cookie.ts. The
-   * nonce that browser is holding decides, and it is checked before the code is
-   * exchanged, so a forged callback costs the provider nothing.
+   * Signs one browser session out, so a stolen or finished session stops
+   * working before it expires: the access token, and the refresh token family
+   * that would otherwise mint it a successor.
    */
-  async completeOAuth(provider: string, code: string, state: string, stateNonce: string | null): Promise<string> {
-    const normalized = provider.toLowerCase();
-    if (!isOAuthProvider(normalized) || !this.tokens.verifyOAuthState(state, normalized, stateNonce)) {
-      throw new UnauthorizedException("Invalid OAuth state");
-    }
-    const profile = await exchangeCodeForProfile(normalized, code);
-    const user = await resolveOAuthAccount(this.dataSource, this.devUsers, profile);
-    const issued = this.tokens.issue({ sub: user.id, tenantId: user.tenantId, scopes: PASSWORD_SCOPES, type: "browser" }, 3600);
-    const returnUrl = new URL(process.env.WEB_ORIGIN?.split(",")[0] ?? "http://localhost:3000/oauth/callback");
-    returnUrl.hash = new URLSearchParams({ access_token: issued.token, expires_at: issued.expiresAt }).toString();
-    return returnUrl.toString();
-  }
-
-  /** Signs one browser token out, so a stolen or finished session stops working before it expires. */
-  async logout(token: string): Promise<void> {
-    const claims = this.tokens.verify(token);
+  async logout(token: string | null, refreshToken: string | null): Promise<void> {
+    const claims = token ? this.tokens.verify(token) : null;
     if (claims && claims.type === "browser") await this.sessions.revoke(claims);
+    if (refreshToken) await this.refreshTokens.revoke(refreshToken);
   }
 
   createApiKey(context: TenantContext, name: string, scopes: string[]): Promise<{ apiKey: Record<string, unknown>; secret: string }> {

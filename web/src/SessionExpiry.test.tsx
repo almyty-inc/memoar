@@ -39,6 +39,18 @@ describe('a sign-in that is about to lapse', () => {
     expect(await screen.findByText('This sign-in expires in 2 minutes.')).toBeInTheDocument();
   });
 
+  it('says nothing for a sign-in the browser can renew', async () => {
+    // The client renews it before the warning would appear. Warning about a
+    // lapse that is not going to happen is what made people sign in again.
+    window.localStorage.setItem('memoar.refresh', 'kept');
+    memoarApi.setAccessToken('token', new Date(Date.now() + 2 * 60 * 1000).toISOString());
+
+    render(<App />);
+
+    await screen.findByRole('heading', { name: 'Sessions', level: 1 });
+    expect(screen.queryByText(/This sign-in expires/u)).not.toBeInTheDocument();
+  });
+
   it('says nothing for a session with most of its hour left', async () => {
     memoarApi.setAccessToken('token', new Date(Date.now() + 55 * 60 * 1000).toISOString());
 

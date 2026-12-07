@@ -19,14 +19,14 @@ export class TokenService {
     this.signingKey = configured ?? "memoar-dev-token-secret-do-not-use-in-production";
   }
 
-  issue(claims: Omit<TokenClaims, "exp" | "jti" | "iat">, ttlSeconds: number): { token: string; expiresAt: string } {
+  issue(claims: Omit<TokenClaims, "exp" | "jti" | "iat">, ttlSeconds: number): { token: string; expiresAt: string; jti: string } {
     const now = Date.now();
     const payload: TokenClaims = {
       ...claims, jti: randomBytes(12).toString("base64url"), iat: now / 1000, exp: Math.floor(now / 1000) + ttlSeconds,
     };
     const encoded = `${base64(JSON.stringify({ alg: "HS256", typ: "JWT" }))}.${base64(JSON.stringify(payload))}`;
     const signature = createHmac("sha256", this.signingKey).update(encoded).digest("base64url");
-    return { token: `${encoded}.${signature}`, expiresAt: new Date(payload.exp * 1000).toISOString() };
+    return { token: `${encoded}.${signature}`, expiresAt: new Date(payload.exp * 1000).toISOString(), jti: payload.jti };
   }
 
   /**
@@ -37,12 +37,15 @@ export class TokenService {
    * the value that proves the flow was started here. See oauth-state-cookie.ts
    * for what the second half is for.
    */
-  issueOAuthState(provider: string): { state: string; nonce: string } {
+  issueOAuthState(provider: string, staySignedIn = false): { state: string; nonce: string } {
     const nonce = randomBytes(32).toString("base64url");
     const payload = base64(JSON.stringify({
       provider,
       nonce: createHash("sha256").update(nonce).digest("base64url"),
       exp: Math.floor(Date.now() / 1000) + 600,
+      // Carried through the provider so the callback knows which kind of
+      // refresh cookie to set. Signed with the rest, so it cannot be edited.
+      staySignedIn,
     }));
     const signature = createHmac("sha256", this.signingKey).update(payload).digest("base64url");
     return { state: `${payload}.${signature}`, nonce };
@@ -69,6 +72,16 @@ export class TokenService {
       const bound = Buffer.from(String(decoded.nonce ?? ""));
       const presented = Buffer.from(createHash("sha256").update(nonce).digest("base64url"));
       return bound.length === presented.length && timingSafeEqual(bound, presented);
+    } catch {
+      return false;
+    }
+  }
+
+  /** Whether a state asked to stay signed in. Read only after `verifyOAuthState` has accepted it. */
+  oauthStateStaysSignedIn(state: string): boolean {
+    try {
+      const decoded = JSON.parse(Buffer.from(state.split(".")[0] ?? "", "base64url").toString("utf8")) as { staySignedIn?: unknown };
+      return decoded.staySignedIn === true;
     } catch {
       return false;
     }

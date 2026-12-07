@@ -139,6 +139,15 @@ paths:
       tags: [Auth]
       operationId: loginWithEmail
       security: []
+      description: >-
+        Signs in with a password. The response body carries a one-hour access
+        token. The response also sets the memoar_refresh cookie (HttpOnly,
+        SameSite=Strict, Path=/v1/auth, Secure in production) holding a refresh
+        token for POST /auth/refresh. With staySignedIn the cookie has a Max-Age
+        and the sign-in lasts up to 30 days unused and 90 days in all. Without
+        it the cookie ends with the browser and the sign-in lasts 12 hours.
+        Browser clients send this request with credentials so the cookie is
+        stored.
       requestBody:
         required: true
         content:
@@ -156,7 +165,8 @@ paths:
         Creates an account, its tenant and a password identity. Available only
         where the operator has opened registration: an archive holds other
         people's source code, so a deployment must say that strangers may create
-        accounts in it rather than allowing it by default.
+        accounts in it rather than allowing it by default. Sets the refresh
+        cookie the way POST /auth/login does.
       requestBody:
         required: true
         content:
@@ -188,10 +198,38 @@ paths:
       description: >-
         Ends the session the bearer token stands for. The token stops being accepted
         immediately rather than at its expiry, so signing out is a fact about the
-        credential and not only about the client that was holding it.
+        credential and not only about the client that was holding it. When the
+        request carries the memoar_refresh cookie, every refresh token of that
+        sign-in is revoked too, and the response clears the cookie.
       responses:
         '204': { description: Session ended }
         '401': { $ref: '#/components/responses/ProblemResponse' }
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      operationId: refreshSession
+      security:
+        - refreshCookie: []
+      description: >-
+        Exchanges the refresh token in the memoar_refresh cookie for a new
+        access token, and sets the cookie to a new refresh token. Each refresh
+        token works once. Presenting one that was already exchanged, more than
+        30 seconds after the exchange, revokes every refresh token of that
+        sign-in. Within those 30 seconds the request is taken to be a second tab
+        racing the first: it gets an access token and the cookie is left as the
+        first response set it. Refused, and the cookie cleared, when the token
+        is unknown, expired or revoked, or when the sign-in it belongs to has
+        ended (signed out, password changed or reset, identity revoked). Browser
+        clients send this request with credentials. Draws on its own per-address
+        request budget.
+      responses:
+        '200':
+          description: A new access token. The response sets the successor refresh cookie.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccessToken' }
+        '401': { $ref: '#/components/responses/ProblemResponse' }
+        '429': { $ref: '#/components/responses/ProblemResponse' }
   /auth/me:
     get:
       tags: [Auth]
@@ -247,6 +285,13 @@ paths:
       security: []
       parameters:
         - $ref: '#/components/parameters/OAuthProvider'
+        - name: staySignedIn
+          in: query
+          required: false
+          description: >-
+            Whether the refresh cookie the callback sets outlives the browser,
+            as staySignedIn on EmailLoginRequest. Absent means false.
+          schema: { type: string, enum: ['true', 'false'] }
       responses:
         '302': { description: Redirect to the identity provider }
   /auth/oauth/{provider}/callback:
@@ -254,6 +299,9 @@ paths:
       tags: [Auth]
       operationId: completeOAuth
       security: []
+      description: >-
+        Redirects to the web application with the access token in the fragment,
+        and sets the memoar_refresh cookie as POST /auth/login does.
       parameters:
         - $ref: '#/components/parameters/OAuthProvider'
         - { name: code, in: query, required: true, schema: { type: string } }
@@ -1746,6 +1794,13 @@ components:
     bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
     apiKey: { type: apiKey, in: header, name: X-Memoar-Key }
     machineToken: { type: http, scheme: bearer, bearerFormat: MachineToken }
+    refreshCookie:
+      type: apiKey
+      in: cookie
+      name: memoar_refresh
+      description: >-
+        The refresh token a browser sign-in sets. HttpOnly, SameSite=Strict,
+        Path=/v1/auth. Read only by POST /auth/refresh and POST /auth/logout.
   parameters:
     SessionId: { name: sessionId, in: path, required: true, schema: { $ref: '#/components/schemas/Uuid' } }
     AnnotationId: { name: annotationId, in: path, required: true, schema: { $ref: '#/components/schemas/Uuid' } }
@@ -1819,6 +1874,13 @@ components:
       properties:
         email: { type: string, format: email }
         password: { type: string, minLength: 10 }
+        staySignedIn:
+          type: boolean
+          default: false
+          description: >-
+            Whether the refresh cookie outlives the browser. True keeps the
+            sign-in up to 30 days unused and 90 days in all. False or absent
+            ends it when the browser closes, or after 12 hours.
     EmailRegisterRequest:
       type: object
       additionalProperties: false
@@ -1827,6 +1889,7 @@ components:
         email: { type: string, format: email }
         password: { type: string, minLength: 10 }
         displayName: { type: string, maxLength: 120 }
+        staySignedIn: { type: boolean, default: false, description: As on EmailLoginRequest. }
     ChangePasswordRequest:
       type: object
       additionalProperties: false
@@ -1892,6 +1955,12 @@ components:
           type: array
           items: { type: string, enum: [github, google] }
           description: Only providers this deployment has credentials for.
+    AccessToken:
+      type: object
+      required: [accessToken, expiresAt]
+      properties:
+        accessToken: { type: string }
+        expiresAt: { type: string, format: date-time }
     AuthSession:
       type: object
       required: [accessToken, expiresAt, user]

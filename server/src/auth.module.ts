@@ -4,6 +4,7 @@ import { Redis } from "ioredis";
 import { AuthController, AuthGuard, AuthService, TokenService } from "./auth.js";
 import { BrowserSessionService } from "./auth/browser-sessions.js";
 import { CredentialsService } from "./auth/credentials.service.js";
+import { RefreshTokenService } from "./auth/refresh-tokens.service.js";
 import { CredentialFailureInterceptor, MemoryRateLimitStore, RateLimitGuard, RedisRateLimitStore, type RateLimitStore } from "./rate-limit.js";
 
 export const RATE_LIMIT_STORE = Symbol("RATE_LIMIT_STORE");
@@ -14,6 +15,7 @@ export const RATE_LIMIT_STORE = Symbol("RATE_LIMIT_STORE");
     TokenService,
     BrowserSessionService,
     CredentialsService,
+    RefreshTokenService,
     AuthService,
     AuthGuard,
     {

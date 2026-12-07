@@ -32,7 +32,7 @@ export function isPlainClick(event: MouseEvent): boolean {
   return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 }
 
-export function Shell({ view, user, children, onNavigate, onOpenPalette, sessionCount, agents = [], onAgent }: {
+export function Shell({ view, user, children, onNavigate, onOpenPalette, sessionCount, agents = [], onAgent, onSignOut }: {
   view: ViewId;
   user: CurrentUser | null;
   children: ReactNode;
@@ -45,6 +45,8 @@ export function Shell({ view, user, children, onNavigate, onOpenPalette, session
   agents?: AgentCount[];
   /** Shows the session list filtered to one agent. */
   onAgent?: (source: string) => void;
+  /** Ends the sign-in on the server too, so this browser stops renewing it. */
+  onSignOut?: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -138,6 +140,7 @@ export function Shell({ view, user, children, onNavigate, onOpenPalette, session
             items={[
               { label: 'Settings', onSelect: () => navigate('settings') },
               { label: user ? 'Switch account' : 'Sign in', onSelect: () => navigate('signin') },
+              ...(user && onSignOut ? [{ label: 'Sign out', onSelect: onSignOut }] : []),
             ]}
           />
         </div>
