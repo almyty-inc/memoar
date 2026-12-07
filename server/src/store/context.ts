@@ -62,6 +62,12 @@ export interface SessionHeader extends Omit<ArchivedSession, "turns"> {
   lastTurnAt: string | null;
 }
 
+/** A session's header and one slice of its turns. */
+export interface SessionTurnPage {
+  header: SessionHeader;
+  turns: ArchivedSession["turns"];
+}
+
 /** Every agent and project a tenant has sessions from, counted. */
 export interface SessionFacetCounts {
   /** Most sessions first. */

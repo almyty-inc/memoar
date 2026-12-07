@@ -1,7 +1,7 @@
 import { BadRequestException, Controller, Delete, Get, HttpCode, Inject, Injectable, NotFoundException, Param, ParseUUIDPipe, Query, Res } from "@nestjs/common";
 import type { Response } from "express";
 import { CONTRACT_VERSION, type ContentBlock, type Session, type Turn } from "../libs/canonical/src/generated.js";
-import type { ArchivedSession, SessionFilter, SessionHeader, SessionStore, TenantContext } from "./archive-store.js";
+import type { ArchivedSession, SessionFilter, SessionHeader, SessionStore, SessionTurnPage, TenantContext } from "./archive-store.js";
 import { headerOf } from "./store/session-header.js";
 import { Tenant } from "./auth.js";
 import { sourceLabel } from "./source-labels.js";
@@ -57,17 +57,24 @@ export function sessionSummary(loaded: ArchivedSession | SessionHeader): Record<
  * them ends up missing a field.
  */
 export function sessionChunk(session: ArchivedSession, cursor?: string, chunkSizeValue?: string): Record<string, unknown> {
-  const offset = cursor ? Number.parseInt(Buffer.from(cursor, "base64url").toString("utf8"), 10) : 0;
-  const chunkSize = positiveInt(chunkSizeValue, 50, 200);
-  const turns = session.turns.slice(offset, offset + chunkSize);
-  const nextOffset = offset + turns.length;
+  const { offset, limit } = chunkWindow(cursor, chunkSizeValue);
+  return chunkBody({ header: headerOf(session), turns: session.turns.slice(offset, offset + limit) }, offset);
+}
+
+function chunkWindow(cursor?: string, chunkSizeValue?: string): { offset: number; limit: number } {
+  const parsed = cursor ? Number.parseInt(Buffer.from(cursor, "base64url").toString("utf8"), 10) : 0;
+  return { offset: Number.isFinite(parsed) && parsed > 0 ? parsed : 0, limit: positiveInt(chunkSizeValue, 50, 200) };
+}
+
+function chunkBody(page: SessionTurnPage, offset: number): Record<string, unknown> {
+  const nextOffset = offset + page.turns.length;
   return {
-    session: sessionSummary(session),
-    turns,
+    session: sessionSummary(page.header),
+    turns: page.turns,
     // Provenance rides the detail chunk, not the summary, so list responses
     // stay small while the detail view can show how a session got here.
-    provenance: session.provenance,
-    nextCursor: nextOffset < session.turns.length ? Buffer.from(String(nextOffset)).toString("base64url") : null,
+    provenance: page.header.provenance,
+    nextCursor: nextOffset < page.header.turnCount ? Buffer.from(String(nextOffset)).toString("base64url") : null,
   };
 }
 
@@ -120,9 +127,10 @@ export class SessionsService {
   }
 
   async getChunk(context: TenantContext, sessionId: string, cursor?: string, chunkSizeValue?: string): Promise<Record<string, unknown>> {
-    const session = await this.store.getSession(context, sessionId);
-    if (!session) throw new NotFoundException("Session not found");
-    return sessionChunk(session, cursor, chunkSizeValue);
+    const { offset, limit } = chunkWindow(cursor, chunkSizeValue);
+    const page = await this.store.getSessionPage(context, sessionId, offset, limit);
+    if (!page) throw new NotFoundException("Session not found");
+    return chunkBody(page, offset);
   }
 
   async remove(context: TenantContext, sessionId: string): Promise<void> {

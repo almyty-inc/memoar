@@ -2,7 +2,7 @@ import { In, type EntityManager } from "typeorm";
 import type { Visibility } from "../../../libs/canonical/src/generated.js";
 import { ContentBlockEntity, SessionEntity, SessionIdentityEntity, TurnEntity } from "../../entities.js";
 import { uuidV7 } from "../../ids.js";
-import type { ArchivedSession, SessionFacetCounts, SessionFilter, SessionHeader, SessionHeaderPage, SessionPage, TenantContext } from "../context.js";
+import type { ArchivedSession, SessionFacetCounts, SessionFilter, SessionHeader, SessionHeaderPage, SessionPage, SessionTurnPage, TenantContext } from "../context.js";
 import type { SessionParse, SessionStore } from "../interfaces.js";
 import { firstUnheld, proposalList } from "../identity-proposal.js";
 import { withoutNulBytes } from "../nul-bytes.js";
@@ -162,6 +162,31 @@ export class PostgresSessionStore implements SessionStore {
 
   async getSession(context: TenantContext, sessionId: string): Promise<ArchivedSession | null> {
     return this.runner.inTenant(context, (manager) => this.getSessionWithManager(manager, context, sessionId));
+  }
+
+  async getSessionPage(context: TenantContext, sessionId: string, offset: number, limit: number): Promise<SessionTurnPage | null> {
+    return this.runner.inTenant(context, async (manager) => {
+      const row = await manager.getRepository(SessionEntity).findOneBy({ id: sessionId, tenantId: context.tenantId });
+      if (!row) return null;
+      const [header] = await sessionHeaders(manager, context, [row]);
+      const turns = await manager.getRepository(TurnEntity).find({
+        where: { tenantId: context.tenantId, sessionId },
+        order: { ordinal: "ASC" },
+        skip: offset,
+        take: limit,
+      });
+      const blocks = turns.length === 0 ? [] : await manager.getRepository(ContentBlockEntity).find({
+        where: { tenantId: context.tenantId, sessionId, turnId: In(turns.map((turn) => turn.id)) },
+        order: { ordinal: "ASC" },
+      });
+      const blocksByTurn = new Map<string, typeof blocks>();
+      for (const block of blocks) {
+        const list = blocksByTurn.get(block.turnId) ?? [];
+        list.push(block);
+        blocksByTurn.set(block.turnId, list);
+      }
+      return { header: header!, turns: assembleSession(row, turns, blocksByTurn).turns };
+    });
   }
 
   /** Read off the session rows' own columns, never their turns. */

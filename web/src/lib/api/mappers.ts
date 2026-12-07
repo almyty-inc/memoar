@@ -14,6 +14,7 @@ import type {
   WireMachine,
   WireSessionChunk,
   WireSessionSummary,
+  WireTurn,
 } from './wire';
 
 /**
@@ -95,13 +96,8 @@ function mapBlock(block: WireBlock): ContentBlock {
   };
 }
 
-export function mapSessionDetail(summary: SessionSummary, chunks: WireSessionChunk[]): SessionDetailData {
-  // Flattened once. The cache-read total below used to re-flatten every chunk
-  // and scan the result for a turn it already had, once per turn, so opening a
-  // long session paid for the whole conversation squared before it drew
-  // anything.
-  const wireTurns = chunks.flatMap((chunk) => chunk.turns);
-  const turns = wireTurns.map((turn): SessionTurn => ({
+function mapTurn(turn: WireTurn): SessionTurn {
+  return {
     id: turn.id,
     ordinal: turn.ordinal,
     parentId: turn.parentId,
@@ -110,15 +106,29 @@ export function mapSessionDetail(summary: SessionSummary, chunks: WireSessionChu
     ...(turn.model ? { model: turn.model } : {}),
     ...(turn.tokens ? { tokens: { input: turn.tokens.input, output: turn.tokens.output } } : {}),
     blocks: turn.blocks.map(mapBlock),
-  }));
-  const tokenTotals = wireTurns.reduce((totals, turn) => ({
+  };
+}
+
+type TokenTotals = SessionDetailData['tokenTotals'];
+
+function addTokens(start: TokenTotals, turns: WireTurn[]): TokenTotals {
+  return turns.reduce((totals, turn) => ({
     input: totals.input + (turn.tokens?.input ?? 0),
     output: totals.output + (turn.tokens?.output ?? 0),
     cacheRead: totals.cacheRead + (turn.tokens?.cacheRead ?? 0),
-  }), { input: 0, output: 0, cacheRead: 0 });
+  }), start);
+}
+
+/**
+ * The detail as far as it is loaded. While more turns wait behind
+ * `nextCursor`, the turn count and the duration are the archive's figures for
+ * the whole session, not for the part that has arrived.
+ */
+function assemble(summary: SessionSummary, turns: SessionTurn[], tokenTotals: TokenTotals, provenance: SessionDetailData['provenance'], nextCursor: string | null): SessionDetailData {
   const createdAt = turns[0]?.createdAt ?? summary.createdAt;
-  const durationMinutes = turns.length > 1
-    ? Math.max(0, Math.round((new Date(turns.at(-1)!.createdAt).valueOf() - new Date(createdAt).valueOf()) / 60_000))
+  const lastAt = nextCursor ? summary.updatedAt : turns.at(-1)?.createdAt;
+  const durationMinutes = lastAt && turns.length > 1
+    ? Math.max(0, Math.round((new Date(lastAt).valueOf() - new Date(createdAt).valueOf()) / 60_000))
     : 0;
   return {
     session: {
@@ -126,12 +136,39 @@ export function mapSessionDetail(summary: SessionSummary, chunks: WireSessionChu
       createdAt,
       durationMinutes,
       tokenCount: tokenTotals.input + tokenTotals.output,
-      turnCount: turns.length,
+      turnCount: nextCursor ? Math.max(summary.turnCount, turns.length) : turns.length,
     },
     turns,
-    provenance: chunks[0]?.provenance ?? [],
+    provenance,
     tokenTotals,
+    nextCursor,
   };
+}
+
+export function mapSessionDetail(summary: SessionSummary, chunks: WireSessionChunk[]): SessionDetailData {
+  // Flattened once. The cache-read total used to re-flatten every chunk and
+  // scan the result for a turn it already had, once per turn, so opening a
+  // long session paid for the whole conversation squared before it drew
+  // anything.
+  const wireTurns = chunks.flatMap((chunk) => chunk.turns);
+  return assemble(
+    summary,
+    wireTurns.map(mapTurn),
+    addTokens({ input: 0, output: 0, cacheRead: 0 }, wireTurns),
+    chunks[0]?.provenance ?? [],
+    chunks.at(-1)?.nextCursor ?? null,
+  );
+}
+
+/** The next chunk of a session, added to what is already loaded. */
+export function appendSessionChunk(detail: SessionDetailData, chunk: WireSessionChunk): SessionDetailData {
+  return assemble(
+    detail.session,
+    [...detail.turns, ...chunk.turns.map(mapTurn)],
+    addTokens(detail.tokenTotals, chunk.turns),
+    detail.provenance,
+    chunk.nextCursor,
+  );
 }
 
 export function mapCollection(collection: WireCollection): Collection {

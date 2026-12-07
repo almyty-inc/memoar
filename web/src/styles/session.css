@@ -3,11 +3,17 @@
 .main-content:has(> .split) { padding: 14px 14px 14px 0; }
 .split {
   display: grid;
-  grid-template-columns: minmax(340px, 400px) minmax(0, 1fr);
+  /* Wide enough that the filters sit on one line and a row's details do not
+     wrap under it, without taking the transcript's room on a laptop. */
+  grid-template-columns: clamp(380px, 34vw, 540px) minmax(0, 1fr);
   gap: 4px;
   height: calc(100vh - 28px);
 }
 .split-list { min-width: 0; min-height: 0; }
+/* One row of agent filters that scrolls sideways, rather than a second line. */
+.split-list .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.split-list .chips::-webkit-scrollbar { display: none; }
+.split-list .chips > * { flex: none; }
 .split-detail { min-width: 0; min-height: 0; }
 .split-placeholder, .session-pane {
   height: 100%;

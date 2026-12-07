@@ -1,5 +1,5 @@
 import type { Annotation, AnnotationKind, MemoryDocument, MemoryRevision, ProvenanceEntry, Visibility } from "../../libs/canonical/src/generated.js";
-import type { ArchivedSession, SessionFacetCounts, SessionFilter, SessionHeader, SessionHeaderPage, SessionPage, TenantContext } from "./context.js";
+import type { ArchivedSession, SessionFacetCounts, SessionFilter, SessionHeader, SessionHeaderPage, SessionPage, SessionTurnPage, TenantContext } from "./context.js";
 import type {
   CollectionRecord,
   DistillationSettings,
@@ -46,6 +46,14 @@ export interface SessionStore {
   /** Every agent and project the tenant has sessions from, counted, without loading sessions. */
   sessionFacets(context: TenantContext): Promise<SessionFacetCounts>;
   getSession(context: TenantContext, sessionId: string): Promise<ArchivedSession | null>;
+  /**
+   * `limit` turns from `offset`, with the session's header.
+   *
+   * The detail view reads a session 200 turns at a time. Each page used to
+   * load every turn and block of the session and throw all but 200 away, so a
+   * 30,000-turn session took longer than the client's timeout to open.
+   */
+  getSessionPage(context: TenantContext, sessionId: string, offset: number, limit: number): Promise<SessionTurnPage | null>;
   /**
    * Whether a session exists, without reading it.
    *

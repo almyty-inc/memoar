@@ -19,6 +19,7 @@ function detail(): SessionDetailData {
     }],
     provenance: [],
     tokenTotals: { input: 20, output: 20, cacheRead: 0 },
+    nextCursor: null,
   };
 }
 
