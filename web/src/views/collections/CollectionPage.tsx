@@ -77,7 +77,10 @@ export function CollectionPage({ collectionId, collection, machines, onOpenSessi
             </InlineEdit>
           </div>
         ) : (
-          <h1>
+          // Named explicitly: the editable text inside is a button called
+          // "Edit name", and a heading takes its name from its content, so the
+          // page title was announced as "Edit name" instead of the collection.
+          <h1 aria-label={collection.name}>
             <InlineEdit value={collection.name} label="Name" required editing={false} onEdit={() => setEditing('name')} onDone={() => setEditing(null)} onSave={(name) => save({ name })}>
               {collection.name}
             </InlineEdit>

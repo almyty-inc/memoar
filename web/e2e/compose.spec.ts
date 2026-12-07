@@ -219,20 +219,19 @@ test.describe('Memoar live Compose browser acceptance', () => {
     // over commands the agent accepts and lists the machines that exist.
     await page.getByRole('link', { name: 'Machines', exact: true }).click();
     await page.getByRole('button', { name: 'Connect a machine' }).click();
-    await expect(page.getByRole('heading', { name: 'Connect a machine' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Get started' })).toBeVisible();
     // A self-hosted archive (this stack) is named; the hosted one is not.
     await expect(page.locator('.install-command').first()).toContainText('npx memoar login --endpoint');
-    await expect(page.locator('.install-command').nth(1)).toContainText('npx memoar service install');
+    await expect(page.getByText('npx memoar service install')).toBeVisible();
     await expect(page.getByRole('link', { name: /macOS/ })).toBeVisible();
-    await expect(page.getByText('Machines on this account')).toBeVisible();
-    // The fixture importer registered a machine, so the archive is reachable
-    // from here rather than the button staying disabled forever.
-    await page.getByRole('button', { name: 'Open sessions' }).click();
+    // The fixture importer registered a machine and its sessions, so the
+    // checklist is done and the archive is reachable from here.
+    await page.getByRole('button', { name: 'Open your sessions' }).click();
     await expect(page.getByText(fixtureTitle, { exact: true }).first()).toBeVisible();
 
     // A filter is answered by the archive, not by the rows already loaded, so
     // it reaches sessions older than the first timeline page.
-    const source = page.getByRole('group', { name: 'Filter by source' });
+    const source = page.getByRole('group', { name: 'Filter by agent' });
     const filtered = page.waitForResponse((response) =>
       response.url().includes('/v1/sessions?') && response.url().includes('agent=claude-code'));
     await source.getByRole('button', { name: 'Claude Code' }).click();
@@ -279,9 +278,10 @@ test.describe('Memoar live Compose browser acceptance', () => {
       await expect(generic.locator('.code-block').first()).toBeVisible();
     }
     await expect(page.getByRole('table', { name: /Diff for/ })).toBeVisible();
+    // Token figures moved out of Details into the stats strip at the top.
+    await expect(page.getByRole('region', { name: 'Session figures' })).toContainText('Tokens');
     const details = page.locator('details.session-details');
-    await details.locator('summary').click();
-    await expect(details).toContainText('Tokens');
+    if (!(await details.getAttribute('open'))) await details.locator('summary').click();
     await expect(page.locator('.provenance-item').first()).toBeVisible();
   });
 
@@ -294,51 +294,109 @@ test.describe('Memoar live Compose browser acceptance', () => {
     await page.getByLabel('Description').fill('Created by the live Compose browser gate');
     const responsePromise = page.waitForResponse((response) => response.url().endsWith('/v1/collections') && response.request().method() === 'POST');
     await page.getByRole('button', { name: 'Create collection' }).click();
-    expect((await responsePromise).ok()).toBeTruthy();
-    await expect(page.getByRole('button', { name: `Open ${name}` })).toBeVisible();
+    const createdResponse = await responsePromise;
+    expect(createdResponse.ok()).toBeTruthy();
+    const created = await createdResponse.json() as { id: string; name: string };
+    expect(created.name).toBe(name);
+
+    // A new collection opens as its own page, at the id the archive assigned.
+    await expect(page).toHaveURL(new RegExp(`/collections/${created.id}$`));
+    await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+    await expect(page.getByText('Created by the live Compose browser gate')).toBeVisible();
+    await expect(page.getByText('No sessions in this collection yet.')).toBeVisible();
+
+    // And it is listed when the collections are read back.
+    await page.getByRole('link', { name: '‹ Collections' }).click();
+    await expect(page.getByRole('link', { name: new RegExp(name) })).toHaveAttribute('href', `/collections/${created.id}`);
   });
 
-  test('requires review before sharing and exposes transfer management', async ({ page }) => {
+  test('requires review before sharing and exposes copy management', async ({ page, request }) => {
     await signIn(page);
     await openFixture(page);
+
+    // The dialog reads what the secret scan found before it offers anything.
+    // The fixture has no findings, so the review is recorded on its own and
+    // the dialog moves on. It must not offer an audience before that review.
+    const findingsRead = page.waitForResponse((response) =>
+      response.url().includes('/v1/annotations?sessionId=') && response.request().method() === 'GET');
+    const firstReview = page.waitForResponse((response) =>
+      /\/v1\/sessions\/[^/]+\/redaction-reviews$/.test(response.url()) && response.request().method() === 'POST');
     await page.getByRole('button', { name: 'Share', exact: true }).click();
-    await expect(page.getByRole('dialog', { name: 'Review what leaves your archive' })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Create secure link/ })).toHaveCount(0);
-    await page.getByRole('button', { name: /Approve redactions/ }).click();
-    await expect(page.getByRole('dialog', { name: 'Create share link' })).toBeVisible();
+    expect((await findingsRead).ok()).toBeTruthy();
+    expect((await firstReview).ok()).toBeTruthy();
+    const dialog = page.getByRole('dialog', { name: 'Share this session' });
+    await expect(dialog).toContainText('Nothing sensitive found.');
+    const audience = dialog.getByRole('radiogroup', { name: 'Who can see it' });
+    await expect(audience.getByRole('radio', { name: /Anyone with the link/ })).toBeChecked();
+    await expect(audience.getByRole('radio', { name: /Only people I invite/ })).toBeVisible();
 
-    // Asserting the button is VISIBLE is what let this ship with no click
-    // handler at all: the dialog rendered, the gate passed, and no link was
-    // ever minted. Press it and require the round trip and the resulting token.
-    const created = page.waitForResponse((response) =>
-      response.url().endsWith('/v1/sharing/links') && response.request().method() === 'POST');
-    await page.getByRole('button', { name: /Create secure link/ }).click();
-    const grant = await created;
-    expect(grant.status(), `share link POST returned ${grant.status()}`).toBe(201);
-    const body = await grant.json() as { token?: string; status?: string };
-    expect(body.status).toBe('active');
-    expect(body.token, 'a share link without a token cannot be opened').toBeTruthy();
-    await expect(page.getByText(String(body.token), { exact: false })).toBeVisible();
+    // Publishing records a fresh review and hands its id to the publish call,
+    // so a public page can only exist against a review. Press the button and
+    // require the round trip: a visible button once shipped with no handler.
+    await expect(dialog.getByText('This is what anyone with the link will see')).toBeVisible();
+    const publishReview = page.waitForResponse((response) =>
+      /\/v1\/sessions\/[^/]+\/redaction-reviews$/.test(response.url()) && response.request().method() === 'POST');
+    const published = page.waitForResponse((response) =>
+      response.url().endsWith('/v1/sharing/public') && response.request().method() === 'POST');
+    await dialog.getByRole('button', { name: 'Publish page' }).click();
+    const review = await (await publishReview).json() as { id: string };
+    const publishResponse = await published;
+    expect(publishResponse.status(), `publish POST returned ${publishResponse.status()}`).toBe(201);
+    expect((publishResponse.request().postDataJSON() as { redactionReviewId?: string }).redactionReviewId).toBe(review.id);
+    const share = await publishResponse.json() as { id: string; slug: string; status: string };
+    expect(share.status).toBe('active');
+    await expect(dialog.locator('.command code')).toContainText(`/s/${share.slug}`);
+    await dialog.getByRole('button', { name: 'Done' }).click();
+    await expect(dialog).toHaveCount(0);
 
-    await page.keyboard.press('Escape');
+    // The page is listed under Shared, and unpublishing changes it on the
+    // server rather than dropping a row locally.
     await page.getByRole('link', { name: 'Shared', exact: true }).click();
+    const pages = page.getByRole('tabpanel', { name: 'Public pages' });
+    const live = pages.locator('.share-row').filter({ has: page.getByRole('button', { name: 'Unpublish' }) });
+    await expect(live.first()).toBeVisible();
+    const before = await live.count();
+    const unpublished = page.waitForResponse((response) =>
+      response.url().includes('/v1/sharing/public/') && response.request().method() === 'DELETE');
+    await live.first().getByRole('button', { name: 'Unpublish' }).click();
+    expect((await unpublished).ok()).toBeTruthy();
+    await expect(live).toHaveCount(before - 1);
 
-    // The grant must reach the Sharing view without a reload — its list is
-    // loaded with the dashboard, which predates the link. The token itself is
-    // deliberately absent here: the API does not return it after creation.
-    const active = page.locator('.share-row').filter({ has: page.getByRole('button', { name: 'Revoke' }) });
-    await expect(active.first()).toBeVisible();
-    const before = await active.count();
+    // A copy for another memoar account replaced transfers. It goes through
+    // the same review, then shows under Copies, and the recipient sees it.
+    const recipientEmail = `copy-${Date.now()}@memoar.test`;
+    const recipientPassword = 'a-password-of-real-length';
+    const registered = await request.post(`${apiBase}/auth/register`, { data: { email: recipientEmail, password: recipientPassword } });
+    expect(registered.status()).toBe(201);
 
-    // Revoking must change the grant server-side, not just drop a row locally.
-    const revoked = page.waitForResponse((response) =>
-      response.url().includes('/v1/sharing/grants/') && response.request().method() === 'DELETE');
-    await active.first().getByRole('button', { name: 'Revoke' }).click();
-    expect((await revoked).status()).toBe(204);
-    await expect(active).toHaveCount(before - 1);
+    await page.getByRole('button', { name: 'Send a copy' }).click();
+    const send = page.getByRole('dialog', { name: 'Send a copy to another memoar account' });
+    await expect(send).toBeVisible();
+    await send.getByLabel('Their memoar email').fill(recipientEmail);
+    const copyReview = page.waitForResponse((response) =>
+      /\/v1\/sessions\/[^/]+\/redaction-reviews$/.test(response.url()) && response.request().method() === 'POST');
+    const offered = page.waitForResponse((response) =>
+      response.url().endsWith('/v1/sharing/transfers') && response.request().method() === 'POST');
+    await send.getByRole('button', { name: 'Send copy' }).click();
+    const copyReviewBody = await (await copyReview).json() as { id: string };
+    const offer = await offered;
+    expect(offer.status(), `copy POST returned ${offer.status()}`).toBe(201);
+    expect((offer.request().postDataJSON() as { redactionReviewId?: string }).redactionReviewId).toBe(copyReviewBody.id);
+    const transfer = await offer.json() as { id: string };
 
-    await page.getByRole('tab', { name: /Transfers/ }).click();
-    await expect(page.getByRole('heading', { name: 'Session transfers' })).toBeVisible();
+    await expect(page.getByRole('tab', { name: /Copies/ })).toHaveAttribute('aria-selected', 'true');
+    const copies = page.getByRole('tabpanel', { name: 'Copies' });
+    const sent = copies.locator('.transfer-row').filter({ hasText: recipientEmail });
+    await expect(sent).toContainText('To');
+    await expect(sent).toContainText('Waiting for them');
+
+    const recipientLogin = await request.post(`${apiBase}/auth/login`, { data: { email: recipientEmail, password: recipientPassword } });
+    expect(recipientLogin.status()).toBe(200);
+    const { accessToken } = await recipientLogin.json() as { accessToken: string };
+    const incoming = await request.get(`${apiBase}/sharing/transfers`, { headers: { Authorization: `Bearer ${accessToken}` } });
+    expect(incoming.ok()).toBeTruthy();
+    const { items } = await incoming.json() as { items: Array<{ id: string; status: string }> };
+    expect(items.find((item) => item.id === transfer.id)?.status).toBe('pending');
   });
 
   test('jumps to a session from the command palette and moves with j and k', async ({ page }) => {

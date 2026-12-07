@@ -97,6 +97,14 @@ describe('a collection page', () => {
     expect(search).toHaveBeenLastCalledWith('zeta', {});
   });
 
+  it('names its heading after the collection, not after the edit control inside it', async () => {
+    vi.spyOn(memoarApi, 'listCollectionSessions').mockResolvedValue([]);
+    page();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Ranking' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Edit name' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit name' })).toHaveTextContent('Ranking');
+  });
+
   it('renames in place', async () => {
     const user = userEvent.setup();
     vi.spyOn(memoarApi, 'listCollectionSessions').mockResolvedValue([]);
