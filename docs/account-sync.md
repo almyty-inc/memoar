@@ -1,0 +1,83 @@
+# Account sync
+
+Account sync brings conversations from a person's own chat accounts into memoar without exports. It runs in the desktop app. ChatGPT (chatgpt.com) and Claude (claude.ai) are supported.
+
+## How it works
+
+1. The person opens **Chat accounts** in the desktop app and presses **Connect ChatGPT** or **Connect Claude**. A small native window opens with the platform's own web view (WKWebView on macOS 14 and later, WebView2 on Windows, WebKitGTK 6 on Linux) on the service's sign-in page. They sign in there with their own account, including a work or school sign-in that redirects through Microsoft Entra or Google, with MFA. Popups the identity provider opens get windows of their own in the same session.
+2. Every few seconds the app asks the service, from a hidden web view in that same session, whether the person is signed in. Once they are, the sign-in window closes and the first pass starts.
+3. A pass asks the endpoints the site's own UI asks: the list of conversations, newest change first, then each conversation whose change stamp differs from the one kept. The request runs as `fetch` inside the service's own page, in an isolated script world, so it carries the session's cookies as the site does. A token the site keeps in the page (ChatGPT's access token) is read by a script in the page and never reaches the app.
+4. Each conversation is written as the service sent it, byte for byte, to `<data dir>/account-sync/<service>/conversations/<id>.json` and queued under the service's source id (`chatgpt-web`, `claude-web`). The next capture uploads it like any session file, with the masks the machine is set to.
+5. On the server, `chatgpt-web` and `claude-web` parsers turn each conversation into a canonical session. A shape they do not know is kept as raw bytes with a diagnostic, to be parsed again later.
+
+## Pacing
+
+- One request at a time across every service, with a pause of 1 to 3 seconds with jitter between requests.
+- At most 400 conversations per service per day. A first sync of a large account takes several days.
+- A connected service is read again every 30 minutes. After the first full pass a later one stops listing at the first conversation that has not changed.
+- HTTP 429 or 403 stops the pass and waits 15 minutes, doubling with each throttle in a row up to a day, or as long as `Retry-After` says.
+- HTTP 401 (403 for claude.ai's organization list) marks the service **needs sign-in** and nothing runs until the person signs in again.
+- A conversation in a shape the code does not read is skipped and tried again on the next pass. A list in an unknown shape fails the pass with the name of the missing field.
+
+## What is kept and where
+
+| What | Where |
+| --- | --- |
+| Progress: change stamps, today's count, the last pass's result | `<data dir>/account-sync/<service>/state.json` |
+| Fetched conversations | `<data dir>/account-sync/<service>/conversations/` |
+| Cookies and site storage on Linux and Windows | `<data dir>/account-sync/<service>/web/` |
+| Cookies and site storage on macOS | WebKit's per-app store for the identifier derived from the service id (`WKWebsiteDataStore dataStoreForIdentifier:`). WebKit does not let an app choose that directory. |
+
+No cookie, token or response body is logged, written to `state.json` or uploaded other than as the conversation itself. **Disconnect** deletes the service's web view store and its progress. Conversations already fetched stay queued and archived.
+
+Each service is opt-in, can be paused or disconnected on its own, and is labelled as syncing the person's own account, with a note that the service's terms apply.
+
+## Code
+
+| Part | File |
+| --- | --- |
+| A service: sign-in page, signed-in check, list, fetch | `agent/crates/memoar-desktop/src/account_sync/<service>.rs` |
+| The service trait and HTTP status handling | `account_sync/service.rs` |
+| One pass: incremental listing, fetching, outcomes | `account_sync/engine.rs`, tested in `engine_tests.rs` with a fake transport |
+| Pacing, jitter, daily cap, backoff | `account_sync/pacing.rs` |
+| State on disk | `account_sync/state.rs` |
+| Queue writing | `account_sync/sink.rs` |
+| Status line | `account_sync/status.rs` |
+| Web views per platform | `account_sync/web/{macos,macos_window,windows,windows_view,linux}.rs`, `script.rs` |
+| The page | `src/ui/chat_accounts.rs`, state in `account_sync/control.rs` |
+| Server parsers | `server/libs/parsers/src/{chatgpt-web,claude-web,claude-web-content}.ts` |
+
+`cargo run --example web_probe` drives the platform's web view against a local stand-in site: page load, cookies, header scripts, statuses, `Retry-After` and the sign-in window. It never contacts a real service.
+
+## Adding a service
+
+A service is one Rust file on the desktop and one parser on the server.
+
+1. **Find the endpoints** the site's own UI calls, in a browser where you are signed in to your own account: the conversation list (and how it pages), one conversation, and how the page authenticates (cookie only, or a bearer token the page reads from somewhere). Do not script against an account that is not yours.
+2. **Write `account_sync/<service>.rs`** implementing `Service`:
+   - `ServiceInfo`: `id`, `name`, `source` (`<service>-web`), `home` (a light page on the API's origin, such as `robots.txt`), `sign_in`.
+   - `account`: a cheap signed-in check. Map the service's "not signed in" answer to `SyncError::SignedOut`.
+   - `list`: one page, newest change first, with a cursor for the next. Each item needs an id and a change stamp.
+   - `fetch`: the conversation's bytes exactly as sent. Check only that the shape is the one the parser reads, and return `SyncError::Shape` naming the missing field otherwise.
+   - If the site sends a bearer token, write a header script (see `chatgpt.rs`) that reads it inside the page and returns the headers, or `null` when there is none.
+   - Unit tests for paging and shape errors. Run a pass against a fake transport in `engine_tests.rs`.
+3. **Register it** in `SERVICES` in `account_sync/mod.rs`. The page, the tray line, pacing and state come with it.
+4. **Server**: a parser in `server/libs/parsers/src/<service>-web.ts`, registered in `index.ts` and in `ACCOUNT_FORMATS`, a version in `versions.ts`, a sniffer in `server/src/ingest/format-detection.ts`, labels in `server/src/source-labels.ts` and `web/src/lib/source-labels.ts`.
+5. **Fixture**: a synthetic conversation in `contracts/fixtures/<service>-web/<yyyy-mm>/session-1/input/conversation.json`, listed in `handwritten` in `contracts/scripts/generate-fixtures.mjs`, its expected output reviewed, and the parser's entries in `server/test/parsers.test.ts` and `parser-fidelity.test.ts`. Never real conversations, names, emails or tokens.
+6. **Announce** the new source id in `#memoar` before merging: it is an addition to the contract's fixture corpus.
+
+## Candidates
+
+Ranked for work and coding use first. Feasibility is from public information. None has been checked against a live account.
+
+| Service | Web history | Approach | Notes |
+| --- | --- | --- | --- |
+| Gemini (gemini.google.com) | Yes | `batchexecute` RPCs (`MaZiqc` to list chats, `hNvQHb` to read one) posted with the page's `SNlM0e` token | Answers are positional arrays inside a JSON string, not named fields. Needs the full app page loaded, a request body built in the page (the token is in the page), and a parser for positional data that will break silently when Google reorders it. Google may refuse sign-in in an embedded web view. Not implemented. |
+| Microsoft 365 Copilot Chat (m365.cloud.microsoft) | Yes, kept in the user's Exchange mailbox | The web app reads history from Microsoft's substrate services with MSAL tokens it keeps in page storage. A header script could read the right token. The endpoints are undocumented. | The documented route, Microsoft Graph's Copilot interaction export, needs admin consent for an application permission, so it is for an organization's admin, not a person. Conditional access may require a compliant device, which a WKWebView or WebView2 sign-in does not satisfy where policy demands it. High priority, needs a session to find the endpoints. |
+| Microsoft Copilot (copilot.microsoft.com) | Yes | Conversation list and messages over the site's own API with the page's token | Consumer. Endpoints undocumented. |
+| Perplexity | Yes (threads) | `rest/thread` endpoints with the session cookie | Consumer. |
+| Mistral Le Chat | Yes | The site's own API with the session cookie | |
+| DeepSeek | Yes | `api/v0/chat_session/fetch_page` and `api/v0/chat/history_messages`, bearer token from page storage | |
+| Grok (grok.com) | Yes | The site's own conversation API with the session cookie | Consumer, below work tools. |
+| Meta AI (meta.ai) | Yes | GraphQL with the page's tokens | Consumer, below work tools. |
+| Meta Muse (muse.ai) | Unknown | Not checked: whether its web app lists past conversations needs a signed-in US account. Chats held only in WhatsApp are out of scope. | Consumer, US only. |

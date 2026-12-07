@@ -155,6 +155,60 @@ test("pausing stops the timer and resuming starts it", async () => {
   await app.waitFor("text:Pause");
 });
 
+// Chat accounts (account sync). agent/scripts/test-desktop.sh seeds ChatGPT as
+// synced with three chats and Claude as signed out, and turns the web view
+// off, so nothing here opens a sign-in window or reaches a real service.
+async function chatAccounts(app: Awaited<ReturnType<typeof start>>) {
+  await app.waitFor("text:This machine", SLOW);
+  await app.press("id:chat-accounts");
+  await app.waitFor("text:Chat accounts", SLOW);
+}
+
+const line = (app: Awaited<ReturnType<typeof start>>, words: string) =>
+  app.texts().some((text) => text.includes(words));
+
+test("chat accounts lists each service, what it is doing, and whose account it reads", async () => {
+  const app = await start();
+  await chatAccounts(app);
+  await app.waitUntil(() => line(app, "3 chats"), SLOW);
+  const texts = app.texts();
+  expect(texts).toContain("ChatGPT");
+  expect(texts).toContain("Claude");
+  expect(line(app, "synced just now · 3 chats")).toBeTruthy();
+  expect(texts).toContain("needs sign-in");
+  expect(texts).toContain("Syncs your own ChatGPT account. ChatGPT's terms apply.");
+  expect(texts).toContain("Syncs your own Claude account. Claude's terms apply.");
+  // Signed out, Claude offers to sign in again rather than to sync.
+  expect(app.shows("id:sign-in-claude")).toBeTruthy();
+  expect(app.shows("id:sync-claude")).toBeFalsy();
+  expect(app.shows("id:sync-chatgpt")).toBeTruthy();
+  // No web view in this run, which the page says.
+  expect(line(app, "Signing in needs macOS 14 or later")).toBeTruthy();
+});
+
+test("a chat account can be paused and resumed", async () => {
+  const app = await start();
+  await chatAccounts(app);
+  await app.waitFor("id:pause-chatgpt", SLOW);
+  await app.press("id:pause-chatgpt");
+  await app.waitUntil(() => line(app, "paused · 3 chats"), SLOW);
+  expect(app.texts()).toContain("Resume");
+  await app.press("id:pause-chatgpt");
+  await app.waitUntil(() => line(app, "synced just now · 3 chats"), SLOW);
+});
+
+test("disconnecting a chat account forgets it and offers to connect again", async () => {
+  const app = await start();
+  await chatAccounts(app);
+  await app.waitFor("id:disconnect-claude", SLOW);
+  await app.press("id:disconnect-claude");
+  await app.waitFor("id:connect-claude", SLOW);
+  expect(app.texts()).toContain("not connected");
+  expect(app.texts()).toContain("Connect Claude");
+  await app.press("id:accounts-back");
+  await app.waitFor("text:This machine", SLOW);
+});
+
 test("signing out returns to sign-in and keeps the address", async () => {
   const app = await start();
   await app.waitFor("text:This machine", SLOW);

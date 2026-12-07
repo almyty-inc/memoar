@@ -52,6 +52,8 @@ pub(crate) struct Controller {
     pub route: Signal<Route>,
     /// The settings pages' state.
     pub setup: Setup,
+    /// Account sync's services and its page.
+    pub accounts: crate::account_sync::control::Accounts,
 }
 
 fn load_last_run() -> LastRun {
@@ -82,6 +84,7 @@ impl Controller {
             web_url: signal(Storage::get_item(WEB_URL_KEY).unwrap_or_default()),
             route: signal(Route::Home),
             setup: Setup::new(),
+            accounts: crate::account_sync::control::Accounts::new(),
         }
     }
 

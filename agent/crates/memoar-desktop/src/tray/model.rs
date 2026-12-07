@@ -111,6 +111,9 @@ pub struct Snapshot {
     pub has_web_app: bool,
     pub now: DateTime<Utc>,
     pub login: Login,
+    /// One line per connected chat account (account sync), such as
+    /// "ChatGPT · synced 5 minutes ago · 1,204 chats".
+    pub accounts: Vec<String>,
 }
 
 fn waiting(status: &Status) -> u64 {
@@ -245,6 +248,7 @@ pub fn view(snapshot: &Snapshot) -> TrayView {
         && signed_in
     {
         entries.extend(agent_lines(status));
+        entries.extend(snapshot.accounts.iter().map(info));
     }
     let paused = snapshot.mode == Mode::Paused;
     let can_pause = matches!(snapshot.mode, Mode::Capturing | Mode::Busy | Mode::Paused);

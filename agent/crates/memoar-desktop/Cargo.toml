@@ -40,12 +40,34 @@ nsh-base = "=0.2.0"
 [target.'cfg(target_os = "linux")'.dependencies]
 nsh-platform-linux = { version = "=0.2.0", default-features = false }
 ksni = { version = "0.3.8", default-features = false, features = ["tokio", "blocking"] }
+# Account sync's sign-in window and hidden view (`src/account_sync/web`).
+webkit6 = { version = "0.6.1", features = ["v2_42"] }
+# webkit6 0.6.1 names `gtk::Accessible`, which gtk4 has from `v4_10` on, and
+# forwards only `v4_18`. The version NSH's GTK backend already links.
+gtk4 = { version = "0.11", features = ["v4_10"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 nsh-platform-macos = { version = "=0.2.0", default-features = false }
 dispatch2 = "0.3.1"
 objc2 = "0.6.5"
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSGeometry", "NSObject", "NSString"] }
+# Account sync's sign-in window and hidden view (`src/account_sync/web`).
+block2 = "0.6.2"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "block2", "NSArray", "NSDictionary", "NSError", "NSGeometry", "NSNotification", "NSObject", "NSString", "NSURL", "NSURLRequest", "NSUUID"] }
+objc2-web-kit = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "block2",
+    "objc2-app-kit",
+    "objc2-core-foundation",
+    "WKContentWorld",
+    "WKNavigation",
+    "WKFrameInfo",
+    "WKNavigationAction",
+    "WKUIDelegate",
+    "WKWebView",
+    "WKWebViewConfiguration",
+    "WKWebsiteDataStore",
+    "WKWindowFeatures",
+] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "std",
     "objc2-core-foundation",
@@ -70,9 +92,12 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
 
 [target.'cfg(target_os = "windows")'.dependencies]
 nsh-platform-windows = { version = "=0.2.0", default-features = false }
+# Account sync's sign-in window and hidden view, at the version NSH links.
+webview2-com = "0.39.1"
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
+    "Win32_System_Com",
     "Win32_System_LibraryLoader",
     "Win32_System_Threading",
     "Win32_UI_Shell",

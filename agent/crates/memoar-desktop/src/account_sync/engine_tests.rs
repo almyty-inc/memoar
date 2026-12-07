@@ -1,0 +1,277 @@
+//! The sync pass against a fake ChatGPT and a fake claude.ai: no network, no
+//! web view, and a clock that records its sleeps instead of sleeping.
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use chrono::{DateTime, TimeZone, Utc};
+use serde_json::json;
+
+use super::*;
+use crate::account_sync::chatgpt::Chatgpt;
+use crate::account_sync::claude::Claude;
+use crate::account_sync::service::{Request, Response, TransportError};
+
+#[path = "engine_stop_tests.rs"]
+mod stop;
+
+/// Answers by URL, and records every URL asked for.
+#[derive(Default)]
+struct Fake {
+    routes: BTreeMap<String, Response>,
+    asked: Vec<String>,
+    headers_used: Vec<bool>,
+}
+
+impl Fake {
+    fn json(&mut self, url: &str, body: &serde_json::Value) {
+        self.status(url, 200, &body.to_string());
+    }
+
+    fn status(&mut self, url: &str, status: u16, body: &str) {
+        self.routes.insert(
+            url.to_owned(),
+            Response {
+                status,
+                body: body.to_owned(),
+                retry_after: None,
+            },
+        );
+    }
+}
+
+impl Transport for Fake {
+    fn send(&mut self, request: &Request) -> Result<Response, TransportError> {
+        self.asked.push(request.url.clone());
+        self.headers_used.push(request.headers.is_some());
+        self.routes
+            .get(&request.url)
+            .cloned()
+            .ok_or_else(|| TransportError::Script(format!("no route for {}", request.url)))
+    }
+}
+
+struct FakeClock {
+    now: DateTime<Utc>,
+    slept: RefCell<Vec<Duration>>,
+}
+
+impl FakeClock {
+    fn at(day: u32) -> Self {
+        Self {
+            now: Utc.with_ymd_and_hms(2026, 12, day, 9, 0, 0).unwrap(),
+            slept: RefCell::new(Vec::new()),
+        }
+    }
+}
+
+impl Clock for FakeClock {
+    fn now(&self) -> DateTime<Utc> {
+        self.now
+    }
+
+    fn sleep(&self, duration: Duration) {
+        self.slept.borrow_mut().push(duration);
+    }
+}
+
+#[derive(Default)]
+struct Kept {
+    stored: Vec<(String, Vec<u8>)>,
+    checkpoints: usize,
+}
+
+impl Sink for Kept {
+    fn store(
+        &mut self,
+        service: &ServiceInfo,
+        summary: &Summary,
+        bytes: &[u8],
+    ) -> Result<(), String> {
+        assert_eq!(service.source, service.source.trim());
+        self.stored.push((summary.id.clone(), bytes.to_vec()));
+        Ok(())
+    }
+
+    fn checkpoint(&mut self, _state: &SyncState) {
+        self.checkpoints += 1;
+    }
+}
+
+const LIST: &str = "https://chatgpt.com/backend-api/conversations";
+
+fn chatgpt_list(fake: &mut Fake, offset: usize, items: &[(&str, &str)], total: usize) {
+    let items: Vec<_> = items
+        .iter()
+        .map(|(id, at)| json!({"id": id, "title": "t", "update_time": at}))
+        .collect();
+    fake.json(
+        &format!("{LIST}?offset={offset}&limit=100&order=updated"),
+        &json!({"items": items, "total": total, "limit": 100, "offset": offset}),
+    );
+}
+
+fn chatgpt_conversation(fake: &mut Fake, id: &str) {
+    fake.json(
+        &format!("https://chatgpt.com/backend-api/conversation/{id}"),
+        &json!({"conversation_id": id, "mapping": {}}),
+    );
+}
+
+fn signed_in(fake: &mut Fake) {
+    fake.json(
+        &format!("{LIST}?offset=0&limit=1&order=updated"),
+        &json!({"items": [], "total": 3}),
+    );
+}
+
+fn connected() -> SyncState {
+    SyncState {
+        connected: true,
+        ..SyncState::default()
+    }
+}
+
+fn pass(
+    fake: &mut Fake,
+    state: &mut SyncState,
+    clock: &FakeClock,
+    limits: Limits,
+) -> (Outcome, Kept) {
+    let mut kept = Kept::default();
+    let outcome = run(
+        &Chatgpt,
+        fake,
+        state,
+        &mut kept,
+        clock,
+        limits,
+        &mut Jitter::seeded(3),
+    );
+    (outcome, kept)
+}
+
+#[test]
+fn a_first_pass_fetches_every_conversation_and_remembers_each_stamp() {
+    let mut fake = Fake::default();
+    signed_in(&mut fake);
+    chatgpt_list(
+        &mut fake,
+        0,
+        &[
+            ("c3", "2026-12-03"),
+            ("c2", "2026-12-02"),
+            ("c1", "2026-12-01"),
+        ],
+        3,
+    );
+    for id in ["c1", "c2", "c3"] {
+        chatgpt_conversation(&mut fake, id);
+    }
+    let mut state = connected();
+    let clock = FakeClock::at(5);
+
+    let (outcome, kept) = pass(&mut fake, &mut state, &clock, Limits::default());
+
+    assert_eq!(outcome.fetched, 3);
+    assert_eq!(
+        kept.stored
+            .iter()
+            .map(|(id, _)| id.as_str())
+            .collect::<Vec<_>>(),
+        ["c3", "c2", "c1"]
+    );
+    assert_eq!(
+        state.known.get("c2").map(String::as_str),
+        Some("2026-12-02")
+    );
+    assert!(state.backfilled);
+    assert_eq!(state.health, Health::Ok);
+    assert_eq!(state.last_sync_at, Some(clock.now));
+    // The bytes are the service's own, unchanged.
+    assert_eq!(
+        kept.stored[0].1,
+        json!({"conversation_id": "c3", "mapping": {}})
+            .to_string()
+            .into_bytes()
+    );
+    // Every ChatGPT request carries the header script that reads the token.
+    assert!(fake.headers_used.iter().all(|used| *used));
+}
+
+#[test]
+fn a_later_pass_fetches_only_what_changed_and_stops_listing_early() {
+    let mut fake = Fake::default();
+    signed_in(&mut fake);
+    chatgpt_list(
+        &mut fake,
+        0,
+        &[("c3", "2026-12-06"), ("c2", "2026-12-02")],
+        250,
+    );
+    chatgpt_conversation(&mut fake, "c3");
+    let mut state = connected();
+    state.backfilled = true;
+    state.known.insert("c3".into(), "2026-12-03".into());
+    state.known.insert("c2".into(), "2026-12-02".into());
+    // A second page exists but holds nothing newer, so the pass never asks.
+    chatgpt_list(&mut fake, 100, &[("c1", "2026-12-01")], 250);
+
+    let (outcome, kept) = pass(&mut fake, &mut state, &FakeClock::at(6), Limits::default());
+
+    assert_eq!(outcome.fetched, 1);
+    assert_eq!(kept.stored.len(), 1);
+    assert_eq!(state.known["c3"], "2026-12-06");
+    assert!(!fake.asked.iter().any(|url| url.contains("offset=100")));
+}
+
+#[test]
+fn requests_are_one_at_a_time_with_a_pause_between_each() {
+    let mut fake = Fake::default();
+    signed_in(&mut fake);
+    chatgpt_list(&mut fake, 0, &[("c2", "2"), ("c1", "1")], 2);
+    chatgpt_conversation(&mut fake, "c1");
+    chatgpt_conversation(&mut fake, "c2");
+    let clock = FakeClock::at(5);
+
+    let (outcome, _) = pass(&mut fake, &mut connected(), &clock, Limits::default());
+
+    // Sign-in check, one list page and two conversations: three pauses.
+    assert_eq!(outcome.requests, 4);
+    let slept = clock.slept.borrow();
+    assert_eq!(slept.len(), 3);
+    assert!(
+        slept
+            .iter()
+            .all(|pause| *pause >= Duration::from_secs(1) && *pause <= Duration::from_secs(3))
+    );
+}
+
+#[test]
+fn the_daily_allowance_stops_a_pass_and_the_next_day_resumes_it() {
+    let mut fake = Fake::default();
+    signed_in(&mut fake);
+    chatgpt_list(&mut fake, 0, &[("c3", "3"), ("c2", "2"), ("c1", "1")], 3);
+    for id in ["c1", "c2", "c3"] {
+        chatgpt_conversation(&mut fake, id);
+    }
+    let limits = Limits {
+        daily_cap: 2,
+        ..Limits::default()
+    };
+    let mut state = connected();
+
+    let (first, _) = pass(&mut fake, &mut state, &FakeClock::at(5), limits);
+    assert_eq!(first.fetched, 2);
+    assert_eq!(state.health, Health::Capped);
+    assert!(!state.backfilled, "a capped pass has not seen everything");
+    assert!(!state.due(FakeClock::at(5).now));
+    assert!(state.due(FakeClock::at(6).now));
+
+    let (second, kept) = pass(&mut fake, &mut state, &FakeClock::at(6), limits);
+    assert_eq!(second.fetched, 1);
+    assert_eq!(kept.stored[0].0, "c1");
+    assert_eq!(state.health, Health::Ok);
+    assert!(state.backfilled);
+}

@@ -32,6 +32,7 @@ fn snapshot(ctl: Controller, login: Login) -> Snapshot {
         has_web_app: ctl.web_app().is_some(),
         now: ctl.now.get().max(Utc::now()),
         login,
+        accounts: ctl.accounts.lines(),
     }
 }
 

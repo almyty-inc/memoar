@@ -217,6 +217,14 @@ fn footer(ctl: Controller) -> impl IntoElement {
             None,
             move || ctl.open(Route::Menu),
         ))
+        .child(button(
+            || "Chat accounts".to_owned(),
+            "chat-accounts",
+            || false,
+            || true,
+            None,
+            move || ctl.accounts.open.set(true),
+        ))
         .child(view().flex_1())
         .child(button(
             || "Open web app".to_owned(),
