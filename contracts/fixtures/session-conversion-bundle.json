@@ -1,5 +1,5 @@
 {
-  "contractVersion": "0.5.2",
+  "contractVersion": "0.5.3",
   "bundleVersion": "1",
   "target": "antigravity-cli",
   "sessionId": "0191cafe-0000-7000-8000-00000000d001",
@@ -19,5 +19,5 @@
     "fallback": false,
     "mapped": 2
   },
-  "bundleSha256": "0fe4a010ea45c114fc7170d8c30c8d20b7f68567372a9d5f43a0dfae3fafdcd2"
+  "bundleSha256": "47b7b75b966f412591a17385dfaa53f994389864784188bda04653833480ec61"
 }
