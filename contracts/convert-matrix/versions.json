@@ -1,5 +1,5 @@
 {
-  "contractVersion": "0.5.2",
+  "contractVersion": "0.5.3",
   "targets": {
     "claude-code": "2.1.331",
     "codex": "0.172.0",

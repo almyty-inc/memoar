@@ -1,5 +1,5 @@
 {
-  "contractVersion": "0.5.2",
+  "contractVersion": "0.5.3",
   "bundleVersion": "1",
   "kind": "memory",
   "source": "claude-code",
@@ -22,5 +22,5 @@
     "documents": 2,
     "concatenated": true
   },
-  "bundleSha256": "2adf59e586cd857d93402fdee171142a2ef7517f575d6ec1126600240041f8e1"
+  "bundleSha256": "5bc2b17f63865f8e4e036d3a0a572bee71b6610168090d78ae07287f0a2c4c99"
 }

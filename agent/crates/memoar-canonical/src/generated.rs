@@ -2,7 +2,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub const CONTRACT_VERSION: &str = "0.5.2";
+pub const CONTRACT_VERSION: &str = "0.5.3";
 
 pub type Uuid = String;
 

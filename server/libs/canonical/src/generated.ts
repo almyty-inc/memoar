@@ -1,5 +1,5 @@
 // Generated from contracts/source/canonical.model.json. Do not edit.
-export const CONTRACT_VERSION = "0.5.2" as const;
+export const CONTRACT_VERSION = "0.5.3" as const;
 
 export interface SourceDescriptor {
   vendor: string;
