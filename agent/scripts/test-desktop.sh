@@ -43,6 +43,16 @@ mkdir -p "$session_dir" "$scratch/config" "$scratch/data"
 printf '{"type":"user","message":{"role":"user","content":"desktop test"}}\n' \
   >"$session_dir/0198d8d0-977c-777b-9f8f-0f6d8416eb01.jsonl"
 
+# Chat accounts (account sync) as App.test.tsx expects them: ChatGPT synced
+# with three chats, Claude signed out. The web view stays off, so no test
+# opens a sign-in window or reaches a real service.
+accounts="$scratch/data/account-sync"
+mkdir -p "$accounts/chatgpt" "$accounts/claude"
+printf '{"connected":true,"known":{"c1":"1","c2":"1","c3":"1"},"backfilled":true,"lastSyncAt":"%s","health":{"kind":"ok"}}\n' \
+  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$accounts/chatgpt/state.json"
+printf '{"connected":true,"health":{"kind":"needsSignIn"}}\n' >"$accounts/claude/state.json"
+export MEMOAR_ACCOUNT_SYNC_WEBVIEW=0
+
 "$target_dir/debug/examples/stub_archive$(exe_suffix)" "$stub_address" >"$scratch/stub.log" 2>&1 &
 stub_pid=$!
 for _ in $(seq 1 50); do

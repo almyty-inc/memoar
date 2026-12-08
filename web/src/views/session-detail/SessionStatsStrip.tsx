@@ -15,6 +15,9 @@ export function SessionStatsStrip({ stats, session, loadedTurns }: {
   const { tokens } = stats;
   const totalTokens = stats.complete ? tokens.input + tokens.output : session.tokenCount;
   const turns = stats.complete ? stats.turns : session.turnCount;
+  // The archive counts compactions over the whole session, the transcript
+  // only over the turns loaded so far. The larger is the better figure.
+  const compactions = Math.max(stats.compactions, session.compactionCount ?? 0);
   const split = [
     tokens.input || tokens.output ? `${formatCompact(tokens.input)} in, ${formatCompact(tokens.output)} out` : null,
     tokens.cacheRead ? `${formatCompact(tokens.cacheRead)} cache read` : null,
@@ -26,7 +29,7 @@ export function SessionStatsStrip({ stats, session, loadedTurns }: {
         <Stat label="Turns" value={formatNumber(turns)} detail={plural(stats.userPrompts, 'prompt')} />
         <Stat label="Tool calls" value={formatNumber(stats.toolCalls)} detail={stats.filesTouched ? `${plural(stats.filesTouched, 'file')} changed` : 'no files changed'} />
         <Stat label="Active" value={formatDuration(stats.activeMinutes)} detail={stats.spanMinutes > stats.activeMinutes ? `over ${formatDuration(stats.spanMinutes)}` : 'without a break'} />
-        {stats.compactions ? <Stat label="Compactions" value={formatNumber(stats.compactions)} detail="context summarised" /> : null}
+        {compactions ? <Stat label="Compactions" value={formatNumber(compactions)} detail="context summarised" /> : null}
         <div className="stat stat-activity">
           <dt>Activity</dt>
           <dd><Sparkline values={stats.activity} /></dd>

@@ -1,6 +1,8 @@
 import { AgentMark } from '../../components/AgentMark';
 import { RedactionBadge, cn, plural } from '../../components/ui';
+import { authorLabel } from '../../lib/notes';
 import { agentLabel } from '../../lib/source-labels';
+import type { MemoryFact } from '../../lib/types';
 import { ChangedAt } from './ChangedAt';
 import { FACT_KIND_LABELS } from './fact-labels';
 import { KIND_LABELS, groupByProject, type MemoryItem } from './memory-catalog';
@@ -9,6 +11,11 @@ function title(item: MemoryItem): string {
   if (item.type === 'file') return item.document.title;
   if (item.type === 'folder') return 'Claude Code memory';
   return item.fact.topic ?? item.fact.markdown.split('\n')[0]!.slice(0, 120);
+}
+
+/** A summary says so. A note says what kind of fact it is. */
+function factTag(fact: MemoryFact): string {
+  return fact.noteKind === 'summary' ? 'Summary' : FACT_KIND_LABELS[fact.kind];
 }
 
 function detail(item: MemoryItem): string {
@@ -45,8 +52,9 @@ export function MemoryList({ items, machineNames, selectedKey, onSelect }: {
                 <span className="session-row-title">{title(item)}</span>
                 <span className="session-row-preview mono">{detail(item)}</span>
                 <span className="session-row-meta">
-                  <span className="tag">{item.type === 'fact' ? FACT_KIND_LABELS[item.fact.kind] : KIND_LABELS[item.kind]}</span>
-                  {item.agents.length > 0 ? <span>{item.agents.map(agentLabel).join(', ')}</span> : <span>Every connected agent</span>}
+                  <span className="tag">{item.type === 'fact' ? factTag(item.fact) : KIND_LABELS[item.kind]}</span>
+                  {item.type === 'fact' ? <span className="inline-note-author">{authorLabel(item.fact.author)}</span> : null}
+                  {item.agents.length > 0 ? <span>{item.agents.map(agentLabel).join(', ')}</span> : item.type === 'fact' ? null : <span>Every connected agent</span>}
                   {item.type !== 'fact' && machineNames.get(item.machineId) ? <span>{machineNames.get(item.machineId)}</span> : null}
                   {item.type === 'file' ? <ChangedAt document={item.document} /> : <ChangedAt at={item.changedAt} />}
                   {item.type === 'file' && item.document.redactionStatus !== 'clear' ? <RedactionBadge status={item.document.redactionStatus} /> : null}

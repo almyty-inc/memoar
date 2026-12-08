@@ -1,0 +1,80 @@
+{
+  "title": "Queue retry backoff",
+  "create_time": 1764921600.0,
+  "update_time": 1764921660.5,
+  "mapping": {
+    "client-created-root": {
+      "id": "client-created-root",
+      "message": null,
+      "parent": null,
+      "children": ["5d6f0d0e-1a7c-4c55-9a51-3f0f2c6d7a01"]
+    },
+    "5d6f0d0e-1a7c-4c55-9a51-3f0f2c6d7a01": {
+      "id": "5d6f0d0e-1a7c-4c55-9a51-3f0f2c6d7a01",
+      "message": {
+        "id": "5d6f0d0e-1a7c-4c55-9a51-3f0f2c6d7a01",
+        "author": { "role": "system", "name": null, "metadata": {} },
+        "create_time": null,
+        "content": { "content_type": "text", "parts": [""] },
+        "status": "finished_successfully",
+        "weight": 0.0,
+        "metadata": { "is_visually_hidden_from_conversation": true },
+        "recipient": "all"
+      },
+      "parent": "client-created-root",
+      "children": ["5d6f0d0e-1a7c-4c55-9a51-3f0f2c6d7a02"]
+    },
+    "5d6f0d0e-1a7c-4c55-9a51-3f0f2c6d7a02": {
+      "id": "5d6f0d0e-1a7c-4c55-9a51-3f0f2c6d7a02",
+      "message": {
+        "id": "5d6f0d0e-1a7c-4c55-9a51-3f0f2c6d7a02",
+        "author": { "role": "user", "name": null, "metadata": {} },
+        "create_time": 1764921600.0,
+        "content": { "content_type": "text", "parts": ["How long should the upload queue wait before retrying a failed artifact?"] },
+        "status": "finished_successfully",
+        "metadata": { "request_id": "synthetic-request-1" },
+        "recipient": "all"
+      },
+      "parent": "5d6f0d0e-1a7c-4c55-9a51-3f0f2c6d7a01",
+      "children": ["5d6f0d0e-1a7c-4c55-9a51-3f0f2c6d7a03"]
+    },
+    "5d6f0d0e-1a7c-4c55-9a51-3f0f2c6d7a03": {
+      "id": "5d6f0d0e-1a7c-4c55-9a51-3f0f2c6d7a03",
+      "message": {
+        "id": "5d6f0d0e-1a7c-4c55-9a51-3f0f2c6d7a03",
+        "author": { "role": "assistant", "name": null, "metadata": {} },
+        "create_time": 1764921630.0,
+        "content": { "content_type": "thoughts", "thoughts": [{ "summary": "Weighing retry schedules", "content": "Exponential backoff with jitter avoids every client retrying at once." }] },
+        "status": "finished_successfully",
+        "metadata": { "model_slug": "gpt-5" },
+        "recipient": "all"
+      },
+      "parent": "5d6f0d0e-1a7c-4c55-9a51-3f0f2c6d7a02",
+      "children": ["5d6f0d0e-1a7c-4c55-9a51-3f0f2c6d7a04"]
+    },
+    "5d6f0d0e-1a7c-4c55-9a51-3f0f2c6d7a04": {
+      "id": "5d6f0d0e-1a7c-4c55-9a51-3f0f2c6d7a04",
+      "message": {
+        "id": "5d6f0d0e-1a7c-4c55-9a51-3f0f2c6d7a04",
+        "author": { "role": "assistant", "name": null, "metadata": {} },
+        "create_time": 1764921660.5,
+        "content": { "content_type": "text", "parts": ["Start at 30 seconds, double each attempt, add up to 20 percent jitter and stop at one hour."] },
+        "status": "finished_successfully",
+        "end_turn": true,
+        "metadata": { "model_slug": "gpt-5", "finish_details": { "type": "stop" } },
+        "recipient": "all"
+      },
+      "parent": "5d6f0d0e-1a7c-4c55-9a51-3f0f2c6d7a03",
+      "children": []
+    }
+  },
+  "moderation_results": [],
+  "current_node": "5d6f0d0e-1a7c-4c55-9a51-3f0f2c6d7a04",
+  "plugin_ids": null,
+  "conversation_id": "6751a2b0-0c1d-8000-a5b2-0f1e2d3c4b5a",
+  "conversation_template_id": null,
+  "gizmo_id": null,
+  "is_archived": false,
+  "safe_urls": [],
+  "default_model_slug": "gpt-5"
+}

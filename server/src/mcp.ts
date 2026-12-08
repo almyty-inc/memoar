@@ -119,7 +119,8 @@ export class McpController {
       });
       return;
     }
-    const server = this.mcp.createServer(context);
+    // Marked so a key sent straight to /mcp writes as an agent, not as the key.
+    const server = this.mcp.createServer({ ...context, viaMcp: true });
     const transport = new StreamableHTTPServerTransport({ enableJsonResponse: true });
     response.on("close", () => {
       void transport.close();

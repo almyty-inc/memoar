@@ -2512,11 +2512,15 @@ paths:
       operationId: listMemoryFacts
       summary: Facts saved from sessions, newest first
       description: >
-        A fact is a session note with markdown in it, whether distillation, a
-        person or an agent over save_note wrote it. Each is joined to the title
-        and project of the session it cites.
+        Every note and summary with text on a session, whether distillation, a
+        person or an agent over save_note or add_annotation wrote it. Each is
+        joined to the title, project and agent of the session it cites and
+        carries its author.
       parameters:
         - { name: workspace, in: query, required: false, schema: { type: string, maxLength: 4096 } }
+        - { name: agent, in: query, required: false, description: 'The source tool of the cited session.', schema: { type: string, maxLength: 200 } }
+        - { name: authorKind, in: query, required: false, description: 'unknown selects entries without a recorded author.', schema: { type: string, enum: [user, api_key, agent, unknown] } }
+        - { name: authorId, in: query, required: false, schema: { type: string, maxLength: 200 } }
       responses:
         '200':
           description: Facts
@@ -2958,6 +2962,16 @@ components:
           $ref: '#/components/schemas/Uuid'
           description: The archived session that continues this one.
         subagentCount: { type: integer, minimum: 1, description: 'Archived sub-agent sessions this one ran.' }
+        noteCount:
+          type: integer
+          minimum: 0
+          description: >-
+            Notes and summaries attached to the session. Sent on list, timeline,
+            related and search rows, counted for the whole page in one grouped
+            query.
+        noteHit:
+          $ref: '#/components/schemas/NoteHit'
+          description: Present on a search row when a note or summary on the session matched the query.
         compactionCount:
           type: integer
           minimum: 1
@@ -3162,8 +3176,34 @@ components:
           required: [id, createdAt, updatedAt]
           properties:
             id: { $ref: '#/components/schemas/Uuid' }
+            author: { $ref: '#/components/schemas/AnnotationAuthor' }
             createdAt: { type: string, format: date-time }
             updatedAt: { type: string, format: date-time }
+    AnnotationAuthor:
+      type: object
+      description: >-
+        Who wrote an annotation, filled by the server from the credential that
+        created it. A client cannot set it. Absent on annotations written before
+        authors were recorded, which a client shows as an unknown author.
+      required: [kind, id, name]
+      properties:
+        kind:
+          type: string
+          enum: [user, api_key, agent]
+          description: >-
+            user is a person signed in to the web app. api_key is a call made
+            with an API key outside MCP. agent is an MCP client, an OAuth
+            connected app, or a key used over MCP.
+        id: { type: string, description: 'The user id, API key id, OAuth grant id or API key id behind the MCP token.' }
+        name: { type: string, description: 'Display name or email, API key name, or MCP client name.' }
+    NoteHit:
+      type: object
+      description: A search hit that came from a note or summary on the session rather than from its transcript.
+      required: [annotationId, kind, excerpt]
+      properties:
+        annotationId: { $ref: '#/components/schemas/Uuid' }
+        kind: { type: string, enum: [note, summary] }
+        excerpt: { type: string }
     RedactionSettings:
       type: object
       required: [secretScan, pathScan, emailScan, customPatterns]
@@ -3261,7 +3301,7 @@ components:
         remainingCents: { type: integer }
     MemoryFact:
       type: object
-      required: [id, sessionId, sessionTitle, workspace, topic, kind, markdown, turnStart, turnEnd, origin, createdAt, updatedAt]
+      required: [id, sessionId, sessionTitle, workspace, topic, kind, markdown, turnStart, turnEnd, origin, noteKind, source, author, createdAt, updatedAt]
       properties:
         id: { $ref: '#/components/schemas/Uuid' }
         sessionId: { $ref: '#/components/schemas/Uuid' }
@@ -3276,6 +3316,18 @@ components:
           type: string
           enum: [distillation, manual, agent]
           description: Who wrote it down. agent means an agent called save_note over MCP.
+        noteKind:
+          type: string
+          enum: [note, summary]
+          description: The annotation kind behind the entry. Every note and summary with text is listed, not only those with markdown.
+        turnId: { $ref: '#/components/schemas/Uuid' }
+        blockId: { $ref: '#/components/schemas/Uuid' }
+        source: { type: [string, 'null'], description: 'The agent of the session it cites.' }
+        author:
+          oneOf:
+            - { $ref: '#/components/schemas/AnnotationAuthor' }
+            - { type: 'null' }
+          description: Null for an entry written before authors were recorded.
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
     MemoryFactWrite:

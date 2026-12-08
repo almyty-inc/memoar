@@ -39,6 +39,47 @@
 .sidebar-search span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sidebar-search kbd { flex: none; margin-left: var(--sp-2); font-family: var(--mono); font-size: 11px; white-space: nowrap; }
 
+/* The one search: a field at the top of the sidebar, its results in a card
+   under it that lies over the page. */
+.search-box {
+  display: flex;
+  flex: none;
+  gap: var(--sp-2);
+  align-items: center;
+  height: 38px;
+  margin-bottom: 12px;
+  padding: 0 12px;
+  color: var(--text-2);
+  background: var(--bg);
+  border-radius: var(--r-control);
+  box-shadow: 0 1px 2px rgb(20 30 48 / 6%), 0 0 0 1px var(--line);
+  transition: box-shadow var(--t-fast) var(--ease);
+}
+.search-box:hover { box-shadow: 0 1px 2px rgb(20 30 48 / 6%), 0 0 0 1px var(--control); }
+.search-box-open { box-shadow: 0 0 0 2px var(--accent); }
+.search-box input { flex: 1; min-width: 0; height: 100%; padding: 0; color: var(--text); background: transparent; border: 0; font-size: var(--fs-2); font-weight: var(--fw-medium); }
+.search-box input::placeholder { color: var(--text-2); }
+.search-box input:hover, .search-box input:focus-visible { border: 0; box-shadow: none; outline: none; }
+.search-box kbd { flex: none; font-family: var(--mono); font-size: 11px; white-space: nowrap; }
+.search-pop {
+  position: fixed;
+  z-index: 150;
+  top: var(--search-top, 70px);
+  left: var(--search-left, 14px);
+  display: flex;
+  flex-direction: column;
+  width: min(620px, calc(100vw - var(--search-left, 14px) - 16px));
+  max-height: min(70vh, 560px);
+  overflow: hidden;
+  color: var(--text);
+  background: var(--bg);
+  border-radius: var(--r-card);
+  box-shadow: var(--shadow-pop);
+  animation: pop-in var(--t-fast) var(--ease);
+}
+.search-pop[hidden] { display: none; }
+.search-pending { margin-left: auto; }
+
 .sidebar-nav { display: grid; gap: 2px; }
 .nav-item {
   display: flex;

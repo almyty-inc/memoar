@@ -8,6 +8,8 @@
 
 use regex::Captures;
 
+use crate::secret_url::{is_word_list, url_password};
+
 /// What a rule's matched value must look like to be kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ValueCheck {
@@ -63,43 +65,6 @@ const DESCRIPTIVE_KEY_ENDINGS: &[&str] = &[
     "mode",
 ];
 
-const DEV_PASSWORDS: &[&str] = &[
-    "password",
-    "pass",
-    "passwd",
-    "pwd",
-    "secret",
-    "changeme",
-    "example",
-    "postgres",
-    "root",
-    "admin",
-    "guest",
-    "test",
-    "dev",
-    "local",
-    "localhost",
-    "mysql",
-    "redis",
-    "user",
-    "username",
-    "default",
-];
-
-const URL_FRAGMENTS: &[&str] = &[
-    "${",
-    "{{",
-    "<",
-    ">",
-    "***",
-    "xxxx",
-    "...",
-    "\u{2026}",
-    "your",
-    "example",
-    "placeholder",
-];
-
 fn is_placeholder_secret(secret: &str) -> bool {
     let lower = secret.to_ascii_lowercase();
     lower.contains("xxxxx") || lower.contains("example")
@@ -130,19 +95,6 @@ fn is_env_name(value: &str) -> bool {
         && value
             .chars()
             .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
-}
-
-fn is_word_list(value: &str) -> bool {
-    let parts: Vec<&str> = value.split(['-', '_', '.']).collect();
-    parts.len() >= 2
-        && parts.iter().all(|part| {
-            if part.is_empty() {
-                return false;
-            }
-            let letters = part.chars().take_while(char::is_ascii_lowercase).count();
-            let rest: Vec<char> = part.chars().skip(letters).collect();
-            rest.len() <= 4 && rest.iter().all(char::is_ascii_digit)
-        })
 }
 
 fn is_random_letters(value: &str) -> bool {
@@ -207,34 +159,11 @@ fn assigned_value(value: &str, key: Option<&str>) -> bool {
     distinct.len() >= 6
 }
 
-fn url_password(password: &str, user: Option<&str>) -> bool {
-    let chars: Vec<char> = password.chars().collect();
-    if chars.len() < 4 {
-        return false;
-    }
-    let lower = password.to_ascii_lowercase();
-    if user.is_some_and(|user| lower == user.to_ascii_lowercase()) {
-        return false;
-    }
-    if "$%<{*".contains(chars[0]) {
-        return false;
-    }
-    if URL_FRAGMENTS
-        .iter()
-        .any(|fragment| lower.contains(fragment))
-    {
-        return false;
-    }
-    if DEV_PASSWORDS.contains(&lower.as_str()) {
-        return false;
-    }
-    !(chars.len() <= 5 && chars.iter().all(char::is_ascii_digit))
-}
-
 /// Whether a match stays a secret, given its rule's check.
 ///
 /// The value is the `secret` group, or the whole match without one. The
-/// context is the `key` group, or else the `user` group.
+/// context is the `key` group, or else the `user` group. A URL rule also
+/// names the `host` after the `@`.
 pub(crate) fn accepts(check: ValueCheck, captures: &Captures<'_>) -> bool {
     let whole = captures.get(0).map_or("", |m| m.as_str());
     let secret = captures.name("secret").map_or(whole, |m| m.as_str());
@@ -248,6 +177,8 @@ pub(crate) fn accepts(check: ValueCheck, captures: &Captures<'_>) -> bool {
     match check {
         ValueCheck::Placeholder => true,
         ValueCheck::Assigned => assigned_value(secret, context),
-        ValueCheck::UrlPassword => url_password(secret, context),
+        ValueCheck::UrlPassword => {
+            url_password(secret, context, captures.name("host").map(|m| m.as_str()))
+        }
     }
 }

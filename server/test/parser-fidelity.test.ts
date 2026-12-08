@@ -44,6 +44,13 @@ const DECLARED_DROPS: Readonly<Record<string, readonly Drop[]>> = {
     { path: /^\[type=(CHECKPOINT|CONVERSATION_HISTORY)\]/u, reason: "The CLI's own markers." },
   ],
   "chatgpt-export": [],
+  "chatgpt-web": [
+    { path: /^\[document\]\.mapping\.[^.]+\.(parent|children\[\d+\])$/u, reason: "Tree links. Nodes with nothing to show (the synthetic root, a hidden system message) are dropped and their children linked to the nearest kept ancestor." },
+    { path: /^\[document\]\.mapping\.[^.]+\.message\.metadata\.request_id$/u, reason: "The site's per-request identifier." },
+  ],
+  "claude-web": [
+    { path: /^\[document\]\.chat_messages\[\d+\]\.parent_message_uuid$/u, reason: "The tree's root sentinel. Real parents become the turn's parentId." },
+  ],
   copilot: [],
   opencode: [
     { path: /^\[session\]\.(project_id|directory)$/u, reason: "Identifiers. The directory becomes the session's workspace path." },

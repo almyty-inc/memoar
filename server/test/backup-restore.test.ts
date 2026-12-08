@@ -170,7 +170,10 @@ suite("backing up and restoring the archive", () => {
     while (count() <= 3 && Date.now() < pruneDeadline) {
       await new Promise((done) => setTimeout(done, 1000));
     }
-    shellInContainer("pkill -f backup-cron.sh || true");
+    // "[b]ackup" so the pattern does not match this shell's own command line:
+    // `pkill -f backup-cron.sh` could kill the `sh -c` running it, and the
+    // exec then failed the test at random.
+    shellInContainer("pkill -f '[b]ackup-cron.sh' || true");
 
     const dumps = count();
     expect(dumps, "the loop never produced a second backup").toBeGreaterThan(1);

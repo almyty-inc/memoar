@@ -9,6 +9,7 @@ use std::cell::Cell;
 use std::collections::HashMap;
 
 use super::model::SessionRow;
+use super::notes::Note;
 use super::render::Memo;
 use crate::error::AppError;
 
@@ -53,6 +54,8 @@ impl SessionList {
 pub(crate) struct Transcript {
     pub(crate) session: SessionRow,
     pub(crate) turns: Vec<Value>,
+    /// Notes and summaries on the session, drawn above the turns.
+    pub(crate) notes: Vec<Note>,
     pub(crate) next_cursor: Option<String>,
     /// Waiting for a chunk. `requested` says whether it has been asked for:
     /// a preview is asked for only once the selection stops moving.
@@ -73,13 +76,15 @@ impl Transcript {
             source: &self.session.source,
             label: &self.session.source_label,
         };
-        self.memo.get(&self.turns, &agent, columns, show_thinking)
+        self.memo
+            .get(&self.turns, &self.notes, &agent, columns, show_thinking)
     }
 
     pub(crate) fn pending(session: SessionRow) -> Self {
         Self {
             session,
             turns: Vec::new(),
+            notes: Vec::new(),
             next_cursor: None,
             loading: true,
             requested: false,

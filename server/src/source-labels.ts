@@ -20,6 +20,8 @@ const LABELS: Readonly<Record<string, string>> = {
   "canonical-bundle": "Canonical bundle",
   "cass-export": "CASS export",
   "chatgpt-export": "ChatGPT export",
+  "chatgpt-web": "ChatGPT",
+  "claude-web": "Claude",
 };
 
 /** The source's own name, or the id when it has none — never a guess. */

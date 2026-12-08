@@ -7,13 +7,122 @@ leaves the archive as the first run left it.
 
 ## Running it
 
-It runs inside the worker image, against the same database and object store
-the worker uses.
+Run it as a one-off Kubernetes Job from the worker image, with memory of its
+own. It uses the same database and object store as the worker. Do not run a
+real selection with `kubectl exec` inside the live worker: the run then shares
+the worker container's 2Gi limit, and on production a reprocess run got the
+worker OOM-killed. `kubectl exec` is fine for `--dry-run` and for a single
+`--sha256`.
 
 ```sh
-kubectl -n <namespace> exec deploy/<release>-worker -- node dist/reprocess.js \
-  --tenant <tenantId> --user <userId> --machine <machineId> [selection] [--dry-run]
+kubectl -n <namespace> exec deploy/<prefix>-worker -- node dist/reprocess.js \
+  --tenant <tenantId> --user <userId> --machine <machineId> [selection] --dry-run
 ```
+
+### As a Job, derived from the worker Deployment
+
+`kubectl create job --from=` only takes a CronJob, so the Job is built from the
+worker Deployment's pod spec. That copies its image, `env`, `envFrom`, volumes
+and service account exactly, whatever the infra repo puts there. Probes and
+ports are dropped, and the container gets its own resources and command. This
+needs `jq`.
+
+```sh
+NS=<namespace>
+PREFIX=<prefix>                     # the release prefix, as in <prefix>-worker
+JOB=$PREFIX-reprocess-$(date +%Y%m%d%H%M%S)
+ARGS='["--tenant","<tenantId>","--user","<userId>","--machine","<machineId>","--rescan-secrets","--progress"]'
+
+kubectl -n $NS get deploy/$PREFIX-worker -o json | jq --arg job "$JOB" --argjson args "$ARGS" '{
+  apiVersion: "batch/v1", kind: "Job",
+  metadata: {name: $job, labels: {app: "memoar-reprocess"}},
+  spec: {backoffLimit: 0, ttlSecondsAfterFinished: 604800, template: {
+    metadata: {labels: {app: "memoar-reprocess"}},
+    spec: (.spec.template.spec | .restartPolicy = "Never" | .containers = [.containers[0]
+      | .name = "reprocess"
+      | .command = ["node", "--max-old-space-size=3072", "--expose-gc", "dist/reprocess.js"]
+      | .args = $args
+      | .resources = {requests: {cpu: "250m", memory: "1Gi"}, limits: {memory: "4Gi"}}
+      | del(.livenessProbe, .readinessProbe, .startupProbe, .ports)])}}}' \
+  | kubectl -n $NS apply -f -
+
+kubectl -n $NS logs -f job/$JOB                       # progress, then the JSON report
+kubectl -n $NS wait --for=condition=complete --timeout=24h job/$JOB
+```
+
+`--progress` prints one line per artifact to stderr, with the process RSS.
+`kubectl logs` interleaves stderr with the report on stdout, so drop the flag
+when the report goes to `jq`.
+
+### As a Job, from a template
+
+When the worker's env is known, a manifest does the same. The worker reads
+its configuration from the ConfigMap `memoar-config` and its credentials from
+the Secret `memoar-secrets`. Check that against the Deployment first, since the
+infra repo is the source of truth:
+
+```sh
+kubectl -n <namespace> get deploy/<prefix>-worker \
+  -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}{.spec.template.spec.containers[0].envFrom}{"\n"}{.spec.template.spec.containers[0].env}{"\n"}'
+```
+
+Copy every `env` entry the worker has, including each `valueFrom`, into the
+template below.
+
+```yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: <prefix>-reprocess-<yyyymmddhhmm>
+  namespace: <namespace>
+  labels: {app: memoar-reprocess}
+spec:
+  backoffLimit: 0                 # a failed run is read and rerun by hand
+  ttlSecondsAfterFinished: 604800 # keeps the pod log for a week
+  template:
+    metadata:
+      labels: {app: memoar-reprocess}
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: reprocess
+          image: <the worker image, digest or tag>
+          command: ["node", "--max-old-space-size=3072", "--expose-gc", "dist/reprocess.js"]
+          args: ["--tenant", "<tenantId>", "--user", "<userId>", "--machine", "<machineId>", "--rescan-secrets"]
+          envFrom:
+            - configMapRef: {name: memoar-config}
+            - secretRef: {name: memoar-secrets}
+          env:
+            # The worker's own env entries, for example:
+            # - name: DATABASE_PASSWORD
+            #   valueFrom: {secretKeyRef: {name: memoar-secrets, key: <key>}}
+          resources:
+            requests: {cpu: 250m, memory: 1Gi}
+            limits: {memory: 4Gi}
+```
+
+```sh
+kubectl apply -f reprocess-job.yaml
+kubectl -n <namespace> logs -f job/<prefix>-reprocess-<yyyymmddhhmm> > reprocess-<machineId>.json
+```
+
+### Memory
+
+The run parses one artifact at a time and keeps only the digest, the status
+and the session ids of each. It reads the artifact list and the session map
+once, and only the digests outlive the selection. The peak is set by the
+largest artifact: its bytes, the parsed sessions and the rows being written.
+
+- Set `--max-old-space-size` to about three quarters of the container's memory
+  limit, in MiB: `3072` for `4Gi`. The bytes of the artifact are a `Buffer`,
+  outside the old space, and need the remaining quarter.
+- `--expose-gc` lets the run collect after every artifact, so the heap returns
+  to its baseline between artifacts and the `rss` that `--progress` prints
+  says what one artifact costs.
+- A run that is OOM-killed reports nothing. Look at the `bySource` bytes of the
+  dry run and the last `--progress` line, raise the limit and the old-space
+  size together, and run the selection again. Artifacts the first run already
+  parsed come out the same.
 
 | Flag | Meaning |
 | --- | --- |
@@ -27,6 +136,11 @@ kubectl -n <namespace> exec deploy/<release>-worker -- node dist/reprocess.js \
 | `--placeholder-titles` | Only `parsed` artifacts whose sessions still carry the placeholder title `<source> imported session`, the newest capture of each session, with the same machine rule. A re-parse names each one after the first prompt a person typed. |
 | `--rescan-secrets` | The newest `parsed` capture of every session, with the same machine rule. A parse scans the bytes again, so this recomputes the scanner's redaction findings after the secret catalogue changes. |
 | `--dry-run` | Print the selection and parse nothing. |
+| `--progress` | Print one line per artifact to stderr: its position, digest, status and the process RSS. |
+
+The `kubectl exec` commands in the repairs below show the arguments. For any
+run that parses more than one artifact, pass the same arguments to a Job as
+described above.
 
 The selection is processed oldest capture first. Without a selection flag the
 run covers every artifact in the account.

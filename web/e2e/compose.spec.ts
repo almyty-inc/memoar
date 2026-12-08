@@ -150,14 +150,36 @@ async function signIn(page: Page): Promise<void> {
   await expect(page.getByText('Demo archive', { exact: true })).toHaveCount(0);
 }
 
+/** Enter on a query in the sidebar's search box opens the Search page with it. */
+async function searchAll(page: Page, query: string): Promise<void> {
+  const box = page.getByRole('combobox', { name: 'Search or jump to' });
+  await box.fill(query);
+  await box.press('Enter');
+  await expect(page.getByRole('searchbox', { name: 'Search sessions' })).toHaveValue(query);
+}
+
 async function openFixture(page: Page): Promise<void> {
-  await page.getByRole('link', { name: 'Search', exact: true }).click();
-  const search = page.getByRole('searchbox', { name: 'Search sessions' });
-  await search.fill('parent reference');
+  await searchAll(page, 'parent reference');
   const result = page.locator('.result-row').first();
   await expect(result).toBeVisible();
   await result.click();
   await expect(page.getByRole('group', { name: 'Session actions' })).toBeVisible();
+}
+
+/**
+ * Presses Share wherever the header put it. A header narrower than 640 pixels
+ * moves Share into More (visibleActions), which is where it sits beside the
+ * session list at the gate's 1280 pixel viewport.
+ */
+async function pressShare(page: Page): Promise<void> {
+  const actions = page.getByRole('group', { name: 'Session actions' });
+  const button = actions.getByRole('button', { name: 'Share', exact: true });
+  if (await button.isVisible()) {
+    await button.click();
+    return;
+  }
+  await actions.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: 'Share', exact: true }).click();
 }
 
 // Deliberately NOT serial. The config already pins workers to 1 so these run
@@ -250,10 +272,8 @@ test.describe('Memoar live Compose browser acceptance', () => {
 
   test('renders live search highlighting, aggregations, and realized retrieval mode', async ({ page }) => {
     await signIn(page);
-    await page.getByRole('link', { name: 'Search', exact: true }).click();
-    const search = page.getByRole('searchbox', { name: 'Search sessions' });
     const responsePromise = page.waitForResponse((response) => response.url().includes('/v1/search?') && response.request().method() === 'GET');
-    await search.fill('parent reference');
+    await searchAll(page, 'parent reference');
     const response = await responsePromise;
     expect(response.ok()).toBeTruthy();
     await expect(page.locator('.result-row').first()).toBeVisible();
@@ -321,7 +341,7 @@ test.describe('Memoar live Compose browser acceptance', () => {
       response.url().includes('/v1/annotations?sessionId=') && response.request().method() === 'GET');
     const firstReview = page.waitForResponse((response) =>
       /\/v1\/sessions\/[^/]+\/redaction-reviews$/.test(response.url()) && response.request().method() === 'POST');
-    await page.getByRole('button', { name: 'Share', exact: true }).click();
+    await pressShare(page);
     expect((await findingsRead).ok()).toBeTruthy();
     expect((await firstReview).ok()).toBeTruthy();
     const dialog = page.getByRole('dialog', { name: 'Share this session' });
@@ -399,14 +419,18 @@ test.describe('Memoar live Compose browser acceptance', () => {
     expect(items.find((item) => item.id === transfer.id)?.status).toBe('pending');
   });
 
-  test('jumps to a session from the command palette and moves with j and k', async ({ page }) => {
+  test('jumps to a session from the search box and moves with j and k', async ({ page }) => {
     await signIn(page);
     await page.keyboard.press('ControlOrMeta+k');
-    const palette = page.getByRole('dialog', { name: 'Command palette' });
-    await expect(palette).toBeVisible();
-    await page.getByRole('combobox', { name: 'Command' }).fill(fixtureTitle.slice(0, 12));
+    const box = page.getByRole('combobox', { name: 'Search or jump to' });
+    await expect(box).toBeFocused();
+    await box.fill(fixtureTitle.slice(0, 12));
+    const results = page.getByRole('listbox', { name: 'Results' });
+    await expect(results.getByRole('option').first()).toContainText('Search all sessions for');
+    // The first row opens the Search page. The next is the session itself.
+    await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
-    await expect(palette).toHaveCount(0);
+    await expect(box).toHaveAttribute('aria-expanded', 'false');
     await expect(page).toHaveURL(/\/sessions\//);
 
     // The list and the transcript are both live: j moves the selection and

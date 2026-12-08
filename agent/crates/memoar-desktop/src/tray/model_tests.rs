@@ -38,6 +38,7 @@ fn snapshot(status: Status, mode: Mode) -> Snapshot {
         has_web_app: true,
         now: now(),
         login: Login::Off,
+        accounts: Vec::new(),
     }
 }
 
@@ -235,6 +236,26 @@ fn start_at_login_waits_for_its_first_read() {
     let mut state = snapshot(signed_in(), Mode::Capturing);
     state.login = Login::Unknown;
     assert!(!enabled(&find(&view(&state), Action::ToggleStartAtLogin)));
+}
+
+#[test]
+fn each_connected_chat_account_has_its_line() {
+    let mut state = snapshot(signed_in(), Mode::Capturing);
+    state.accounts = vec![
+        "ChatGPT · synced 5 minutes ago · 1,204 chats".to_owned(),
+        "Claude · needs sign-in".to_owned(),
+    ];
+    let entries = view(&state).entries;
+    for line in &state.accounts {
+        assert!(entries.contains(&Entry::Info(line.clone())), "{line}");
+    }
+    // Signed out of the archive, the menu says only that.
+    state.status = Some(Status::default());
+    assert!(
+        !view(&state)
+            .entries
+            .contains(&Entry::Info(state.accounts[1].clone()))
+    );
 }
 
 #[test]

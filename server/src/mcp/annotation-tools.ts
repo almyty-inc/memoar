@@ -20,10 +20,11 @@ const DEFAULT_MAX_VALUE_CHARS = 4_000;
  * anyone else had already attached to a session — including the ones it wrote
  * itself last week. The web app lists them on every session detail page.
  *
- * There is no tool to edit or delete one. `Annotation` carries no author, so a
- * tool cannot tell an agent's note from a person's, deletion has no undo, and
- * the correction an agent actually needs — "that earlier note was wrong" — is a
- * new annotation, not a silent overwrite of someone else's.
+ * There is no tool to edit or delete one. Deletion has no undo, and the
+ * correction an agent actually needs ("that earlier note was wrong") is a new
+ * annotation, not a silent overwrite of someone else's. Each annotation now
+ * names its author, so an agent reading the list can tell its own notes from a
+ * person's.
  */
 export const ANNOTATION_TOOLS: readonly Tool[] = [
   {
@@ -143,6 +144,8 @@ function bound(annotation: Annotation, maxValueChars: number): Record<string, un
     ...(annotation.turnId ? { turnId: annotation.turnId } : {}),
     ...(annotation.blockId ? { blockId: annotation.blockId } : {}),
     kind: annotation.kind,
+    // null rather than absent, so a model reads "nobody recorded" and not "field missing".
+    author: annotation.author ?? null,
     createdAt: annotation.createdAt,
     updatedAt: annotation.updatedAt,
     ...(serialized.length > maxValueChars

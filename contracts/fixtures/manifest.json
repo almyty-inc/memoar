@@ -186,6 +186,22 @@
       "expected": "contracts/fixtures/claude-code/v1/subagent-1/expected.canonical.json"
     },
     {
+      "source": "chatgpt-web",
+      "version": "2026-12",
+      "fixture": "session-1",
+      "input": "contracts/fixtures/chatgpt-web/2026-12/session-1/input/conversation.json",
+      "inputSha256": "669175071300bd7b4ee76275b807d8b838f29bf5f8497426f216b8ceced37329",
+      "expected": "contracts/fixtures/chatgpt-web/2026-12/session-1/expected.canonical.json"
+    },
+    {
+      "source": "claude-web",
+      "version": "2026-12",
+      "fixture": "session-1",
+      "input": "contracts/fixtures/claude-web/2026-12/session-1/input/conversation.json",
+      "inputSha256": "00da49b60acd5412ae865cdf26a08e0505b320b5799d678ad6a7d34dcea123a1",
+      "expected": "contracts/fixtures/claude-web/2026-12/session-1/expected.canonical.json"
+    },
+    {
       "source": "claude-code",
       "version": "v1",
       "fixture": "rich-1",

@@ -14,6 +14,8 @@
  * `server/test/fixtures/secret-scanner/corpus.json` holds both to them. Every
  * test here is on code points and ASCII classes, so the two agree on any input.
  */
+import { isWordList, urlPassword } from "./secret-url.js";
+
 export type ValueCheck = "assigned" | "url-password";
 
 /** Words that mark a value as a stand-in. Matched anywhere in the value, ignoring case. */
@@ -33,12 +35,6 @@ const DESCRIPTIVE_KEY_ENDINGS = [
   "path", "file", "filename", "dir", "name", "env", "var", "ref", "url", "uri", "length", "len",
   "field", "type", "header", "hint", "label", "prompt", "policy", "enabled", "scan", "count", "mode",
 ];
-
-/** Passwords that are a local default, not a credential worth hiding. */
-const DEV_PASSWORDS = new Set([
-  "password", "pass", "passwd", "pwd", "secret", "changeme", "example", "postgres", "root", "admin",
-  "guest", "test", "dev", "local", "localhost", "mysql", "redis", "user", "username", "default",
-]);
 
 const isDigit = (c: string) => c >= "0" && c <= "9";
 const isLower = (c: string) => c >= "a" && c <= "z";
@@ -70,18 +66,6 @@ function isDottedIdentifier(value: string): boolean {
 /** `DB_PASSWORD`, `OPENAI_API_KEY_2`: the name of a variable. */
 function isEnvName(value: string): boolean {
   return isUpper(value[0]!) && value.includes("_") && [...value].every((c) => isUpper(c) || isDigit(c) || c === "_");
-}
-
-/** `tls-cert`, `memoar-api-tls-2024`, `db_secret_v2`: lowercase words joined by separators. */
-function isWordList(value: string): boolean {
-  const parts = value.split(/[-_.]/u);
-  if (parts.length < 2) return false;
-  return parts.every((part) => {
-    if (part.length === 0) return false;
-    let index = 0;
-    while (index < part.length && isLower(part[index]!)) index += 1;
-    return part.length - index <= 4 && [...part.slice(index)].every(isDigit);
-  });
 }
 
 /**
@@ -118,21 +102,13 @@ function assignedValue(value: string, key: string | undefined): boolean {
   return new Set(chars).size >= 6;
 }
 
-function urlPassword(password: string, user: string | undefined): boolean {
-  const chars = [...password];
-  if (chars.length < 4) return false;
-  const lower = asciiLower(password);
-  if (user !== undefined && lower === asciiLower(user)) return false;
-  if ("$%<{*".includes(chars[0]!)) return false;
-  if (["${", "{{", "<", ">", "***", "xxxx", "...", "…", "your", "example", "placeholder"].some((fragment) => lower.includes(fragment))) return false;
-  if (DEV_PASSWORDS.has(lower)) return false;
-  return !(chars.length <= 5 && chars.every(isDigit));
-}
-
-/** Whether a match stays a finding, given the rule's check, its secret and the key or user it names. */
-export function acceptsValue(check: ValueCheck | undefined, secret: string, context?: string): boolean {
+/**
+ * Whether a match stays a finding, given the rule's check, its secret, the key
+ * or user it names and, for a URL, the host after the `@`.
+ */
+export function acceptsValue(check: ValueCheck | undefined, secret: string, context?: string, host?: string): boolean {
   if (isPlaceholderSecret(secret)) return false;
   if (check === "assigned") return assignedValue(secret, context);
-  if (check === "url-password") return urlPassword(secret, context);
+  if (check === "url-password") return urlPassword(secret, context, host);
   return true;
 }

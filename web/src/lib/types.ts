@@ -33,8 +33,24 @@ export interface Annotation {
   blockId?: string;
   kind: 'tag' | 'collection' | 'pin' | 'note' | 'summary' | 'redaction_mask';
   value: Record<string, unknown>;
+  /** Filled by the server from the credential. Absent on annotations from before authors were recorded. */
+  author?: AnnotationAuthor;
   createdAt: string;
   updatedAt: string;
+}
+
+/** Who wrote an annotation: a person, an API key, or an agent over MCP. */
+export interface AnnotationAuthor {
+  kind: 'user' | 'api_key' | 'agent';
+  id: string;
+  name: string;
+}
+
+/** A search row a note or summary matched, rather than the transcript. */
+export interface NoteHit {
+  annotationId: string;
+  kind: 'note' | 'summary';
+  excerpt: string;
 }
 
 /** The signed-in account, as reported by the server. Never assembled locally. */
@@ -78,6 +94,10 @@ export interface SessionSummary {
   continuedBySessionId?: string;
   subagentCount?: number;
   compactionCount?: number;
+  /** Notes and summaries on the session. Absent where the server did not count them. */
+  noteCount?: number;
+  /** Set on a search row when a note matched. */
+  noteHit?: NoteHit;
 }
 
 /** The parts of a conversation, oldest first, and the sub-agents a session ran. */
@@ -431,6 +451,14 @@ export interface MemoryFact {
   turnEnd: number | null;
   /** Who wrote it down. `agent` means an agent called save_note. */
   origin: 'distillation' | 'manual' | 'agent';
+  /** Every note and summary is listed. Optional for servers that predate it, which sent notes only. */
+  noteKind?: 'note' | 'summary';
+  turnId?: string;
+  blockId?: string;
+  /** The agent of the cited session. */
+  source?: string | null;
+  /** Null when nobody recorded who wrote it. */
+  author?: AnnotationAuthor | null;
   createdAt: string;
   updatedAt: string;
 }

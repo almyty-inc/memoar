@@ -46,6 +46,10 @@ export const PARSER_VERSIONS: Readonly<Record<string, string>> = {
   roo: "roo:v1:0.4.0",
   "chatgpt-export": "chatgpt-export:2026-08:0.4.0",
   "cass-export": "cass-export:2026-08:0.4.0",
+  // 2026-12-07: account sync. One conversation per artifact, as the site
+  // answered it.
+  "chatgpt-web": "chatgpt-web:2026-12:0.1.0",
+  "claude-web": "claude-web:2026-12:0.1.0",
 };
 
 export function parserVersion(source: string): string {

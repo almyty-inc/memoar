@@ -10,6 +10,7 @@ import { ARCHIVE_STORE, DISTILLATION_PROVIDER } from "./tokens.js";
 import type { DistillationProvider, DistillationResult } from "./distillation.types.js";
 import { providerForSettings } from "./distillation-provider-for.js";
 import { isMemoryFact } from "./memory/memory-fact.js";
+import { DISTILLATION_AUTHOR } from "./annotations/system-authors.js";
 import { mergeDistillationSettings } from "./distillation/tenant-settings.js";
 
 /** The window the store enforces a budget over, in milliseconds. */
@@ -171,6 +172,7 @@ export class DistillationService {
           provenance: "distillation",
           workspace: session.workspace.path,
         },
+        author: DISTILLATION_AUTHOR,
       });
       annotationIds.push(annotation.id);
     }

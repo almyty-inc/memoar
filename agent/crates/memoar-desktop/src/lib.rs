@@ -21,6 +21,7 @@
 //! window for sign-in, and later launches start in the tray.
 
 pub mod account;
+pub mod account_sync;
 pub mod autostart;
 pub mod browser;
 pub mod capture;
@@ -66,6 +67,8 @@ pub fn fonts() -> [&'static [u8]; 2] {
 pub fn App() -> impl IntoElement {
     let ctl = controller::Controller::new();
     ctl.start();
+    // Conversations a pass queued go up with the next capture.
+    ctl.accounts.start(std::rc::Rc::new(move || ctl.capture()));
     tray_link::attach(ctl);
     ui::root(ctl)
 }

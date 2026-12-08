@@ -173,6 +173,16 @@ function isTaskHistory(document: unknown): boolean {
   return messages !== null && messages.some((message) => isRecord(message) && typeof message.role === "string");
 }
 
+/** chatgpt.com's conversation object: a `mapping` of message nodes. */
+function isChatgptConversation(document: unknown): boolean {
+  return isRecord(document) && isRecord(document.mapping);
+}
+
+/** claude.ai's conversation object: `uuid` and a `chat_messages` list. */
+function isClaudeConversation(document: unknown): boolean {
+  return isRecord(document) && typeof document.uuid === "string" && Array.isArray(document.chat_messages);
+}
+
 type Sniffer = (bytes: Uint8Array) => string | null;
 
 const lines = (test: (records: readonly JsonRecord[], bytes: Uint8Array) => boolean, version: string): Sniffer =>
@@ -187,6 +197,10 @@ const TEXT_SNIFFERS: Readonly<Record<string, Sniffer>> = {
   copilot: (bytes) => (isCopilotChat(wholeJson(bytes), bytes) ? "v1" : null),
   kilo: (bytes) => (isTaskHistory(wholeJson(bytes)) ? "v1" : null),
   roo: (bytes) => (isTaskHistory(wholeJson(bytes)) ? "v1" : null),
+  // Account sync. A service that changes its shape lands as `@unknown` with
+  // its bytes kept, to be parsed again once a parser reads the new shape.
+  "chatgpt-web": (bytes) => (isChatgptConversation(wholeJson(bytes)) ? "2026-12" : null),
+  "claude-web": (bytes) => (isClaudeConversation(wholeJson(bytes)) ? "2026-12" : null),
 };
 
 export class FormatDetector {

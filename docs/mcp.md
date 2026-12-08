@@ -235,11 +235,14 @@ happened.
 
 **Nothing deletes.** `DELETE /sessions/{id}`, `DELETE /memory/{id}` and
 `DELETE /annotations/{id}` have no tools. Sessions and instruction files are the
-archive's reason to exist. Annotations are smaller but no safer: `Annotation`
-carries no author, so a tool cannot tell an agent's note from a person's, and
-the correction an agent actually needs — "that earlier note was wrong" — is a
-new annotation rather than a silent overwrite of someone else's. Editing has the
-same problem and is absent for the same reason.
+archive's reason to exist. Annotations are smaller but no safer: deletion has
+no undo, and the correction an agent actually needs ("that earlier note was
+wrong") is a new annotation rather than a silent overwrite of someone else's.
+Editing is absent for the same reason. Every annotation names its `author`,
+which the server fills from the credential: a note written over MCP is by an
+`agent`, named after the OAuth connected app, the handshake's `clientName`, or
+the API key sent to `/mcp`. `list_annotations` returns it, `null` for notes
+written before authors were recorded.
 
 **Nothing mints, reveals or spends.** `POST /auth/api-keys`,
 `DELETE /auth/api-keys/{id}` and `POST /auth/machine-token` are credential

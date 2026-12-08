@@ -4,7 +4,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { activeMinutes, mapSession } from '../lib/api/mappers';
 import type { WireSessionSummary } from '../lib/api/wire';
 import type { RelatedSessions, SessionSummary, SessionTurn } from '../lib/types';
+import { statsFromTurns } from '../lib/session-stats';
 import { SessionRelations } from './session-detail/SessionRelations';
+import { SessionStatsStrip } from './session-detail/SessionStatsStrip';
 import { SessionRow } from './timeline/SessionRow';
 
 /*
@@ -46,7 +48,8 @@ describe('a continued conversation with subagents', () => {
     render(<SessionRelations session={mapSession(WIRE)} load={load} onOpen={onOpen} />);
 
     expect(await screen.findByText('Part 2 of 2')).toBeInTheDocument();
-    expect(screen.getByText('compacted 3 times')).toBeInTheDocument();
+    // The stats strip carries the compactions. The relations do not repeat them.
+    expect(screen.queryByText('compacted 3 times')).not.toBeInTheDocument();
     expect(screen.queryByText('Later part')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('link', { name: 'Earlier part' }));
     expect(onOpen).toHaveBeenCalledWith('s-1');
@@ -62,6 +65,16 @@ describe('a continued conversation with subagents', () => {
     const { container } = render(<SessionRelations session={part('alone', 'Alone')} load={load} onOpen={() => undefined} />);
     expect(load).not.toHaveBeenCalled();
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it('says a compaction once, as the stat, when nothing else is linked', () => {
+    const compacted = part('solo', 'Solo', { compactionCount: 1 });
+    const load = vi.fn(() => Promise.resolve({ chain: [], subagents: [] }));
+    const { container } = render(<SessionRelations session={compacted} load={load} onOpen={() => undefined} />);
+    expect(container).toBeEmptyDOMElement();
+    render(<SessionStatsStrip stats={statsFromTurns([], true)} session={compacted} loadedTurns={0} />);
+    expect(screen.getByText('Compactions')).toBeInTheDocument();
+    expect(screen.queryByText('compacted once')).not.toBeInTheDocument();
   });
 });
 

@@ -12,7 +12,7 @@ export function SearchView({ onOpen, workspaces = [], initialQuery = '' }: {
   onOpen: (session: SessionSummary) => void;
   /** The account's own workspaces, offered as starting points. */
   workspaces?: string[];
-  /** What the command palette was asked to search for. */
+  /** What the sidebar's search box was asked to search for. */
   initialQuery?: string;
 }) {
   const [query, setQuery] = useState(initialQuery);

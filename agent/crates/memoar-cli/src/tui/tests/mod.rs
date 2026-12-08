@@ -1,6 +1,7 @@
 mod colour;
 mod fixtures;
 mod mouse;
+mod notes;
 mod palette;
 mod pieces;
 mod render;

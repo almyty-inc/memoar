@@ -10,6 +10,7 @@ use serde_json::Value;
 use super::cache;
 use super::export::export;
 use super::model::machine_names;
+use super::notes::NOTES_KEY;
 use super::request::{Request, Response};
 use crate::api::ApiClient;
 use crate::args::{ConvertArgs, SearchArgs, ViewArgs};
@@ -46,7 +47,12 @@ pub(crate) fn run(request: Request, paths: &RuntimePaths) -> Response {
                 chunk_size: CHUNK,
                 cursor: cursor.clone(),
             };
-            let result = crate::query::view(&args, paths).map(|output| output.data);
+            let mut result = crate::query::view(&args, paths).map(|output| output.data);
+            if cursor.is_none()
+                && let Ok(chunk) = &mut result
+            {
+                attach_notes(paths, &session_id, chunk);
+            }
             Response::Transcript {
                 session_id,
                 cursor,
@@ -100,6 +106,19 @@ pub(crate) fn run(request: Request, paths: &RuntimePaths) -> Response {
 fn client(paths: &RuntimePaths) -> Result<ApiClient, AppError> {
     let (config, token) = authenticated_config(paths)?;
     Ok(ApiClient::new(&config.endpoint, Some(&token)))
+}
+
+/// Reads the session's notes with its first chunk, so the transcript can show
+/// them above the turns with their authors.
+///
+/// A failure leaves the chunk as it was: the transcript is what was asked for,
+/// and a session whose notes could not be read still opens.
+fn attach_notes(paths: &RuntimePaths, session_id: &str, chunk: &mut Value) {
+    let page = client(paths)
+        .and_then(|api| api.get_query("/annotations", &[("sessionId", session_id.to_owned())]));
+    if let (Ok(page), Some(object)) = (page, chunk.as_object_mut()) {
+        object.insert(NOTES_KEY.to_owned(), page);
+    }
 }
 
 /// A page of `GET /sessions`, newest first.

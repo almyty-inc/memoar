@@ -1,9 +1,69 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { findProject, groupProjects, projectOptions, projectSlug } from './project-index';
-import { claudeMemoryLocation, claudeProjectDirName, projectForClaudeDir, projectName, projectOf, projectPath, setProjectOverrides } from './projects';
+import { claudeMemoryLocation, claudeProjectDirName, projectForClaudeDir, projectName, projectOf, projectPath, setKnownWorkspaces, setProjectOverrides } from './projects';
 import { projectName as legacyName, workspaceLabel } from './workspace';
 
-afterEach(() => setProjectOverrides([]));
+afterEach(() => {
+  setProjectOverrides([]);
+  setKnownWorkspaces([]);
+});
+
+const at = (path: string, lastActivityAt = '2026-01-01') => ({ path, sessions: 1, lastActivityAt });
+
+describe('the dev archive’s folders', () => {
+  it('names a plain folder after itself', () => {
+    expect(projectOf('/workspace/session-1')).toMatchObject({ key: '/workspace/session-1', name: 'session-1' });
+    expect(projectOf('/workspace/session-1').context).toBeUndefined();
+  });
+
+  it('decodes an encoded Claude Code folder, with or without a session file inside it', () => {
+    expect(projectOf('-workspace-session-1')).toMatchObject({ key: '-workspace-session-1', name: 'session-1' });
+    const inside = projectOf('/root/.claude/projects/-workspace-session-1/0f3c2a1e-8b7d-4c1e-9a2b-1234567890ab');
+    expect(inside).toMatchObject({ key: '/root/.claude/projects/-workspace-session-1', name: 'session-1' });
+    expect(inside.context).toBeUndefined();
+  });
+
+  it('never shows an encoded fragment as a name or context', () => {
+    const paths = [
+      '-workspace-session-1', '-workspace-session-2', '/workspace/session-1', '/workspace/session-2',
+      '/root/.claude/projects/-workspace-session-1/0f3c2a1e-8b7d-4c1e-9a2b-1234567890ab',
+      '/root/.claude/projects/-workspace-session-2/fix-the-login-page-redirect',
+    ];
+    for (const path of paths) {
+      const project = projectOf(path);
+      expect(project.name.startsWith('-')).toBe(false);
+      expect(project.context?.startsWith('-') ?? false).toBe(false);
+    }
+    for (const project of groupProjects(paths.map((path) => at(path)))) expect(project.name).not.toMatch(/(^|\()-/u);
+  });
+
+  it('files an encoded folder under the real folder it stands for', () => {
+    setKnownWorkspaces(['/workspace/session-1', '/workspace/session-2', '-workspace-session-1']);
+    expect(projectOf('-workspace-session-1').key).toBe('/workspace/session-1');
+    const projects = groupProjects([at('/workspace/session-1'), at('-workspace-session-1'), at('/workspace/session-2'), at('-workspace-session-2')]);
+    expect(projects.map((project) => project.name).sort()).toEqual(['session-1', 'session-2']);
+    expect(projects.find((project) => project.name === 'session-1')?.paths).toEqual(['/workspace/session-1', '-workspace-session-1']);
+  });
+
+  it('makes one agent tasks project per folder that holds the tasks', () => {
+    const projects = groupProjects([
+      at('/workspace/session-1/fix-the-login-page-redirect'),
+      at('/workspace/session-1/write-the-rollback-script-now'),
+      at('/workspace/session-2/add-a-cache-to-the-search'),
+    ]);
+    expect(projects).toHaveLength(2);
+    expect(projects.map((project) => project.name).sort()).toEqual(['Agent tasks (session-1)', 'Agent tasks (session-2)']);
+    expect(projectOf('/workspace/session-1/fix-the-login-page-redirect').context).toBe('session-1');
+  });
+
+  it('tells same-named projects apart by the readable parent folder', () => {
+    const projects = groupProjects([at('-workspace-session-1'), at('/workspace/session-1')]);
+    const names = projects.map((project) => project.name);
+    expect(new Set(names).size).toBe(2);
+    expect(names).toContain('session-1 (workspace)');
+    for (const name of names) expect(name).not.toMatch(/\(-/u);
+  });
+});
 
 describe('a project name', () => {
   it('says "No project" for the placeholder paths', () => {
@@ -79,7 +139,8 @@ describe('project options and addresses', () => {
     ]);
     expect(projectOptions(projects, true).map((option) => option.label)).toEqual(['api (one)', 'api (two)', 'finokay']);
     expect(projectSlug(projects[0]!, projects)).toBe('finokay');
-    expect(projectSlug(projects[1]!, projects)).toBe('/one/api');
+    expect(projectSlug(projects[1]!, projects)).toBe('api (one)');
+    expect(findProject('api (one)', projects)?.key).toBe('/one/api');
     expect(findProject('FINOKAY', projects)?.key).toBe('/b/finokay');
     expect(findProject('/two/api', projects)?.sessions).toBe(2);
   });

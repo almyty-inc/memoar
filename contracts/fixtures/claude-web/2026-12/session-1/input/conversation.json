@@ -1,0 +1,93 @@
+{
+  "uuid": "1f0e2d3c-4b5a-4c69-8778-96a5b4c3d2e1",
+  "name": "Parser fixture checklist",
+  "summary": "",
+  "model": "claude-sonnet-4-5",
+  "created_at": "2025-12-05T08:00:00.000000Z",
+  "updated_at": "2025-12-05T08:03:00.000000Z",
+  "settings": { "preview_feature_uses_artifacts": true, "enabled_web_search": true },
+  "is_starred": false,
+  "current_leaf_message_uuid": "1f0e2d3c-4b5a-4c69-8778-96a5b4c3d204",
+  "chat_messages": [
+    {
+      "uuid": "1f0e2d3c-4b5a-4c69-8778-96a5b4c3d201",
+      "text": "",
+      "content": [
+        { "start_timestamp": "2025-12-05T08:00:00.000000Z", "stop_timestamp": "2025-12-05T08:00:00.000000Z", "type": "text", "text": "Write a checklist for adding a parser fixture, and check what the docs say about golden files.", "citations": [] }
+      ],
+      "sender": "human",
+      "index": 0,
+      "created_at": "2025-12-05T08:00:00.000000Z",
+      "updated_at": "2025-12-05T08:00:00.000000Z",
+      "truncated": false,
+      "attachments": [
+        { "id": "a1b2c3d4-0000-4000-8000-000000000001", "file_name": "notes.txt", "file_size": 42, "file_type": "text/plain", "extracted_content": "Fixtures are synthetic and never real data.", "created_at": "2025-12-05T08:00:00.000000Z" }
+      ],
+      "files": [],
+      "files_v2": [
+        { "file_kind": "image", "file_uuid": "b2c3d4e5-0000-4000-8000-000000000002", "file_name": "diagram.png", "created_at": "2025-12-05T08:00:00.000000Z", "thumbnail_url": "/api/synthetic/thumbnail", "preview_url": "/api/synthetic/preview" }
+      ],
+      "sync_sources": [],
+      "parent_message_uuid": "00000000-0000-4000-8000-000000000000"
+    },
+    {
+      "uuid": "1f0e2d3c-4b5a-4c69-8778-96a5b4c3d202",
+      "text": "",
+      "content": [
+        { "type": "thinking", "thinking": "The person wants a checklist, and a search first.", "summaries": [{ "summary": "Planning the checklist" }], "cut_off": false },
+        { "type": "tool_use", "name": "web_search", "input": { "query": "golden file testing parsers" }, "message": "Searching the web" },
+        { "type": "tool_result", "name": "web_search", "content": [{ "type": "knowledge", "title": "Golden files", "url": "https://example.invalid/golden", "text": "A golden file records the expected output of a run." }], "is_error": false },
+        { "type": "text", "text": "Here is the checklist as an artifact.", "citations": [] },
+        { "type": "tool_use", "name": "artifacts", "input": { "id": "fixture-checklist", "type": "text/markdown", "title": "Fixture checklist", "command": "create", "content": "1. Write a synthetic input.\n2. Parse it.\n3. Review the expected output." } }
+      ],
+      "sender": "assistant",
+      "index": 1,
+      "created_at": "2025-12-05T08:01:00.000000Z",
+      "updated_at": "2025-12-05T08:01:00.000000Z",
+      "truncated": false,
+      "stop_reason": "stop_sequence",
+      "attachments": [],
+      "files": [],
+      "files_v2": [],
+      "sync_sources": [],
+      "parent_message_uuid": "1f0e2d3c-4b5a-4c69-8778-96a5b4c3d201"
+    },
+    {
+      "uuid": "1f0e2d3c-4b5a-4c69-8778-96a5b4c3d203",
+      "text": "",
+      "content": [
+        { "type": "text", "text": "Add a step for the manifest.", "citations": [] }
+      ],
+      "sender": "human",
+      "index": 2,
+      "created_at": "2025-12-05T08:02:00.000000Z",
+      "updated_at": "2025-12-05T08:02:00.000000Z",
+      "truncated": false,
+      "attachments": [],
+      "files": [],
+      "files_v2": [],
+      "sync_sources": [],
+      "parent_message_uuid": "1f0e2d3c-4b5a-4c69-8778-96a5b4c3d202"
+    },
+    {
+      "uuid": "1f0e2d3c-4b5a-4c69-8778-96a5b4c3d204",
+      "text": "",
+      "content": [
+        { "type": "tool_use", "name": "artifacts", "input": { "id": "fixture-checklist", "type": "text/markdown", "command": "update", "old_str": "3. Review the expected output.", "new_str": "3. Review the expected output.\n4. List the fixture in the manifest." } },
+        { "type": "tool_result", "name": "repl", "content": [{ "type": "text", "text": "The analysis tool timed out." }], "is_error": true },
+        { "type": "text", "text": "Added the manifest step.", "citations": [] }
+      ],
+      "sender": "assistant",
+      "index": 3,
+      "created_at": "2025-12-05T08:03:00.000000Z",
+      "updated_at": "2025-12-05T08:03:00.000000Z",
+      "truncated": false,
+      "stop_reason": "stop_sequence",
+      "attachments": [],
+      "files": [],
+      "files_v2": [],
+      "sync_sources": [],
+      "parent_message_uuid": "1f0e2d3c-4b5a-4c69-8778-96a5b4c3d203"
+    }
+  ]
+}

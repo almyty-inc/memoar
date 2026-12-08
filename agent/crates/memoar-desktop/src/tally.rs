@@ -36,7 +36,8 @@ pub fn display_name(id: &str) -> String {
 pub fn named(counts: Vec<(String, u64)>) -> Vec<AgentCount> {
     let mut agents: Vec<AgentCount> = counts
         .into_iter()
-        .filter(|(_, sessions)| *sessions > 0)
+        // Chat accounts have lines of their own (account sync).
+        .filter(|(id, sessions)| *sessions > 0 && !crate::account_sync::is_account_source(id))
         .map(|(id, sessions)| AgentCount {
             name: display_name(&id),
             sessions,

@@ -1,4 +1,4 @@
-import { NO_PROJECT_KEY, projectOf } from './projects';
+import { NO_PROJECT_KEY, projectOf, readableFolder } from './projects';
 
 /** One folder's sessions, as the archive counts them. */
 export interface ProjectPathStats {
@@ -24,6 +24,37 @@ export interface ProjectSummary {
   hidden: boolean;
 }
 
+/** The folder that tells a project apart from another with its name. */
+function placeOf(key: string): string | undefined {
+  // The folder above the project's own, or for agent tasks, keyed
+  // `/holder/*`, the folder that holds the tasks.
+  const folder = key.split('/').filter(Boolean).at(-2);
+  return folder ? readableFolder(folder) : undefined;
+}
+
+/**
+ * Two projects with one name are told apart by the folder they sit in, and
+ * by their whole folder when that is not enough.
+ */
+function disambiguate(projects: ProjectSummary[]): void {
+  const count = (label: (project: ProjectSummary) => string) => {
+    const seen = new Map<string, number>();
+    for (const project of projects) seen.set(label(project).toLocaleLowerCase(), (seen.get(label(project).toLocaleLowerCase()) ?? 0) + 1);
+    return (project: ProjectSummary) => seen.get(label(project).toLocaleLowerCase()) ?? 0;
+  };
+  const byName = count((project) => project.name);
+  const withPlace = (project: ProjectSummary) => {
+    const place = placeOf(project.key);
+    return place ? `${project.name} (${place})` : project.name;
+  };
+  const byPlace = count(withPlace);
+  const labels = projects.map((project) => {
+    if (byName(project) < 2) return project.name;
+    return byPlace(project) < 2 ? withPlace(project) : `${project.name} (${project.key.replace(/\/\*$/u, '')})`;
+  });
+  projects.forEach((project, index) => { project.name = labels[index]!; });
+}
+
 /** Folders grouped into projects, most recently active first. */
 export function groupProjects(paths: readonly ProjectPathStats[]): ProjectSummary[] {
   const byKey = new Map<string, ProjectSummary>();
@@ -41,7 +72,9 @@ export function groupProjects(paths: readonly ProjectPathStats[]): ProjectSummar
     current.tokenCount += entry.tokenCount ?? 0;
     byKey.set(project.key, current);
   }
-  return [...byKey.values()].sort((left, right) => right.lastActivityAt.localeCompare(left.lastActivityAt));
+  const grouped = [...byKey.values()];
+  disambiguate(grouped);
+  return grouped.sort((left, right) => right.lastActivityAt.localeCompare(left.lastActivityAt));
 }
 
 /**

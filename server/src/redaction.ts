@@ -85,7 +85,7 @@ export function secretSpan(match: RegExpExecArray | RegExpMatchArray): [number, 
 export function keepsMatch(pattern: SecretPattern, match: RegExpExecArray | RegExpMatchArray): boolean {
   if (!pattern.builtIn) return true;
   const groups = match.groups ?? {};
-  return acceptsValue(pattern.builtIn.check, groups.secret ?? match[0], groups.key ?? groups.user);
+  return acceptsValue(pattern.builtIn.check, groups.secret ?? match[0], groups.key ?? groups.user, groups.host);
 }
 
 /** Masks each pattern in order over what the one before it left, as the capture agent does. */

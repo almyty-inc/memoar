@@ -6,6 +6,7 @@ import { ProjectsRoute } from './views/projects/ProjectsRoute';
 import { emptyConnectedDashboard, initialLocation, mergeTimelinePage, placeToReturnTo, routeFromLocation } from './app/bootstrap';
 import { agentCounts, buildCommands, sidebarProjects } from './app/commands';
 import { useMemoryCount } from './app/memory-count';
+import { useSearchSources } from './app/search-sources';
 import { useSessionCache } from './app/session-cache';
 import { useExpiryWarning } from './app/session-expiry';
 import { useFirstRunLanding } from './app/first-run';
@@ -42,8 +43,7 @@ export function App() {
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const sessionCache = useSessionCache();
-  const [paletteOpen, setPaletteOpen] = useState(false);
-  // What the palette asked transcript search to look for, handed over once.
+  // What the search box asked the Search page to look for, handed over once.
   const [searchSeed, setSearchSeed] = useState('');
   // An agent picked in the sidebar: the list remounts on it, filtered.
   const [agentFilter, setAgentFilter] = useState({ source: '', turn: 0 });
@@ -146,6 +146,7 @@ export function App() {
   const openSession = useCallback((session: SessionSummary) => {
     go({ view: 'session', sessionId: session.id });
   }, [go]);
+  const searchSources = useSearchSources(user !== null && connectionError === null, openSession, navigate);
 
   // Moving through the list with j and k: the address follows the selection
   // without adding a history entry per keystroke.
@@ -318,17 +319,18 @@ export function App() {
     navigate,
     openSession,
     searchFor: (query) => { setSearchSeed(query); navigate('search'); },
+    projects,
+    openProject: (slug) => go({ view: 'project', project: slug }),
   });
 
   return (
-    <Shell view={view} user={user} onNavigate={navigate} onOpenPalette={() => setPaletteOpen(true)} sessionCount={dashboard.archivedSessions} memoryCount={memoryCount} agents={agentCounts(dashboard.machines)}
+    <Shell view={view} user={user} onNavigate={navigate} search={<CommandPalette commands={commands} sources={searchSources} />} sessionCount={dashboard.archivedSessions} memoryCount={memoryCount} agents={agentCounts(dashboard.machines)}
       projects={sidebarProjects(projects)} projectCount={projects?.filter((project) => !project.hidden).length}
       onProject={(slug) => go({ view: 'project', project: slug })}
       onAgent={(source) => { setAgentFilter((current) => ({ source, turn: current.turn + 1 })); navigate('timeline'); }}
       onSignOut={signOut}>
       {expiringIn === null ? null : <SessionExpiryBanner msLeft={expiringIn} onSignIn={askToSignIn} />}
       {content}
-      <CommandPalette open={paletteOpen} commands={commands} onClose={() => setPaletteOpen(false)} />
     </Shell>
   );
 }

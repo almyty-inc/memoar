@@ -1,6 +1,19 @@
+import { readdir, readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ParserRegistry } from "../libs/parsers/src/index.js";
 import { connectorTable } from "./helpers/connector-table.js";
+
+/**
+ * The chat services the desktop app reads through account sync: the `source`
+ * of each `ServiceInfo` in `agent/crates/memoar-desktop/src/account_sync`.
+ */
+async function accountSyncSources(): Promise<string[]> {
+  const directory = resolve(process.cwd(), "../agent/crates/memoar-desktop/src/account_sync");
+  const files = (await readdir(directory)).filter((name) => name.endsWith(".rs"));
+  const texts = await Promise.all(files.map((name) => readFile(resolve(directory, name), "utf8")));
+  return texts.flatMap((text) => [...text.matchAll(/^\s*source: "([a-z0-9-]+-web)",$/gmu)].map((match) => match[1]!));
+}
 
 /**
  * Formats the server can import but no agent captures: they arrive as an upload
@@ -33,8 +46,15 @@ describe("the agent and the server agree on what is supported", () => {
   it("parses nothing that no agent captures and no user can upload", async () => {
     const connectors = await connectorTable();
     const captured = new Set([...connectors.matchAll(/^\s*id: "([a-z0-9-]+)",$/gmu)].map((match) => match[1]!));
+    const synced = new Set(await accountSyncSources());
     const orphaned = Object.keys(new ParserRegistry().capabilities())
-      .filter((source) => !captured.has(source) && !IMPORT_ONLY.has(source));
+      .filter((source) => !captured.has(source) && !synced.has(source) && !IMPORT_ONLY.has(source));
     expect(orphaned, "these parsers have no source: either capture them or drop them").toEqual([]);
+  });
+
+  it("reads every chat service the desktop app syncs, and only those", async () => {
+    const synced = await accountSyncSources();
+    expect(synced.length, "no account-sync services were found; has the table moved?").toBeGreaterThan(0);
+    expect([...new Set(synced)].sort()).toEqual(new ParserRegistry().accountFormats());
   });
 });

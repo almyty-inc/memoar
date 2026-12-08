@@ -249,6 +249,9 @@ export class AuthService {
     const context: TenantContext = {
       tenantId: claims.tenantId, userId: claims.sub, scopes: claims.scopes, authType: claims.type,
       ...(claims.machineId ? { machineId: claims.machineId } : {}),
+      ...(claims.credentialId ? { credentialId: claims.credentialId } : {}),
+      ...(claims.grantId ? { grantId: claims.grantId } : {}),
+      ...(claims.clientName ? { clientName: claims.clientName } : {}),
     };
     if (claims.type === "browser" || claims.type === "mcp") return await this.sessionLive(claims) ? context : null;
     if (!claims.machineId) return null;

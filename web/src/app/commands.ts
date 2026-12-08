@@ -9,7 +9,7 @@ import { requestSessionAction } from '../views/session-detail/session-actions';
 
 const PLACES: Array<[ViewId, string, string?]> = [
   ['timeline', 'Sessions', 'home list'],
-  ['search', 'Search', 'find transcripts'],
+  ['projects', 'Projects', 'folders repositories'],
   ['memory', 'Memory', 'claude.md agents.md instructions facts'],
   ['agents', 'Connect agents', 'mcp integrate skill claude code codex cursor'],
   ['collections', 'Collections'],
@@ -46,17 +46,39 @@ export function sidebarProjects(projects: ProjectSummary[] | null): ProjectLink[
 const RECENT = 6;
 
 /**
- * Everything the palette can do, given where the reader is.
+ * A session as a result in the search box. A session found by its title and
+ * again by its text has one id, so it is listed once.
+ */
+export function sessionCommand(session: SessionSummary, openSession: (session: SessionSummary) => void, needsQuery = false): Command {
+  return {
+    id: `session-${session.id}`,
+    group: 'Sessions',
+    label: () => session.title,
+    keywords: `${session.sourceLabel} ${projectPath(session.workspace)}`,
+    detail: `${projectName(session.workspace)} · ${session.sourceLabel} · ${formatRelative(session.updatedAt)}`,
+    matchLabel: true,
+    needsQuery,
+    run: () => openSession(session),
+  };
+}
+
+/**
+ * Everything the search box can find without asking the archive, given where
+ * the reader is: recent sessions by title, projects, places, actions, and the
+ * Search page for whatever was typed.
  *
  * Actions on a session are offered only while one is open, and reach it as an
- * event, so the palette does not need to hold the session's state.
+ * event, so the box does not need to hold the session's state.
  */
-export function buildCommands({ sessions, openSessionId, navigate, openSession, searchFor }: {
+export function buildCommands({ sessions, openSessionId, navigate, openSession, searchFor, projects = null, openProject }: {
   sessions: SessionSummary[];
   openSessionId: string | undefined;
   navigate: (view: ViewId) => void;
   openSession: (session: SessionSummary) => void;
   searchFor: (query: string) => void;
+  projects?: ProjectSummary[] | null;
+  /** Opens a project's page by its address part. */
+  openProject?: (slug: string) => void;
 }): Command[] {
   const commands: Command[] = [];
 
@@ -78,18 +100,23 @@ export function buildCommands({ sessions, openSessionId, navigate, openSession, 
     }
   }
 
-  sessions.forEach((session, index) => {
-    commands.push({
-      id: `session-${session.id}`,
-      group: 'Sessions',
-      label: () => session.title,
-      keywords: `${session.sourceLabel} ${projectPath(session.workspace)}`,
-      detail: `${projectName(session.workspace)} · ${session.sourceLabel} · ${formatRelative(session.updatedAt)}`,
-      matchLabel: true,
-      needsQuery: index >= RECENT,
-      run: () => openSession(session),
-    });
-  });
+  sessions.forEach((session, index) => { commands.push(sessionCommand(session, openSession, index >= RECENT)); });
+
+  if (openProject) {
+    const listed = (projects ?? []).filter((project) => !project.hidden && project.key !== NO_PROJECT_KEY);
+    for (const project of listed) {
+      commands.push({
+        id: `project-${project.key}`,
+        group: 'Projects',
+        label: () => project.name,
+        keywords: `${project.detectedName} ${project.paths.join(' ')}`,
+        detail: `${project.sessions.toLocaleString('en')} ${project.sessions === 1 ? 'session' : 'sessions'}`,
+        matchLabel: true,
+        needsQuery: true,
+        run: () => openProject(projectSlug(project, listed)),
+      });
+    }
+  }
 
   for (const [view, label, keywords] of PLACES) {
     commands.push({ id: `go-${view}`, group: 'Go to', label: () => label, matchLabel: true, run: () => navigate(view), ...(keywords ? { keywords } : {}) });
@@ -103,7 +130,7 @@ export function buildCommands({ sessions, openSessionId, navigate, openSession, 
   commands.push({
     id: 'search-transcripts',
     group: 'Search',
-    label: (query) => `Search transcripts for “${query}”`,
+    label: (query) => `Search all sessions for “${query}”`,
     always: true,
     hint: 'Enter',
     run: (query) => searchFor(query),

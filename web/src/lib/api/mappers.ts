@@ -47,6 +47,8 @@ export function mapSession(session: WireSessionSummary): SessionSummary {
     ...(session.continuedBySessionId ? { continuedBySessionId: session.continuedBySessionId } : {}),
     ...(session.subagentCount ? { subagentCount: session.subagentCount } : {}),
     ...(session.compactionCount ? { compactionCount: session.compactionCount } : {}),
+    ...(session.noteCount ? { noteCount: session.noteCount } : {}),
+    ...(session.noteHit ? { noteHit: session.noteHit } : {}),
   };
 }
 
