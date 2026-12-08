@@ -167,6 +167,10 @@ async function chatAccounts(app: Awaited<ReturnType<typeof start>>) {
 const line = (app: Awaited<ReturnType<typeof start>>, words: string) =>
   app.texts().some((text) => text.includes(words));
 
+/** ChatGPT's status line once it has synced, however long ago that was. */
+const synced = (app: Awaited<ReturnType<typeof start>>) =>
+  app.texts().some((text) => /^synced .+ · 3 chats$/.test(text));
+
 test("chat accounts lists each service, what it is doing, and whose account it reads", async () => {
   const app = await start();
   await chatAccounts(app);
@@ -174,7 +178,9 @@ test("chat accounts lists each service, what it is doing, and whose account it r
   const texts = app.texts();
   expect(texts).toContain("ChatGPT");
   expect(texts).toContain("Claude");
-  expect(line(app, "synced just now · 3 chats")).toBeTruthy();
+  // The script stamps the sync when it starts, so on a slow runner this test
+  // can read "1 minute ago" rather than "just now".
+  expect(synced(app)).toBeTruthy();
   expect(texts).toContain("needs sign-in");
   expect(texts).toContain("Syncs your own ChatGPT account. ChatGPT's terms apply.");
   expect(texts).toContain("Syncs your own Claude account. Claude's terms apply.");
@@ -194,7 +200,7 @@ test("a chat account can be paused and resumed", async () => {
   await app.waitUntil(() => line(app, "paused · 3 chats"), SLOW);
   expect(app.texts()).toContain("Resume");
   await app.press("id:pause-chatgpt");
-  await app.waitUntil(() => line(app, "synced just now · 3 chats"), SLOW);
+  await app.waitUntil(() => synced(app), SLOW);
 });
 
 test("disconnecting a chat account forgets it and offers to connect again", async () => {
