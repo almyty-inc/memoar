@@ -8,6 +8,9 @@ export default defineConfig({
   plugins: [swc.vite({ module: { type: "es6" } })],
   test: {
     environment: "node",
+    // On a busy local host even cold filesystem checks can take over 5s.
+    // Individual test budgets (including performance checks) still take precedence.
+    ...(process.env.MEMOAR_SLOW_TEST_HOST === "1" ? { testTimeout: 30_000, hookTimeout: 60_000, teardownTimeout: 30_000 } : {}),
     include: ["test/**/*.test.ts"],
     coverage: {
       reporter: ["text", "json-summary"],
