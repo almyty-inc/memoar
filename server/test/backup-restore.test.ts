@@ -82,6 +82,11 @@ suite("backing up and restoring the archive", () => {
 
     await dataSource!.query("DROP SCHEMA public CASCADE");
     await dataSource!.query("CREATE SCHEMA public");
+    // A replacement cluster does not have the global roles from migrations.
+    for (const role of ["memoar_row_id_probe", "memoar_app"]) {
+      await dataSource!.query(`DROP OWNED BY ${role}`);
+      await dataSource!.query(`DROP ROLE ${role}`);
+    }
     expect(await countRows(dataSource!, "pg_tables WHERE schemaname = 'public'"), "the archive is gone").toBe(0);
 
     const restored = JSON.parse(script("restore.sh", ["--url", URL_IN_CONTAINER, "--dump", dump.dump])) as {
@@ -113,6 +118,15 @@ suite("backing up and restoring the archive", () => {
         WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity AND c.relforcerowsecurity`,
     );
     expect(forced.map((row) => row.relname)).toContain("sessions");
+    const probes = await queryRows<{ owner: string; callable: boolean; readable: boolean }>(
+      dataSource!,
+      `SELECT pg_get_userbyid(proowner) AS owner,
+              has_function_privilege('memoar_app', oid, 'EXECUTE') AS callable,
+              has_column_privilege('memoar_row_id_probe', 'content_blocks', 'text', 'SELECT') AS readable
+         FROM pg_proc WHERE proname IN ('memoar_turn_ids_held_elsewhere', 'memoar_block_ids_held_elsewhere')`,
+    );
+    expect(probes).toHaveLength(2);
+    for (const probe of probes) expect(probe).toEqual({ owner: "memoar_row_id_probe", callable: true, readable: false });
   });
 
   it("refuses to restore over an archive that already has sessions", () => {

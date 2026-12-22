@@ -59,9 +59,67 @@ if [ "$existing" -gt 0 ] && [ "$replace" != "yes" ]; then
   exit 1
 fi
 
-# --clean --if-exists so a replace is a replace, and one transaction so a
-# failure leaves the archive as it was rather than half-written.
-pg_restore --dbname="$url" --no-owner --no-privileges --clean --if-exists --single-transaction "$dump"
+# A database dump omits cluster roles. Restoring without owners or ACLs
+# also leaves SECURITY DEFINER functions owned by the restoring administrator.
+# Recreate their restricted owner, grants and policies in the same transaction.
+# The producer emits COMMIT only after pg_restore exits successfully. A broken
+# pipe or failed dump leaves an uncommitted transaction, which psql rolls back.
+restored_ok=$(
+  {
+    cat <<'SQL'
+BEGIN;
+DO $roles$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'memoar_app') THEN
+    CREATE ROLE memoar_app NOLOGIN;
+  END IF;
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'memoar_row_id_probe') THEN
+    CREATE ROLE memoar_row_id_probe NOLOGIN NOINHERIT;
+  END IF;
+  IF EXISTS (
+    SELECT FROM pg_roles WHERE rolname IN ('memoar_row_id_probe','memoar_app')
+      AND (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb
+        OR (rolname = 'memoar_row_id_probe' AND rolcanlogin))
+  ) OR pg_has_role('memoar_app', 'memoar_row_id_probe', 'MEMBER') THEN
+    RAISE EXCEPTION 'unsafe Memoar role configuration';
+  END IF;
+END
+$roles$;
+GRANT memoar_row_id_probe TO CURRENT_USER WITH SET TRUE, INHERIT FALSE;
+SQL
+    pg_restore --file=- --no-owner --no-privileges --clean --if-exists "$dump" || exit 1
+    cat <<'SQL'
+GRANT USAGE ON SCHEMA public TO memoar_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO memoar_app;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO memoar_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO memoar_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO memoar_app;
+DO $grants$
+DECLARE
+  probe text;
+BEGIN
+  EXECUTE format('GRANT CONNECT ON DATABASE %I TO memoar_app', current_database());
+  GRANT USAGE, CREATE ON SCHEMA public TO memoar_row_id_probe;
+  FOREACH probe IN ARRAY ARRAY['memoar_turn_ids_held_elsewhere', 'memoar_block_ids_held_elsewhere'] LOOP
+    IF to_regprocedure('public.' || probe || '(uuid[],uuid,uuid)') IS NOT NULL THEN
+      EXECUTE format('REVOKE ALL ON FUNCTION public.%I(uuid[],uuid,uuid) FROM PUBLIC', probe);
+      EXECUTE format('GRANT EXECUTE ON FUNCTION public.%I(uuid[],uuid,uuid) TO memoar_app', probe);
+      EXECUTE format('ALTER FUNCTION public.%I(uuid[],uuid,uuid) OWNER TO memoar_row_id_probe', probe);
+    END IF;
+  END LOOP;
+  GRANT SELECT (id, "tenantId", "sessionId") ON public.turns, public.content_blocks TO memoar_row_id_probe;
+  REVOKE CREATE ON SCHEMA public FROM memoar_row_id_probe;
+END
+$grants$;
+COMMIT;
+SELECT 'memoar_restore_committed';
+SQL
+  } | psql -X -qAt -v ON_ERROR_STOP=1 "$url" | tail -n 1
+)
+if [ "$restored_ok" != "memoar_restore_committed" ]; then
+  echo "restore.sh: restore failed before commit" >&2
+  exit 1
+fi
 
 restored=$(psql "$url" -tAc "SELECT count(*) FROM sessions")
 turns=$(psql "$url" -tAc "SELECT count(*) FROM turns")

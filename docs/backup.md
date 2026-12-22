@@ -132,7 +132,13 @@ written. It refuses to run against a database that already holds sessions
 unless you pass `--replace`; restoring an old copy over a working archive is the
 ordinary way to lose one.
 
-It prints what came back:
+On a fresh PostgreSQL 16 cluster the restore creates missing roles with login
+disabled and restores the application grants and restricted row ID functions.
+Before starting the API, provision the runtime role's login and password from
+the deployment's secret manager. Existing login credentials are preserved.
+Run the drill with a separate database and a read-only mount of the snapshot.
+
+The output includes the restored counts.
 
 ```json
 {"sessions":1284,"turns":39122}
