@@ -1,8 +1,9 @@
+import { PotionEmbeddingProvider } from "./potion.js";
 import { DataSource } from "typeorm";
 import type { SessionStore, TenantContext } from "../archive-store.js";
 import { likePattern } from "../store/postgres/runner.js";
 import { teamVisibilitySql } from "../store/team-visibility.js";
-import { excerptAround, sessionText, words, type SearchCandidate, type SearchFilters } from "./backends.js";
+import { excerptAround, words, type SearchCandidate, type SearchFilters } from "./backends.js";
 
 export interface SemanticSearchProvider {
   search(context: TenantContext, query: string, filters: SearchFilters, limit: number): Promise<SearchCandidate[]>;
@@ -72,6 +73,10 @@ export class DeterministicEmbeddingProvider implements EmbeddingProvider {
 export function embeddingProviderFromEnv(env: Record<string, string | undefined> = process.env): EmbeddingProvider | null {
   const kind = env.MEMOAR_EMBEDDINGS_PROVIDER ?? "disabled";
   const dimensions = Number(env.MEMOAR_EMBEDDINGS_DIMENSIONS ?? 768);
+  if (kind === "potion") {
+    if (dimensions !== 768) throw new Error("potion requires vector(768)");
+    return new PotionEmbeddingProvider(env.MEMOAR_EMBEDDINGS_DIR ?? "/app/potion");
+  }
   if (kind === "deterministic") return new DeterministicEmbeddingProvider(dimensions);
   if (kind === "openai") {
     const apiKey = env.MEMOAR_EMBEDDINGS_API_KEY;
@@ -97,7 +102,7 @@ export class PostgresVectorSearchProvider implements SemanticSearchProvider {
   async search(context: TenantContext, query: string, filters: SearchFilters, limit: number): Promise<SearchCandidate[]> {
     const vector = await this.embeddings.embed(query);
     if (vector.length !== this.embeddings.dimensions) throw new Error("embedding_dimension_mismatch");
-    const rows = await this.dataSource.transaction(async (manager): Promise<{ id: string; score: string }[]> => {
+    const rows = await this.dataSource.transaction(async (manager): Promise<{ id: string; score: string; excerpt: string }[]> => {
       await manager.query("SELECT set_config('memoar.tenant_id', $1, true)", [context.tenantId]);
       const values: unknown[] = [context.tenantId, `[${vector.join(",")}]`];
       const conditions = ["\"tenantId\" = $1", "embedding IS NOT NULL"];
@@ -112,22 +117,22 @@ export class PostgresVectorSearchProvider implements SemanticSearchProvider {
       // every candidate row instead, turning a 1ms index scan into a ~215ms
       // full scan. Ties are broken by id below, over the bounded result set.
       const raw: unknown = await manager.query(`
-        SELECT id, 1 - (embedding <=> $2::vector) AS score
+        SELECT id, 1 - (embedding <=> $2::vector) AS score, left("searchDocument", 2400) AS excerpt
         FROM sessions
         WHERE ${conditions.join(" AND ")}
         ORDER BY embedding <=> $2::vector
         LIMIT $${values.length}
       `, values);
-      return (raw as { id: string; score: string }[])
+      return (raw as { id: string; score: string; excerpt: string }[])
         .sort((left, right) => Number(right.score) - Number(left.score) || left.id.localeCompare(right.id));
     });
     // One batched hydration instead of a query trio per result.
-    const hydrated = await this.store.getSessions(context, rows.map((row) => row.id));
+    const hydrated = await this.store.getSessionHeaders(context, rows.map((row) => row.id));
     const sessions = new Map(hydrated.map((session) => [session.id, session]));
     const candidates: SearchCandidate[] = [];
     for (const row of rows) {
       const session = sessions.get(row.id);
-      if (session) candidates.push({ session, score: Number(row.score), highlight: excerptAround(sessionText(session), words(query)) });
+      if (session) candidates.push({ session, score: Number(row.score), highlight: excerptAround(row.excerpt ?? session.title, words(query)) });
     }
     return candidates;
   }

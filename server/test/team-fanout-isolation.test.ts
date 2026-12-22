@@ -230,3 +230,14 @@ suite("team share opt-ins in Postgres", () => {
     expect(await store!.resolveIngestTeam(alice.tenantId)).toBeNull();
   });
 });
+
+suite("pack passages", () => {
+  it("only quotes the selected tenant and bounds each returned passage", async () => {
+    const backend = new PostgresFtsBackend(owner!, store!);
+    expect(await backend.evidence(alice, ids.bobPrivate, ["rollback"], 16)).toEqual([]);
+    const passage = await backend.evidence(alice, ids.alicePrivate, ["rollback"], 16);
+    expect(passage[0]?.text).toContain("rollback");
+    expect(passage[0]?.text).toHaveLength(16);
+    expect(passage[0]?.ordinal).toBe(0);
+  });
+});

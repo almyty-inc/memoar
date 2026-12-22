@@ -167,3 +167,14 @@ describe("search legs", () => {
     }
   });
 });
+
+it("begins a short pack at the later matching turn and skips tool output", async () => {
+  const session = structuredClone(TEST_SESSION);
+  session.turns[0]!.blocks[0]!.kind = "tool_result";
+  session.turns[0]!.blocks[0]!.text = "pelicanferry hidden output";
+  session.turns[1]!.blocks[0]!.text = "unrelated ".repeat(1000) + "pelicanferry departure";
+  const pack = await packOver([session], { query: "pelicanferry" });
+  expect(pack.evidence).toMatchObject([{ turnStart: 1, turnEnd: 1 }]);
+  expect(pack.markdown).toContain("pelicanferry departure");
+  expect(pack.markdown).not.toContain("hidden output");
+});

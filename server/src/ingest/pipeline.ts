@@ -3,6 +3,7 @@
 
 import type { AnnotationKind } from "../../libs/canonical/src/generated.js";
 import { NO_WORKSPACE, ParserRegistry, type SessionSeed } from "../../libs/parsers/src/index.js";
+import { embeddingInput } from "../search/evidence.js";
 import type { EmbeddingProvider } from "../search.js";
 import type { AnnotationStore, ArchivedSession, ArtifactStore, RawArtifactRecord, SessionStore, SettingsStore, TeamOptinStore, TenantContext } from "../archive-store.js";
 import { redactionPatterns } from "../redaction.js";
@@ -235,8 +236,8 @@ export class IngestPipeline {
       );
       if (this.embeddings) {
         try {
-          const document = [session.title, session.summary ?? "", ...session.turns.flatMap((turn) => turn.blocks.map((block) => block.text ?? ""))].join("\n");
-          await this.store.saveSessionEmbedding(context, session.id, await this.embeddings.embed(document.slice(0, 20000)));
+          const document = embeddingInput(session);
+          await this.store.saveSessionEmbedding(context, session.id, await this.embeddings.embed(document));
         } catch {
           // Embedding persistence is best-effort. Lexical search stays authoritative when the provider fails.
         }

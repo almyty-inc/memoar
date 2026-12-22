@@ -1,9 +1,10 @@
 import { Body, Controller, Get, HttpCode, Inject, Injectable, Optional, Post, Query } from "@nestjs/common";
-import type { ArchivedSession, RedactionStatus, TenantContext } from "../archive-store.js";
+import type { RedactionStatus, TenantContext } from "../archive-store.js";
 import { Tenant } from "../auth.js";
 import { sessionSummary } from "../sessions.js";
 import { ARCHIVE_STORE, SEARCH_BACKEND, SEMANTIC_SEARCH_PROVIDER } from "../tokens.js";
 import { augmentWithNotes, type NoteAugment, type NoteSearchStore } from "./note-hits.js";
+import { evidenceTerms, passages, type Passage } from "./evidence.js";
 import type { SearchBackend, SearchCandidate, SearchFilters } from "./backends.js";
 import type { SemanticSearchProvider } from "./embeddings.js";
 import { BuildPackDto, SearchQueryDto } from "./search.dto.js";
@@ -55,19 +56,11 @@ export class SearchService {
     @Optional() @Inject(ARCHIVE_STORE) private readonly notes: NoteSearchStore | null = null,
   ) {}
 
-  /**
-   * The same candidates with every turn loaded, in the same order.
-   *
-   * A search result lists sessions, so the backend returns list rows. A pack
-   * quotes turns, so it loads them here, for its own hits only.
-   */
-  async withTurns(context: TenantContext, candidates: readonly SearchCandidate[]): Promise<(SearchCandidate & { session: ArchivedSession })[]> {
-    const missing = candidates.filter((candidate) => !("turns" in candidate.session)).map((candidate) => candidate.session.id);
-    const loaded = new Map((await this.backend.sessions(context, missing)).map((session) => [session.id, session]));
-    return candidates.flatMap((candidate) => {
-      const session = "turns" in candidate.session ? candidate.session : loaded.get(candidate.session.id);
-      return session ? [{ ...candidate, session }] : [];
-    });
+  async evidence(context: TenantContext, candidate: SearchCandidate, query: string, maximum: number): Promise<Passage[]> {
+    const { session } = candidate;
+    if (this.backend.evidence) return this.backend.evidence(context, session.id, evidenceTerms(query), maximum);
+    const full = "turns" in session ? session : (await this.backend.sessions(context, [session.id]))[0];
+    return full ? passages(full, query, maximum) : [];
   }
 
   async execute(
@@ -208,7 +201,7 @@ export class PackService {
 
   async build(context: TenantContext, request: PackRequest): Promise<Record<string, unknown>> {
     const result = await this.search.execute(context, request.query, "hybrid", {}, Math.max(request.maxEvidence, request.maxSessions));
-    const candidates = await this.search.withTurns(context, result.candidates);
+    const candidates = result.candidates;
     const now = this.clock().valueOf();
     const staleAfterDays = request.staleAfterDays ?? 90;
     const maximumCharacters = request.maxTokens * 4;
@@ -224,10 +217,8 @@ export class PackService {
       const ageDays = Math.max(0, Math.floor((now - new Date(candidate.session.updatedAt).valueOf()) / 86_400_000));
       const stale = ageDays > staleAfterDays;
       if (stale && request.freshnessPolicy === "strict") continue;
-      const textualTurns = candidate.session.turns.map((turn) => ({
-        ordinal: turn.ordinal,
-        text: turn.blocks.map((block) => block.text ?? "").filter(Boolean).join("\n"),
-      })).filter((turn) => turn.text.length > 0);
+      if (remaining < 1) break;
+      const textualTurns = await this.search.evidence(context, candidate, request.query, Math.min(remaining, request.maxExcerptChars));
       if (!textualTurns.length) continue;
       const turnStart = textualTurns[0]!.ordinal;
       const pieces = textualTurns.map((turn) => `[turn ${turn.ordinal}] ${turn.text}`);

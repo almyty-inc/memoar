@@ -1,3 +1,4 @@
+import type { Passage } from "./evidence.js";
 import { DataSource } from "typeorm";
 import type { ArchivedSession, SessionHeader, SessionStore, TenantContext } from "../archive-store.js";
 import { likePattern } from "../store/postgres/runner.js";
@@ -26,6 +27,7 @@ export interface SearchFilters {
 
 export interface SearchBackend {
   lexical(context: TenantContext, query: string, filters: SearchFilters, limit: number): Promise<SearchCandidate[]>;
+  evidence?(context: TenantContext, id: string, terms: string[], maximum: number): Promise<Passage[]>;
   /** Whole sessions, turns included, for a caller that quotes them. */
   sessions(context: TenantContext, sessionIds: readonly string[]): Promise<ArchivedSession[]>;
 }
@@ -92,6 +94,40 @@ const EXCERPT_LEAD = 2_000;
 
 export class PostgresFtsBackend implements SearchBackend {
   constructor(private readonly dataSource: DataSource, private readonly store: SessionStore) {}
+
+  // Keep the sort narrow and quote only a bounded window. A single session
+  // can contain hundreds of megabytes of tool output.
+  async evidence(context: TenantContext, id: string, terms: string[], maximum: number): Promise<Passage[]> {
+    return this.dataSource.transaction(async (manager) => {
+      await manager.query("SELECT set_config('memoar.tenant_id', $1, true)", [context.tenantId]);
+      const rows: unknown = await manager.query(`
+        WITH prose AS MATERIALIZED (
+          SELECT t.ordinal, b.ordinal AS part, b.id, hit.matches, hit.pos
+          FROM turns t JOIN content_blocks b ON b."turnId" = t.id
+            AND b."tenantId" = t."tenantId" AND b."sessionId" = t."sessionId"
+          CROSS JOIN LATERAL (
+            SELECT count(at) AS matches, min(at) AS pos FROM (
+              SELECT nullif(strpos(lower(b.text), term), 0) AS at FROM unnest($3::text[]) term
+            ) positions
+          ) hit
+          WHERE t."tenantId" = $1 AND t."sessionId" = $2 AND t.role IN ('user', 'assistant')
+            AND b.kind = 'text' AND b.text <> ''
+            AND left(ltrim(b.text), 80) !~* '^(<environment_context>|<permissions instructions>|# AGENTS[.]md instructions)'
+        ), best AS (
+          SELECT * FROM prose ORDER BY matches DESC, ordinal, part LIMIT 1
+        ), windowed AS (
+          SELECT p.* FROM prose p, best
+          WHERE (p.ordinal, p.part) >= (best.ordinal, best.part)
+          ORDER BY p.ordinal, p.part LIMIT 8
+        )
+        SELECT w.ordinal, substr(b.text, CASE WHEN w.id = best.id
+          THEN greatest(1, w.pos - $4::int / 4) ELSE 1 END, $4::int) AS text
+        FROM windowed w JOIN content_blocks b ON b.id = w.id AND b."tenantId" = $1 AND b."sessionId" = $2
+        CROSS JOIN best ORDER BY w.ordinal, w.part
+      `, [context.tenantId, id, terms, maximum]);
+      return rows as Passage[];
+    });
+  }
 
   sessions(context: TenantContext, sessionIds: readonly string[]): Promise<ArchivedSession[]> {
     return this.store.getSessions(context, sessionIds);
