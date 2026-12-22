@@ -1,7 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { Machine } from '../lib/types';
-import { ConvertModal, handoffText } from './session-detail/ConvertModal';
+import { handoffText, openCodeFile } from './session-detail/handoff';
+import { ConvertModal } from './session-detail/ConvertModal';
 
 const machines: Machine[] = [{
   id: 'm1', name: 'laptop', platform: 'darwin', status: 'online', lastSeenAt: null, agentVersion: '1',
@@ -32,6 +33,9 @@ describe('continuing in another agent', () => {
     }
     fireEvent.click(screen.getByRole('button', { name: 'Download Markdown' }));
     expect(handoff).toHaveBeenLastCalledWith('download');
+    fireEvent.change(destination, { target: { value: 'opencode' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Download OpenCode JSON' }));
+    expect(handoff).toHaveBeenLastCalledWith('opencode');
     fireEvent.click(radios[1]!);
     expect(setTarget).toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Start native conversion' })).toBeEnabled();
@@ -51,5 +55,11 @@ it('carries visible messages across the full export and excludes internal conten
   expect(result).toContain('Final answer');
   expect(result).toContain('Attachment omitted: notes.txt');
   expect(result).not.toContain('internal');
+  const native = openCodeFile(body, 'one');
+  expect(native).not.toContain('internal');
+  expect(native).not.toEqual(openCodeFile(body, 'one'));
+  expect(JSON.parse(native)).toMatchObject({
+    messages: [{ type: 'user' }, { type: 'assistant', content: [{ type: 'text', text: 'Final answer' }] }],
+  });
   expect(() => handoffText(body, 'other')).toThrow();
 });

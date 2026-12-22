@@ -5,7 +5,8 @@ import { memoarApi } from '../lib/api';
 import { DEFAULT_PACK_TOKEN_BUDGET } from '../lib/limits';
 import type { Collection as CollectionRecord, ConversionJob, Machine, PackResponse, SessionDetailData } from '../lib/types';
 import { CollectionModal } from './session-detail/CollectionModal';
-import { ConvertModal, handoffText } from './session-detail/ConvertModal';
+import { handoffText, openCodeFile } from './session-detail/handoff';
+import { ConvertModal } from './session-detail/ConvertModal';
 import { DeleteSessionModal } from './session-detail/DeleteSessionModal';
 import { PackModal } from './session-detail/PackModal';
 import { isWritable, resumeTargets } from '../lib/resume-targets';
@@ -73,22 +74,22 @@ export function SessionDetailView({ detail, collections, machines, onBack, onBui
   const machineName = machines.find((machine) => machine.id === session.machineId)?.name ?? null;
   const { pinId, tags, notes, loadFailed, reload: reloadNotes, togglePin } = useSessionAnnotations(session.id, setBusyAction, setActionError);
 
-  const exportSession = async (mode: 'archive' | 'copy' | 'download' = 'archive') => {
+  const exportSession = async (mode: 'archive' | 'copy' | 'download' | 'opencode' = 'archive') => {
     setBusyAction('export');
     setActionError(null);
     try {
       const exported = await memoarApi.exportSession(session.id);
-      const body = mode === 'archive' ? exported.body : handoffText(exported.body, session.id);
+      const body = mode === 'archive' ? exported.body : mode === 'opencode' ? openCodeFile(exported.body, session.id) : handoffText(exported.body, session.id);
       if (mode === 'copy') {
         await navigator.clipboard.writeText(body);
         setNotice('Messages copied. Paste them into a new chat.');
         setConvertOpen(false);
         return;
       }
-      const url = URL.createObjectURL(new Blob([body], { type: mode === 'archive' ? exported.contentType : 'text/markdown;charset=utf-8' }));
+      const url = URL.createObjectURL(new Blob([body], { type: mode === 'archive' ? exported.contentType : mode === 'opencode' ? 'application/json' : 'text/markdown;charset=utf-8' }));
       const anchor = document.createElement('a');
       anchor.href = url;
-      anchor.download = mode === 'archive' ? exported.filename : `memoar-${session.id}.md`;
+      anchor.download = mode === 'archive' ? exported.filename : mode === 'opencode' ? 'memoar-opencode.json' : `memoar-${session.id}.md`;
       anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error) {
