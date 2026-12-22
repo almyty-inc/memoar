@@ -51,7 +51,10 @@ export class SecretScanner {
    */
   scan(bytes: Uint8Array, patterns: readonly SecretPattern[] = SECRET_PATTERNS): SecretFinding[] {
     if (isZipBytes(bytes)) return this.scanArchive(bytes, patterns);
-    return this.scanText(Buffer.from(bytes).toString("utf8"), patterns);
+    // Keep multiline and custom expressions intact without allocating a
+    // second artifact-sized buffer alongside the parser's records.
+    const view = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    return this.scanText(view.toString("utf8"), patterns);
   }
 
   /**

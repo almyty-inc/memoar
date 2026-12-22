@@ -6,15 +6,15 @@
 
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2::{ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSWindow, NSWindowDelegate,
     NSWindowStyleMask,
 };
 use objc2_foundation::{NSNotification, NSPoint, NSRect, NSSize, NSString};
 use objc2_web_kit::{
-    WKNavigationAction, WKUIDelegate, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
-    WKWindowFeatures,
+    WKNavigation, WKNavigationAction, WKNavigationDelegate, WKUIDelegate, WKWebView,
+    WKWebViewConfiguration, WKWebsiteDataStore, WKWindowFeatures,
 };
 
 use super::Site;
@@ -59,6 +59,13 @@ define_class!(
     unsafe impl NSObjectProtocol for Delegate {}
 
     unsafe impl NSWindowDelegate for Delegate {
+        #[unsafe(method(windowDidBecomeKey:))]
+        fn became_key(&self, notification: &NSNotification) {
+            if let Some(window) = notification.object().and_then(|o| o.downcast::<NSWindow>().ok()) {
+                restore_keyboard(&window);
+            }
+        }
+
         #[unsafe(method(windowWillClose:))]
         fn will_close(&self, notification: &NSNotification) {
             let id = *self.ivars();
@@ -89,6 +96,15 @@ define_class!(
         }
     }
 
+    unsafe impl WKNavigationDelegate for Delegate {
+        #[unsafe(method(webView:didFinishNavigation:))]
+        fn loaded(&self, view: &WKWebView, _navigation: Option<&WKNavigation>) {
+            if let Some(window) = view.window() {
+                restore_keyboard(&window);
+            }
+        }
+    }
+
     unsafe impl WKUIDelegate for Delegate {
         #[unsafe(method_id(webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:))]
         fn create(
@@ -105,7 +121,10 @@ define_class!(
             let view = view_with(mtm, configuration);
             // SAFETY: this object is the view's UI delegate for as long as the
             // window holding both lives.
-            unsafe { view.setUIDelegate(Some(ProtocolObject::from_ref(self))) };
+            unsafe {
+                view.setUIDelegate(Some(ProtocolObject::from_ref(self)));
+                view.setNavigationDelegate(Some(ProtocolObject::from_ref(self)));
+            }
             let popup = window(mtm, "Sign in", &view, self);
             ENTRIES.with(|entries| {
                 if let Some(window) = entries.borrow_mut().get_mut(id).and_then(|e| e.window.as_mut()) {
@@ -156,9 +175,25 @@ pub(super) fn web_view(
     let view = view_with(mtm, &configuration);
     if let Some(delegate) = delegate {
         // SAFETY: the delegate outlives the view (both are held together).
-        unsafe { view.setUIDelegate(Some(ProtocolObject::from_ref(delegate))) };
+        unsafe {
+            view.setUIDelegate(Some(ProtocolObject::from_ref(delegate)));
+            view.setNavigationDelegate(Some(ProtocolObject::from_ref(delegate)));
+        }
     }
     view
+}
+
+/// WebKit can reset the responder during a cross-site redirect. Repair it
+/// only on the active window and leave an existing text editor alone.
+fn restore_keyboard(window: &NSWindow) {
+    if window.isKeyWindow()
+        && window
+            .firstResponder()
+            .is_none_or(|r| r.isKindOfClass(NSWindow::class()))
+        && let Some(view) = window.contentView()
+    {
+        window.makeFirstResponder(Some(&view));
+    }
 }
 
 /// Focus the WebKit view, including the identity provider's popup. Activating

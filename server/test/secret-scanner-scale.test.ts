@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { readJsonLines } from "../libs/parsers/src/common.js";
 import { SecretScanner } from "../src/ingest/detection.js";
 import { SECRET_PATTERNS } from "../src/redaction.js";
 
@@ -112,5 +113,23 @@ describe("the private key pattern", () => {
     const found = new SecretScanner().scan(Buffer.from(`${mention}\n`.repeat(50_000), "utf8"));
     expect(found.filter((entry) => entry.kind === "private_key")).toHaveLength(0);
     expect(performance.now() - started, "fifty thousand mentions, one pass").toBeLessThan(4000);
+  });
+});
+it("scans only the supplied byte range and keeps matches across line breaks", () => {
+  const input = Buffer.from("left\nright|left\nright|left\nright");
+  const bytes = new Uint8Array(input.buffer, input.byteOffset + 11, 10);
+  expect(new SecretScanner().scan(bytes, [{ kind: "custom", expression: /left\nright/gu }]))
+    .toEqual([{ kind: "custom", start: 0, end: 10, preview: "…" }]);
+});
+
+it("reads only the JSONL slice and keeps physical line numbers across CRLF and empty lines", () => {
+  const input = Buffer.from('outside\0{"value":"🌿"}\r\n\r\n\ninvalid\r\n{"value":"最後"}\0outside');
+  const raw = new Uint8Array(input.buffer, input.byteOffset + 8, input.byteLength - 16);
+  expect(readJsonLines(raw)).toMatchObject({
+    records: [{ value: "🌿" }, { value: "最後" }],
+    total: 3,
+    invalid: 1,
+    firstInvalid: { line: 4, sample: "invalid" },
+    binary: false,
   });
 });

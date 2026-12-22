@@ -43,7 +43,10 @@ export function sampleOf(line: string): string {
  * keeps the 26,445 that were fine and lets the caller judge the remainder.
  */
 export function readJsonLines(raw: Uint8Array): JsonLinesReport {
-  const buffer = Buffer.from(raw);
+  // A view preserves the caller's slice without copying the entire upload.
+  // Decode each line separately so a substring kept by JSON.parse cannot
+  // retain a second, UTF-16 copy of a 250 MB transcript during the scan.
+  const buffer = Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength);
   const records: Record<string, unknown>[] = [];
   let total = 0;
   let invalid = 0;
@@ -54,18 +57,26 @@ export function readJsonLines(raw: Uint8Array): JsonLinesReport {
     invalid += 1;
     firstInvalid ??= { line, reason: sampleOf(reason), sample: sampleOf(text) };
   };
-  for (const [index, line] of buffer.toString("utf8").split(/\r?\n/u).entries()) {
+  let start = 0;
+  let index = 0;
+  while (start < buffer.length) {
+    const newline = buffer.indexOf(0x0a, start);
+    const end = newline < 0 ? buffer.length : newline;
+    const crlf = newline >= 0 && end > start && buffer[end - 1] === 0x0d;
+    const line = buffer.toString("utf8", start, crlf ? end - 1 : end);
+    start = end + 1;
+    index += 1;
     if (!line) continue;
     total += 1;
     let value: unknown;
     try {
       value = JSON.parse(line);
     } catch (error) {
-      note(index + 1, error instanceof Error ? error.message : "not JSON", line);
+      note(index, error instanceof Error ? error.message : "not JSON", line);
       continue;
     }
     if (!isRecord(value)) {
-      note(index + 1, `a JSON ${Array.isArray(value) ? "array" : typeof value}, not an object`, line);
+      note(index, `a JSON ${Array.isArray(value) ? "array" : typeof value}, not an object`, line);
       continue;
     }
     records.push(value);
