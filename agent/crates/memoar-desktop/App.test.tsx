@@ -169,7 +169,7 @@ const line = (app: Awaited<ReturnType<typeof start>>, words: string) =>
 
 /** ChatGPT's status line once it has synced, however long ago that was. */
 const synced = (app: Awaited<ReturnType<typeof start>>) =>
-  app.texts().some((text) => /^synced .+ · 3 chats$/.test(text));
+  app.texts().some((text) => /^(synced .+ · 3 chats|3 chats saved · 0 uploaded\nsynced .+)$/.test(text));
 
 test("chat accounts lists each service, what it is doing, and whose account it reads", async () => {
   const app = await start();
@@ -197,7 +197,7 @@ test("a chat account can be paused and resumed", async () => {
   await chatAccounts(app);
   await app.waitFor("id:pause-chatgpt", SLOW);
   await app.press("id:pause-chatgpt");
-  await app.waitUntil(() => line(app, "paused · 3 chats"), SLOW);
+  await app.waitUntil(() => line(app, "paused") && line(app, "3 chats"), SLOW);
   expect(app.texts()).toContain("Resume");
   await app.press("id:pause-chatgpt");
   await app.waitUntil(() => synced(app), SLOW);

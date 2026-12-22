@@ -50,7 +50,8 @@ accounts="$scratch/data/account-sync"
 mkdir -p "$accounts/chatgpt" "$accounts/claude"
 printf '{"connected":true,"known":{"c1":"1","c2":"1","c3":"1"},"backfilled":true,"lastSyncAt":"%s","health":{"kind":"ok"}}\n' \
   "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$accounts/chatgpt/state.json"
-printf '{"connected":true,"health":{"kind":"needsSignIn"}}\n' >"$accounts/claude/state.json"
+# A returning account with an expired session, distinct from an unfinished first login.
+printf '{"connected":true,"lastSyncAt":"2026-01-01T00:00:00Z","health":{"kind":"needsSignIn"}}\n' >"$accounts/claude/state.json"
 export MEMOAR_ACCOUNT_SYNC_WEBVIEW=0
 
 "$target_dir/debug/examples/stub_archive$(exe_suffix)" "$stub_address" >"$scratch/stub.log" 2>&1 &
