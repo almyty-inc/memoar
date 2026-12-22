@@ -1,3 +1,4 @@
+import { displayFolder } from '../lib/projects';
 import { ChevronsUpDown, FolderGit2, Menu as MenuIcon, Search, X } from 'lucide-react';
 import type { ProjectLink } from '../app/commands';
 import { useCallback, useEffect, useState, type MouseEvent, type ReactNode } from 'react';
@@ -155,9 +156,9 @@ export function Shell({ view, user, children, onNavigate, search, sessionCount, 
           <section className="sidebar-agents" aria-labelledby="sidebar-projects-heading">
             <h2 id="sidebar-projects-heading">Projects</h2>
             {projects.map((project) => (
-              <button key={project.key} type="button" className="agent-row" title={project.key} onClick={() => { setMenuOpen(false); onProject?.(project.slug); }} aria-label={`Open project ${project.name}`}>
+              <button key={project.key} type="button" className="agent-row" title={displayFolder(project.key)} onClick={() => { setMenuOpen(false); onProject?.(project.slug); }} aria-label={`Open project ${displayFolder(project.name)}`}>
                 <FolderGit2 size={13} className="project-row-icon" aria-hidden="true" />
-                <span className="agent-row-label">{project.name}</span>
+                <span className="agent-row-label">{displayFolder(project.name)}</span>
                 <span className="agent-row-count">{project.count.toLocaleString('en')}</span>
               </button>
             ))}

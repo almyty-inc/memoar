@@ -102,6 +102,11 @@ function mapBlock(block: WireBlock): ContentBlock {
     kind: 'artifact',
     name: block.name ?? block.artifactRef ?? block.kind,
     mediaType: block.mimeType ?? 'application/octet-stream',
+    ...(block.kind === 'attachment' ? { referenceOnly: true } : {}),
+    ...(typeof block.data?.size === 'number' && block.data.size >= 0 ? { bytes: block.data.size } : {}),
+    ...(block.kind === 'attachment' && typeof block.data?.chatgptConversationId === 'string'
+      && /^[a-f0-9-]{36}$/iu.test(block.data.chatgptConversationId)
+      ? { originalChat: `https://chatgpt.com/c/${block.data.chatgptConversationId}` } : {}),
   };
 }
 

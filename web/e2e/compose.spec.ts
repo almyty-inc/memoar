@@ -457,7 +457,7 @@ test.describe('Memoar live Compose browser acceptance', () => {
     await page.getByRole('button', { name: 'Continue in…', exact: true }).click();
     await page.getByRole('radio', { name: /Codex/ }).click();
     const conversionResponse = page.waitForResponse((response) => response.url().endsWith('/v1/convert') && response.request().method() === 'POST');
-    await page.getByRole('button', { name: 'Start', exact: true }).click();
+    await page.getByRole('button', { name: 'Start native conversion', exact: true }).click();
     expect((await conversionResponse).status()).toBe(202);
     await expect(page.getByRole('dialog', { name: 'Continue in another agent' })).toContainText(/Ready\.|Waiting for the archive\.|Writing the session\./);
   });

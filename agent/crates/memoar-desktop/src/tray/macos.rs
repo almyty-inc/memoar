@@ -1,9 +1,8 @@
 //! The tray on macOS: an `NSStatusItem` with a template image and a menu.
 //!
 //! AppKit objects live on the main thread only, so every call here is queued
-//! to it and the objects stay in a thread-local there. The app becomes an
-//! accessory app (no Dock icon) once the item is in place, and the window's
-//! close button hides the window instead of ending the app.
+//! to it and the objects stay in a thread-local there. Only a hidden app
+//! runs as an accessory. A visible window needs normal keyboard activation.
 
 use std::cell::RefCell;
 use std::sync::mpsc::Sender;
@@ -20,7 +19,7 @@ use objc2_app_kit::{
     NSMenuItem, NSStatusBar, NSStatusItem, NSVariableStatusItemLength, NSWindow, NSWindowDelegate,
     NSWindowStyleMask,
 };
-use objc2_foundation::{NSSize, NSString};
+use objc2_foundation::{NSNotification, NSSize, NSString};
 
 use super::icon::{self, Style};
 use super::model::{Action, Entry, TrayView};
@@ -58,9 +57,18 @@ define_class!(
     unsafe impl NSObjectProtocol for Closer {}
 
     unsafe impl NSWindowDelegate for Closer {
+        #[unsafe(method(windowDidBecomeKey:))]
+        fn became_key(&self, _: &NSNotification) {
+            let app = NSApplication::sharedApplication(self.mtm());
+            if app.activationPolicy() != NSApplicationActivationPolicy::Regular {
+                app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+            }
+        }
+
         #[unsafe(method(windowShouldClose:))]
         fn should_close(&self, window: &NSWindow) -> bool {
             window.orderOut(None);
+            hide_dock_when_idle();
             false
         }
     }
@@ -154,9 +162,9 @@ fn install(mtm: MainThreadMarker, actions: Sender<Action>, start_hidden: bool) {
     // SAFETY: NSObject's designated initializer.
     let closer: Retained<Closer> = unsafe { msg_send![Closer::alloc(mtm), init] };
     window.setDelegate(Some(ProtocolObject::from_ref(&*closer)));
-    app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
     if start_hidden {
         window.orderOut(None);
+        app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
     }
     INSTALLED.with(|installed| {
         *installed.borrow_mut() = Some(Installed {
@@ -169,12 +177,32 @@ fn install(mtm: MainThreadMarker, actions: Sender<Action>, start_hidden: bool) {
     });
 }
 
+/// Check on the next event loop turn, after AppKit has finished closing
+/// the window. An open sign-in or popup still needs normal app activation.
+pub(crate) fn hide_dock_when_idle() {
+    on_main(|mtm| {
+        if !INSTALLED.with(|installed| installed.borrow().is_some()) {
+            return;
+        }
+        let app = NSApplication::sharedApplication(mtm);
+        if !app
+            .windows()
+            .iter()
+            .any(|w| w.isVisible() && w.styleMask().contains(NSWindowStyleMask::Titled))
+        {
+            app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+        }
+    });
+}
+
 fn show(mtm: MainThreadMarker, window: &NSWindow) {
+    let app = NSApplication::sharedApplication(mtm);
+    app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
     if window.isMiniaturized() {
         window.deminiaturize(None);
     }
+    app.activate();
     window.makeKeyAndOrderFront(None);
-    NSApplication::sharedApplication(mtm).activate();
 }
 
 fn apply(mtm: MainThreadMarker, installed: &Installed, view: &TrayView) {

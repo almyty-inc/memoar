@@ -318,6 +318,15 @@ impl Accounts {
         );
     }
 
+    pub(crate) fn sign_in_window(self, id: &'static str, show: bool) {
+        if let Some(sync) = self.sync.get() {
+            sync.sign_in_window(id, show);
+            if !show {
+                self.update(id, |view| view.activity = Activity::Updating);
+            }
+        }
+    }
+
     /// Asks every few seconds whether the person signed in, until they did or
     /// closed the window.
     fn watch_sign_in(self, id: &'static str, fetched: Rc<dyn Fn()>) {
@@ -329,7 +338,7 @@ impl Accounts {
                 timer(SIGN_IN_POLL).await;
                 let probe = sync.clone();
                 let Ok((state, open)) =
-                    blocking(move || (probe.check(id), probe.sign_in_open(id))).await
+                    blocking(move || (probe.check_window(id), probe.sign_in_open(id))).await
                 else {
                     self.update(id, |view| view.activity = Activity::Idle);
                     self.notice
@@ -343,7 +352,7 @@ impl Accounts {
                 }
                 if !open {
                     self.set_state(id, state);
-                    self.notice.set(Some("Sign-in was not completed. If Google blocked this window, try another sign-in method supported by your account.".to_owned()));
+                    self.notice.set(None);
                     return;
                 }
             }

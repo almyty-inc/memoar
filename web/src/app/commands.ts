@@ -39,7 +39,12 @@ export interface ProjectLink { slug: string; key: string; name: string; count: n
 
 export function sidebarProjects(projects: ProjectSummary[] | null): ProjectLink[] {
   const listed = (projects ?? []).filter((project) => !project.hidden && project.key !== NO_PROJECT_KEY);
-  return listed.slice(0, SIDEBAR_PROJECTS).map((project) => ({ slug: projectSlug(project, listed), key: project.key, name: project.name, count: project.sessions }));
+  const visible = listed.slice(0, SIDEBAR_PROJECTS);
+  return visible.map((project) => {
+    const title = project.shortName ?? project.name;
+    const duplicate = visible.some((other) => other !== project && (other.shortName ?? other.name) === title);
+    return { slug: projectSlug(project, listed), key: project.key, name: duplicate ? project.name : title, count: project.sessions };
+  });
 }
 
 /** Recent sessions listed before anything is typed. The rest need a query. */

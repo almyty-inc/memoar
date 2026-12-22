@@ -198,9 +198,16 @@ export function projectName(workspace: string): string {
   return project.context ? `${project.name} / ${project.context}` : project.name;
 }
 
+/** A previously masked home still has its original relative folder names.
+ * Keep raw paths as keys for filtering, routing and edits. */
+export function displayFolder(path: string): string {
+  return path.replaceAll(/\/(?:home|Users)\/\[REDACTED_USER\](?=\/|\)|$)/gu, '~')
+    .replaceAll(/(?:[A-Za-z]:)?\\Users\\\[REDACTED_USER\](?=\\|\)|$)/gu, '~');
+}
+
 /** The full path for a tooltip, or "No project" in place of the placeholder. */
 export function projectPath(workspace: string): string {
-  return projectOf(workspace).path;
+  return displayFolder(projectOf(workspace).path);
 }
 
 /** The older names, for screens written against `workspace.ts`. */

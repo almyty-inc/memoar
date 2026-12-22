@@ -14,6 +14,8 @@ export interface ProjectPathStats {
 export interface ProjectSummary {
   key: string;
   name: string;
+  /** Original label before adding a folder to distinguish duplicate names. */
+  shortName?: string;
   detectedName: string;
   paths: string[];
   sessions: number;
@@ -52,7 +54,10 @@ function disambiguate(projects: ProjectSummary[]): void {
     if (byName(project) < 2) return project.name;
     return byPlace(project) < 2 ? withPlace(project) : `${project.name} (${project.key.replace(/\/\*$/u, '')})`;
   });
-  projects.forEach((project, index) => { project.name = labels[index]!; });
+  projects.forEach((project, index) => {
+    if (project.name !== labels[index]) project.shortName = project.name;
+    project.name = labels[index]!;
+  });
 }
 
 /** Folders grouped into projects, most recently active first. */

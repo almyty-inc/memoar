@@ -4,7 +4,22 @@
 .sidebar-more { color: var(--text-2); font-size: var(--fs-2); }
 
 .projects-page > *, .project-page > * { max-width: 1000px; }
-.col-w-agents { display: flex; gap: 4px; justify-content: flex-end; width: 80px; }
+.projects-page { container-type: inline-size; }
+.project-list .row { border-radius: 0; }
+.project-list .col-w-sessions { width: 88px; }
+.project-list .col-w-agents { width: 175px; white-space: normal; }
+@container (max-width: 760px) {
+  .project-list .col-w-tokens, .project-list .col-w-sessions:nth-last-child(2) { display: none; }
+}
+@container (max-width: 600px) {
+  .project-list .row, .project-list .row-head { padding-inline: 4px; gap: 8px; }
+  .project-list .row { flex-wrap: wrap; }
+  .project-list .row-stack, .project-list .row-main { flex-basis: calc(100% - 168px); }
+  .project-list .col-w-sessions { width: 66px; }
+  .project-list .col-w-updated { width: 82px; }
+  .project-list .row-head .col-w-agents { display: none; }
+  .project-list .row .col-w-agents { order: 1; width: 100%; font-size: 12px; }
+}
 .col-w-tokens { width: 80px; text-align: right; }
 .project-list .row-sub { font-family: var(--mono); font-size: 12px; }
 

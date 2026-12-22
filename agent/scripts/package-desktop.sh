@@ -47,6 +47,16 @@ nsh package --target "$target" --out "$staging" \
 case "$target" in
   macos)
     app=$(find "$staging" -maxdepth 1 -name '*.app' | head -n 1)
+    # macOS uses the bundle name and icon in the Dock and About panel.
+    plist="$app/Contents/Info.plist"
+    [[ "$(plutil -extract CFBundleName raw "$plist")" == Memoar &&
+       "$(plutil -extract CFBundleDisplayName raw "$plist")" == Memoar &&
+       "$(plutil -extract CFBundleShortVersionString raw "$plist")" == "$version" &&
+       "$(plutil -extract CFBundleIconFile raw "$plist")" == AppIcon &&
+       -s "$app/Contents/Resources/AppIcon.icns" ]] || {
+      echo "Memoar needs its name, version and icon in the Mac app bundle." >&2
+      exit 1
+    }
     package="$out_dir/$name.zip"
     rm -f "$package"
     ditto -c -k --keepParent "$app" "$package"

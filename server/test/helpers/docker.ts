@@ -100,9 +100,19 @@ export class PostgresFixture {
   }
 }
 
-/** Reads back the host port Docker published the container's 5432 on. */
-function publishedPort(container: string): number {
-  const output = docker("port", container, "5432/tcp");
+/** A private Redis instance for testing rate-limit windows. */
+export async function withRedisFixture(test: (port: number) => Promise<void>): Promise<void> {
+  const id = docker("run", "-d", "--rm", "--label", "memoar.test-fixture=redis", "-p", "127.0.0.1::6379", "redis:7-alpine").trim();
+  try {
+    await test(publishedPort(id, "6379/tcp"));
+  } finally {
+    docker("rm", "-f", "-v", id);
+  }
+}
+
+/** Reads back the loopback port Docker assigned to a service. */
+function publishedPort(container: string, service = "5432/tcp"): number {
+  const output = docker("port", container, service);
   const match = /:(\d+)\s*$/mu.exec(output.trim().split("\n")[0] ?? "");
   const port = Number(match?.[1]);
   if (!Number.isInteger(port) || port <= 0) throw new Error(`${container} published no usable port: ${JSON.stringify(output)}`);

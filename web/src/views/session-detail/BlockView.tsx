@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import ReactMarkdown, { type Components } from 'react-markdown';
+import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import { cn } from '../../components/ui';
 import type { ContentBlock } from '../../lib/types';
 import { CodeBlock, DiffView } from './CodeBlock';
@@ -16,12 +16,14 @@ const markdown: Components = {
     if (!language && !source.includes('\n')) return <code>{children}</code>;
     return <CodeBlock code={source} language={language} />;
   },
-  a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>,
+  a: ({ href, children }) => href === '#memoar-sandbox-file'
+    ? <span>{children} <small className="meta">File link expired or unavailable outside the original chat</small></span>
+    : <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>,
 };
 
 /** Parsing markdown is the dearest thing a message does, so it is done once per text. */
 const Markdown = memo(function Markdown({ text }: { text: string }) {
-  return <div className="markdown-body"><ReactMarkdown components={markdown}>{text}</ReactMarkdown></div>;
+  return <div className="markdown-body"><ReactMarkdown components={markdown} urlTransform={(url) => url.startsWith('sandbox:') ? '#memoar-sandbox-file' : defaultUrlTransform(url)}>{text}</ReactMarkdown></div>;
 });
 
 export function BlockView({ block, results, showThinking, onShowThinking }: {
@@ -43,7 +45,16 @@ export function BlockView({ block, results, showThinking, onShowThinking }: {
   if (block.kind === 'tool_result') return <OrphanResult result={block} />;
   if (block.kind === 'diff') return <DiffView path={block.path} oldText={block.oldText} newText={block.newText} />;
   if (block.kind === 'artifact') {
-    return <div className="artifact-block"><span className="mono">{block.name}</span><span className="meta">{block.mediaType}</span></div>;
+    return (
+      <div className="artifact-block">
+        <span className="mono">{block.name}</span>
+        <span className="meta">
+          {block.mediaType}{block.bytes !== undefined ? ` · ${block.bytes.toLocaleString('en')} bytes` : ''}
+          {block.referenceOnly ? ' · File contents were not archived.' : ''}
+        </span>
+        {block.originalChat ? <a href={block.originalChat} target="_blank" rel="noreferrer noopener">Open original chat</a> : null}
+      </div>
+    );
   }
   return <div className={cn('system-block', block.kind === 'error' && 'system-error')}>{block.text}</div>;
 }

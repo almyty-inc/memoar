@@ -13,13 +13,13 @@ export function RedactionTab({ settings, settingsError, saving, newPattern, setN
   return (
     <section className="settings-section">
       <header>
-        <div><h2>Redaction rules</h2><p>Scan captured blocks before upload and before any visibility change.</p></div>
+        <div><h2>Redaction rules</h2><p>Review archived content before sharing. To keep your own folders visible on new uploads, turn off Home directory paths in the desktop app under Settings → Privacy.</p></div>
         <Badge>{settings ? `${settings.redaction.customPatterns.length} custom ${settings.redaction.customPatterns.length === 1 ? 'pattern' : 'patterns'}` : ''}</Badge>
       </header>
       {settingsError ? <p role="alert" className="error-note">{settingsError}</p> : null}
       <div className="toggle-list">
         <Toggle checked={settings?.redaction.secretScan ?? false} onChange={(value) => setRedaction({ secretScan: value })} label="Credentials and private keys" hint="API keys, JWTs, .env blocks, and PEM material" />
-        <Toggle checked={settings?.redaction.pathScan ?? false} onChange={(value) => setRedaction({ pathScan: value })} label="Local filesystem paths" hint="Replace home directory segments with [redacted]" />
+        <Toggle checked={settings?.redaction.pathScan ?? false} onChange={(value) => setRedaction({ pathScan: value })} label="Local filesystem paths" hint="Flag paths in the archive. Desktop masking happens separately before upload." />
         <Toggle checked={settings?.redaction.emailScan ?? false} onChange={(value) => setRedaction({ emailScan: value })} label="Email addresses" hint="Mask likely personal and commit author addresses" />
       </div>
       <div className="custom-rules">

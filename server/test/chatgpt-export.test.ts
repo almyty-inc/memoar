@@ -30,6 +30,31 @@ function archive(conversations: unknown): Uint8Array {
 }
 
 describe("chatgpt-export parser", () => {
+  it("preserves a paste on an otherwise empty turn as a reference, without claiming file bytes", () => {
+    const id = SEED.id;
+    const attachment = { id: "file-example", name: "Notes.txt", mime_type: "text/plain", size: 1200, is_big_paste: true };
+    const entry = node(id, null, [], "user", "", { metadata: { attachments: [null, attachment, attachment] } });
+    const result = parse(archive([{ id, mapping: { [id]: entry } }]));
+    expect(result.kind).toBe("parsed");
+    if (result.kind !== "parsed") return;
+    expect(result.sessions[0]?.turns[0]?.blocks).toEqual([expect.objectContaining({
+      kind: "attachment", artifactRef: "file-example", name: "Notes.txt", mimeType: "text/plain",
+      data: { size: 1200, referenceOnly: true, chatgptConversationId: id },
+    })]);
+  });
+  it("preserves text ids when discovering previously skipped files", () => {
+    const parseBlocks = (attachments: unknown[]) => {
+      const entry = node(SEED.id, null, [], "user", "Review", { metadata: { attachments } });
+      const result = parse(archive([{ id: SEED.id, mapping: { [SEED.id]: entry } }]));
+      if (result.kind !== "parsed") throw new Error("Missing session");
+      return result.sessions[0]!.turns[0]!.blocks;
+    };
+    const previous = parseBlocks([]);
+    const current = parseBlocks([{ id: "sample", name: "notes.txt" }]);
+    expect(current.filter((block) => block.kind === "text")).toEqual(previous);
+    expect(new Set(current.map((block) => block.id)).size).toBe(2);
+  });
+
   it("reads the ZIP a user actually downloads from ChatGPT", async () => {
     const raw = await readFile(resolve(process.cwd(), "../contracts/fixtures/chatgpt-export/2026-08/session-1/input/export.zip"));
     const result = parse(raw);

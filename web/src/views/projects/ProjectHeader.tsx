@@ -1,3 +1,4 @@
+import { displayFolder, isNoProject } from '../../lib/projects';
 import { FolderGit2, GitBranch } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Button, Modal } from '../../components/ui';
@@ -15,8 +16,9 @@ export function ProjectHeader({ project, others, onUpdate }: {
   others: ProjectSummary[];
   onUpdate: (patch: ProjectPatch) => Promise<void>;
 }) {
+  const title = project.shortName ?? project.name;
   const [renaming, setRenaming] = useState(false);
-  const [name, setName] = useState(project.name);
+  const [name, setName] = useState(title);
   const [merging, setMerging] = useState(false);
   const [mergeKey, setMergeKey] = useState('');
   const [busy, setBusy] = useState(false);
@@ -57,13 +59,13 @@ export function ProjectHeader({ project, others, onUpdate }: {
             <label className="sr-only" htmlFor="project-name">Project name</label>
             <input id="project-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} autoFocus />
             <Button size="sm" type="submit" variant="primary" disabled={busy}>Save name</Button>
-            <Button size="sm" variant="ghost" onClick={() => { setRenaming(false); setName(project.name); }}>Cancel</Button>
+            <Button size="sm" variant="ghost" onClick={() => { setRenaming(false); setName(title); }}>Cancel</Button>
           </form>
-        ) : <h1>{project.name}</h1>}
+        ) : <h1>{displayFolder(title)}</h1>}
       </div>
-      {project.name !== project.detectedName ? <p className="project-detected">Detected as {project.detectedName}</p> : null}
+      {title !== project.detectedName ? <p className="project-detected">Detected as {project.detectedName}</p> : null}
       <ul className="project-paths" aria-label="Folders">
-        {project.paths.map((path) => <li key={path} className="mono">{path}</li>)}
+        {project.paths.filter((path) => !isNoProject(path)).map((path) => <li key={path} className="mono">{displayFolder(path)}</li>)}
       </ul>
       {project.branches.length ? (
         <div className="session-tags" aria-label="Branches">
@@ -71,7 +73,7 @@ export function ProjectHeader({ project, others, onUpdate }: {
         </div>
       ) : null}
       <div className="project-actions">
-        {renaming ? null : <Button size="sm" onClick={() => { setName(project.name); setRenaming(true); }}>Rename</Button>}
+        {renaming ? null : <Button size="sm" onClick={() => { setName(title); setRenaming(true); }}>Rename</Button>}
         <Button size="sm" disabled={others.length === 0} onClick={() => setMerging(true)}>Merge with…</Button>
         <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run({ hidden: !project.hidden }, () => undefined)}>
           {project.hidden ? 'Show project' : 'Hide project'}
@@ -79,12 +81,12 @@ export function ProjectHeader({ project, others, onUpdate }: {
       </div>
       {error ? <p role="alert" className="error-note">{error}</p> : null}
 
-      <Modal open={merging} title={`Merge into ${project.name}`} description="The other project's folders become part of this one. Its sessions are listed here from then on." onClose={() => setMerging(false)}>
+      <Modal open={merging} title={`Merge into ${title}`} description="The other project's folders become part of this one. Its sessions are listed here from then on." onClose={() => setMerging(false)}>
         <div className="modal-body">
           <label className="field-label">Project to merge
             <select value={mergeKey} onChange={(event) => setMergeKey(event.target.value)}>
               <option value="">Choose a project</option>
-              {others.map((other) => <option key={other.key} value={other.key}>{other.name} ({other.sessions.toLocaleString('en')} sessions)</option>)}
+              {others.map((other) => <option key={other.key} value={other.key}>{displayFolder(other.name)} ({other.sessions.toLocaleString('en')} sessions)</option>)}
             </select>
           </label>
           {error ? <p role="alert" className="error-note">{error}</p> : null}

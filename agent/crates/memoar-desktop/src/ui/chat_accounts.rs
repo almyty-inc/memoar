@@ -91,7 +91,9 @@ fn entry(
 ) -> impl IntoElement {
     let l = look();
     let line = match service.activity {
-        Activity::SigningIn => "Waiting for sign-in…".to_owned(),
+        Activity::SigningIn => {
+            format!("Finish signing in to {} in the other window.", service.name)
+        }
         Activity::Importing => "Connected · Importing chats…".to_owned(),
         Activity::Updating => "Updating…".to_owned(),
         Activity::Idle => status::phrase(&service.state, chrono::Utc::now()),
@@ -159,6 +161,25 @@ fn actions(accounts: Accounts, service: &ServiceView, fetched: Rc<dyn Fn()>) -> 
     let syncing = service.activity == Activity::Importing;
     let available = accounts.available();
     let mut buttons = view().flex_row().gap(px(8.0));
+    if service.activity == Activity::SigningIn {
+        return buttons
+            .child(button(
+                || "Show sign-in".to_owned(),
+                id_for("show-sign-in", id),
+                || true,
+                || true,
+                None,
+                move || accounts.sign_in_window(id, true),
+            ))
+            .child(button(
+                || "Cancel".to_owned(),
+                id_for("cancel-sign-in", id),
+                || false,
+                || true,
+                None,
+                move || accounts.sign_in_window(id, false),
+            ));
+    }
     if !service.state.connected {
         let label = format!("Connect {}", service.name);
         return buttons.child(button(

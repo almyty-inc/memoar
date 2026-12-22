@@ -63,7 +63,15 @@ impl AccountSync {
 
     #[must_use]
     pub fn state(&self, id: &str) -> SyncState {
-        self.dir(id).load()
+        let mut state = self.dir(id).load();
+        // Previous builds set connected before anyone had signed in.
+        if state.health == Health::NeedsSignIn
+            && state.known.is_empty()
+            && state.last_sync_at.is_none()
+        {
+            state.connected = false;
+        }
+        state
     }
 
     /// Count only chats in this connection's checkpoint. Older versions of
@@ -107,22 +115,26 @@ impl AccountSync {
         })
     }
 
-    /// Marks the service connected and opens its sign-in window.
+    /// Opens sign-in without claiming that the account is connected.
     ///
     /// # Errors
-    /// When there is no web view or the state cannot be written.
+    /// When there is no web view or the service is unknown.
     pub fn connect(&self, id: &str) -> Result<SyncState, String> {
         let service = by_id(id).ok_or("No such service")?;
         let host = self.host()?;
-        let mut state = self.state(id);
-        state.connected = true;
-        state.paused = false;
-        if state.health != Health::Ok || state.last_sync_at.is_none() {
-            state.health = Health::NeedsSignIn;
-        }
-        self.save(id, &state)?;
         host.open_sign_in(&self.site(service));
-        Ok(state)
+        Ok(self.state(id))
+    }
+
+    pub(crate) fn sign_in_window(&self, id: &str, show: bool) {
+        if let (Some(service), Some(host)) = (by_id(id), &self.host) {
+            let site = self.site(service);
+            if show {
+                host.open_sign_in(&site);
+            } else {
+                host.close_sign_in(&site);
+            }
+        }
     }
 
     #[must_use]
@@ -137,24 +149,51 @@ impl AccountSync {
     /// Closes the sign-in window once it is.
     #[must_use]
     pub fn check(&self, id: &str) -> SyncState {
+        self.verify(id, false)
+    }
+
+    pub(crate) fn check_window(&self, id: &str) -> SyncState {
+        self.verify(id, true)
+    }
+
+    fn verify(&self, id: &str, interactive: bool) -> SyncState {
         let mut state = self.state(id);
         let (Some(service), Ok(host)) = (by_id(id), self.host()) else {
             return state;
         };
-        let _turn = self
-            .one_at_a_time
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        // A long import must not block closing another provider's sign-in.
+        let _turn = if interactive {
+            let Ok(turn) = self.one_at_a_time.try_lock() else {
+                return state;
+            };
+            turn
+        } else {
+            self.one_at_a_time
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+        };
         let site = self.site(service);
+        if interactive && !host.sign_in_open(&site) {
+            return state;
+        }
         let mut transport = WebTransport::new(host.clone(), site.clone());
-        match service.account(&mut transport) {
+        let account = service.account(&mut transport);
+        if interactive && !host.sign_in_open(&site) {
+            return state;
+        }
+        match account {
             Ok(_) => {
                 host.close_sign_in(&site);
-                if state.health == Health::NeedsSignIn {
+                if interactive {
+                    state.connected = true;
+                    state.paused = false;
+                }
+                if interactive || state.health == Health::NeedsSignIn {
                     state.health = Health::Ok;
                 }
             }
-            Err(SyncError::SignedOut) => state.health = Health::NeedsSignIn,
+            Err(SyncError::SignedOut) if !interactive => state.health = Health::NeedsSignIn,
+            Err(_) if interactive => return state,
             // Not a verdict on the sign-in: leave what was known.
             Err(_) => {}
         }
@@ -279,6 +318,74 @@ mod tests {
         state.health = Health::Capped;
         assert!(!state.due(now));
         assert!(state.due(now + chrono::Duration::days(1)));
+    }
+
+    #[test]
+    fn sign_in_needs_confirmation_and_cancel_does_not_connect() {
+        use super::super::service::{Request, Response, TransportError};
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        #[derive(Default)]
+        struct Browser {
+            open: AtomicBool,
+            signed_in: AtomicBool,
+        }
+
+        impl WebHost for Browser {
+            fn open_sign_in(&self, _: &Site) {
+                self.open.store(true, Ordering::SeqCst);
+            }
+            fn sign_in_open(&self, _: &Site) -> bool {
+                self.open.load(Ordering::SeqCst)
+            }
+            fn close_sign_in(&self, _: &Site) {
+                self.open.store(false, Ordering::SeqCst);
+            }
+            fn send(&self, _: &Site, _: &Request) -> Result<Response, TransportError> {
+                Ok(Response {
+                    status: if self.signed_in.load(Ordering::SeqCst) {
+                        200
+                    } else {
+                        403
+                    },
+                    body: r#"[{"uuid":"test-org"}]"#.to_owned(),
+                    retry_after: None,
+                })
+            }
+            fn release(&self, _: &Site) {}
+            fn forget(&self, _: &Site) -> Result<(), String> {
+                Ok(())
+            }
+        }
+
+        let temp = tempfile::tempdir().unwrap();
+        let paths = Paths {
+            config_dir: temp.path().join("config"),
+            data_dir: temp.path().join("data"),
+            home: temp.path().join("home"),
+        };
+        let host = Arc::new(Browser::default());
+        let sync = AccountSync::new(&paths, Some(host.clone()));
+        let id = "claude";
+        sync.save(
+            id,
+            &SyncState {
+                connected: true,
+                health: Health::NeedsSignIn,
+                ..SyncState::default()
+            },
+        )
+        .unwrap();
+        assert!(!sync.connect(id).unwrap().connected);
+        assert!(sync.sign_in_open(id));
+        assert!(!sync.check_window(id).connected);
+        sync.sign_in_window(id, false);
+        host.signed_in.store(true, Ordering::SeqCst);
+        assert!(!sync.check_window(id).connected);
+        sync.connect(id).unwrap();
+        assert!(sync.check_window(id).connected);
+        assert!(!sync.sign_in_open(id));
+        assert!(sync.state(id).connected);
     }
 
     #[test]

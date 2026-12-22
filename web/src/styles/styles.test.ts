@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 
 const SRC = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -43,6 +43,12 @@ const POSITIONAL = new Set([
 ]);
 
 describe('a class the reader can see', () => {
+  // Both checks read the same source tree. Take one snapshot per suite.
+  let files: ReturnType<typeof sources>;
+  beforeAll(() => {
+    files = sources();
+  });
+
   it('has a rule somewhere in the stylesheets', () => {
     // `.empty-note` was the most-used empty state in the product — nine call
     // sites — and had no rule at all, so it rendered as flush-left body copy.
@@ -50,7 +56,7 @@ describe('a class the reader can see', () => {
     // `.settings-note` and `.share-link-result`.
     const declared = new Set([...stylesheet().matchAll(/\.([a-zA-Z][\w-]*)/gu)].map((match) => match[1]!));
     const missing: string[] = [];
-    for (const { path, text } of sources()) {
+    for (const { path, text } of files) {
       for (const match of text.matchAll(/className="([^"{]*)"/gu)) {
         for (const token of match[1]!.split(/\s+/u).filter(Boolean)) {
           if (!declared.has(token) && !POSITIONAL.has(token)) missing.push(`${token} (${path})`);
@@ -64,7 +70,7 @@ describe('a class the reader can see', () => {
     // Four of these were an unclassed <p role="alert">: a failed conversion
     // and a failed pack build read as ordinary prose.
     const unstyled: string[] = [];
-    for (const { path, text } of sources()) {
+    for (const { path, text } of files) {
       text.split('\n').forEach((line, index) => {
         // The opening tag itself, so prose about role="alert" is not mistaken
         // for one.

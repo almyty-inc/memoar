@@ -8,7 +8,8 @@ use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSApplication, NSBackingStoreType, NSWindow, NSWindowDelegate, NSWindowStyleMask,
+    NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSWindow, NSWindowDelegate,
+    NSWindowStyleMask,
 };
 use objc2_foundation::{NSNotification, NSPoint, NSRect, NSSize, NSString};
 use objc2_web_kit::{
@@ -31,7 +32,7 @@ thread_local! {
 
 pub(super) struct SignInWindow {
     window: Retained<NSWindow>,
-    _view: Retained<WKWebView>,
+    view: Retained<WKWebView>,
     _delegate: Retained<Delegate>,
     popups: Vec<(Retained<NSWindow>, Retained<WKWebView>)>,
 }
@@ -61,6 +62,7 @@ define_class!(
         #[unsafe(method(windowWillClose:))]
         fn will_close(&self, notification: &NSNotification) {
             let id = *self.ivars();
+            crate::tray::hide_dock_when_idle();
             let closing = notification.object();
             let is = |candidate: &NSWindow| {
                 closing.as_deref().is_some_and(|object| {
@@ -159,6 +161,21 @@ pub(super) fn web_view(
     view
 }
 
+/// Focus the WebKit view, including the identity provider's popup. Activating
+/// a menu bar app after ordering the window can leave the main window key.
+fn focus(mtm: MainThreadMarker, window: &NSWindow, view: &WKWebView) {
+    let app = NSApplication::sharedApplication(mtm);
+    if app.activationPolicy() != NSApplicationActivationPolicy::Regular {
+        app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+    }
+    app.activate();
+    if window.isMiniaturized() {
+        window.deminiaturize(None);
+    }
+    window.makeKeyAndOrderFront(None);
+    window.makeFirstResponder(Some(view));
+}
+
 fn window(
     mtm: MainThreadMarker,
     title: &str,
@@ -186,8 +203,8 @@ fn window(
     window.setContentView(Some(view));
     window.setDelegate(Some(ProtocolObject::from_ref(delegate)));
     window.center();
-    window.makeKeyAndOrderFront(None);
-    NSApplication::sharedApplication(mtm).activate();
+    window.setInitialFirstResponder(Some(view));
+    focus(mtm, &window, view);
     window
 }
 
@@ -196,11 +213,15 @@ pub(super) fn open_window(mtm: MainThreadMarker, site: &Site) {
     let retired = RETIRED.with(|retired| std::mem::take(&mut *retired.borrow_mut()));
     drop(retired);
     let open = with_entry(mtm, site, |entry| {
-        entry.window.as_ref().map(|w| w.window.clone())
+        entry.window.as_ref().map(|w| {
+            w.popups
+                .last()
+                .cloned()
+                .unwrap_or_else(|| (w.window.clone(), w.view.clone()))
+        })
     });
-    if let Some(window) = open {
-        window.makeKeyAndOrderFront(None);
-        NSApplication::sharedApplication(mtm).activate();
+    if let Some((window, view)) = open {
+        focus(mtm, &window, &view);
         return;
     }
     let delegate: Retained<Delegate> = {
@@ -216,7 +237,7 @@ pub(super) fn open_window(mtm: MainThreadMarker, site: &Site) {
     with_entry(mtm, site, |entry| {
         entry.window = Some(SignInWindow {
             window,
-            _view: view,
+            view,
             _delegate: delegate,
             popups: Vec::new(),
         });

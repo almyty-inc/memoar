@@ -39,7 +39,7 @@ fn main() -> impl std::process::Termination {
     platform::run_app(
         platform::AppSource::Rust(root),
         platform::AppOptions {
-            title: "memoar".to_owned(),
+            title: "Memoar".to_owned(),
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             app_id: "dev.memoar.desktop".to_owned(),
             size: (560, 680),

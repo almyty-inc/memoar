@@ -81,11 +81,12 @@ const BLOCK_ID_BASE = 0x2000000;
  * from what it said, and a message addressed to a tool rather than to the user
  * is a call, which the canonical model keeps as separate block kinds.
  */
-function blocks(message: Record<string, unknown>, mint: () => string): ContentBlock[] {
+function blocks(message: Record<string, unknown>, mint: () => string, mintAttachment = mint): ContentBlock[] {
   const content = isRecord(message.content) ? message.content : null;
-  if (!content) return [];
+  const uploads = attachments(message, mintAttachment);
+  if (!content) return uploads;
   const contentType = stringValue(content, "content_type") ?? "text";
-  const produced: ContentBlock[] = [];
+  const produced = uploads;
 
   const recipient = stringValue(message, "recipient");
   if (contentType === "code" && recipient && recipient !== "all") {
@@ -110,6 +111,33 @@ function blocks(message: Record<string, unknown>, mint: () => string): ContentBl
   return produced;
 }
 
+/** ChatGPT keeps uploads and large pastes outside content.parts. A file
+ * reference describes what was attached, never proof that we have its bytes. */
+function attachments(message: Record<string, unknown>, mint: () => string): ContentBlock[] {
+  const metadata = isRecord(message.metadata) ? message.metadata : {};
+  if (!Array.isArray(metadata.attachments)) return [];
+  const content = isRecord(message.content) ? message.content : {};
+  const parts: unknown[] = Array.isArray(content.parts) ? content.parts : [];
+  const seen = new Set(parts.filter(isRecord).map((part) => stringValue(part, "asset_pointer")?.split("/").at(-1)).filter(Boolean));
+  const result: ContentBlock[] = [];
+  for (const file of metadata.attachments as unknown[]) {
+    if (!isRecord(file)) continue;
+    const id = stringValue(file, "id");
+    const name = stringValue(file, "name");
+    if ((!id && !name) || (id && seen.has(id))) continue;
+    if (id) seen.add(id);
+    const mimeType = stringValue(file, "mime_type");
+    const size = typeof file.size === "number" && Number.isSafeInteger(file.size) && file.size >= 0 ? file.size : undefined;
+    result.push({
+      id: mint(), kind: "attachment", name: name ?? "Attachment",
+      ...(id ? { artifactRef: id } : {}),
+      ...(mimeType ? { mimeType } : {}),
+      data: { referenceOnly: true, ...(size !== undefined ? { size } : {}) },
+    });
+  }
+  return result;
+}
+
 function timestamp(message: Record<string, unknown> | null, fallback: string): string {
   const seconds = message?.create_time;
   if (typeof seconds !== "number" || !Number.isFinite(seconds)) return fallback;
@@ -127,6 +155,10 @@ export function chatgptSession(conversation: Record<string, unknown>, index: num
   const kept = ordered.filter((node) => blocks(node.message!, () => "probe").length > 0);
   if (kept.length === 0) return null;
 
+  // Keep the text block ids used by existing notes and redaction masks.
+  // An upload discovered on reparse must not shift later block numbers.
+  let uploadOrdinal = 0;
+  const mintAttachment = () => incrementUuid(seed.id, 2 * BLOCK_ID_BASE + (uploadOrdinal += 1));
   let blockOrdinal = 0;
   const mint = () => incrementUuid(seed.id, BLOCK_ID_BASE + (blockOrdinal += 1));
 
@@ -167,7 +199,7 @@ export function chatgptSession(conversation: Record<string, unknown>, index: num
     const model = group
       .map((step) => (isRecord(step.message?.metadata) ? stringValue(step.message.metadata, "model_slug") : null))
       .findLast((slug) => slug !== null) ?? null;
-    const turnBlocks = group.flatMap((step) => blocks(step.message!, mint));
+    const turnBlocks = group.flatMap((step) => blocks(step.message!, mint, mintAttachment));
     return withModelAndTokens({
       // ChatGPT's node ids are uuids in every export seen so far, so this
       // normally returns exactly what the file said.
@@ -182,6 +214,12 @@ export function chatgptSession(conversation: Record<string, unknown>, index: num
   });
 
   const nativeSessionId = stringValue(conversation, "conversation_id") ?? stringValue(conversation, "id") ?? `chatgpt-${index}`;
+  // A fixed provider destination, never a URL supplied by the file.
+  if (/^[a-f0-9-]{36}$/iu.test(nativeSessionId)) {
+    for (const turn of turns) for (const block of turn.blocks) {
+      if (block.kind === "attachment" && block.data?.referenceOnly === true) block.data = { ...block.data, chatgptConversationId: nativeSessionId, referenceOnly: true };
+    }
+  }
   const title = stringValue(conversation, "title");
   return {
     ...seed,

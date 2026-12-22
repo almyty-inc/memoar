@@ -5,7 +5,7 @@ import { memoarApi } from '../lib/api';
 import { DEFAULT_PACK_TOKEN_BUDGET } from '../lib/limits';
 import type { Collection as CollectionRecord, ConversionJob, Machine, PackResponse, SessionDetailData } from '../lib/types';
 import { CollectionModal } from './session-detail/CollectionModal';
-import { ConvertModal } from './session-detail/ConvertModal';
+import { ConvertModal, handoffText } from './session-detail/ConvertModal';
 import { DeleteSessionModal } from './session-detail/DeleteSessionModal';
 import { PackModal } from './session-detail/PackModal';
 import { isWritable, resumeTargets } from '../lib/resume-targets';
@@ -73,17 +73,24 @@ export function SessionDetailView({ detail, collections, machines, onBack, onBui
   const machineName = machines.find((machine) => machine.id === session.machineId)?.name ?? null;
   const { pinId, tags, notes, loadFailed, reload: reloadNotes, togglePin } = useSessionAnnotations(session.id, setBusyAction, setActionError);
 
-  const exportSession = async () => {
+  const exportSession = async (mode: 'archive' | 'copy' | 'download' = 'archive') => {
     setBusyAction('export');
     setActionError(null);
     try {
       const exported = await memoarApi.exportSession(session.id);
-      const url = URL.createObjectURL(new Blob([exported.body], { type: exported.contentType }));
+      const body = mode === 'archive' ? exported.body : handoffText(exported.body, session.id);
+      if (mode === 'copy') {
+        await navigator.clipboard.writeText(body);
+        setNotice('Messages copied. Paste them into a new chat.');
+        setConvertOpen(false);
+        return;
+      }
+      const url = URL.createObjectURL(new Blob([body], { type: mode === 'archive' ? exported.contentType : 'text/markdown;charset=utf-8' }));
       const anchor = document.createElement('a');
       anchor.href = url;
-      anchor.download = exported.filename;
+      anchor.download = mode === 'archive' ? exported.filename : `memoar-${session.id}.md`;
       anchor.click();
-      URL.revokeObjectURL(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error) {
       setActionError(error instanceof Error ? error.message : 'Export failed');
     } finally {
@@ -247,7 +254,7 @@ export function SessionDetailView({ detail, collections, machines, onBack, onBui
           onClose={() => { setShareOpen(false); setReviewId(null); }}
         />
       ) : null}
-      <ConvertModal convertOpen={convertOpen} setConvertOpen={setConvertOpen} target={target} setTarget={setTarget} machines={machines} machineId={machineId} setMachineId={setMachineId} conversion={conversion} actionError={actionError} queueConversion={queueConversion} />
+      <ConvertModal busy={busyAction !== null} onHandoff={exportSession} convertOpen={convertOpen} setConvertOpen={setConvertOpen} target={target} setTarget={setTarget} machines={machines} machineId={machineId} setMachineId={setMachineId} conversion={conversion} actionError={actionError} queueConversion={queueConversion} />
       <PackModal packOpen={packOpen} setPackOpen={setPackOpen} setConvertOpen={setConvertOpen} packBudget={packBudget} setPackBudget={setPackBudget} packFreshness={packFreshness} setPackFreshness={setPackFreshness} packLoading={packLoading} openPack={openPack} pack={pack} actionError={actionError} />
       <CollectionModal collectionOpen={collectionOpen} setCollectionOpen={setCollectionOpen} collections={collections} busyAction={busyAction} addToCollection={addToCollection} actionError={actionError} />
       <SaveToMemoryModal

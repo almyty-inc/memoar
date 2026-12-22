@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import type { ProjectSummary } from '../lib/project-index';
+import { groupProjects, type ProjectSummary } from '../lib/project-index';
 import type { SessionSummary } from '../lib/types';
 import { ProjectPage } from './projects/ProjectPage';
 import { ProjectsView } from './projects/ProjectsView';
@@ -18,6 +18,17 @@ const session: SessionSummary = {
 };
 
 describe('the projects list', () => {
+  it('keeps duplicate names short, distinguishes folders and omits empty columns', () => {
+    const paths = ['/home/[REDACTED_USER]/workspace/demo', '/Users/example/workspace/demo', '/memoar/no-workspace'];
+    const projects = groupProjects(paths.map((path) => ({ path, sessions: 1, lastActivityAt: '2026-01-01', agents: ['codex'] })));
+    const { container } = render(<ProjectsView projects={projects} memoryCounts={new Map()} onOpen={vi.fn()} />);
+    expect(screen.getAllByText('demo')).toHaveLength(2);
+    expect(screen.getByText('~/workspace/demo')).toBeInTheDocument();
+    expect(screen.getByText('/Users/example/workspace/demo')).toBeInTheDocument();
+    expect(screen.getAllByText('Codex CLI')).toHaveLength(3);
+    expect(container.textContent).not.toMatch(/REDACTED_USER|no-workspace|Memory files/u);
+  });
+
   it('shows each project with its figures and opens it', () => {
     const onOpen = vi.fn();
     const memoar = project('/w/memoar', 'memoar');

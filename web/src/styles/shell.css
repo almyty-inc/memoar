@@ -97,9 +97,9 @@
 .nav-item-active, .nav-item-active:hover { color: var(--text); background: var(--bg); font-weight: var(--fw-semibold); box-shadow: var(--pill-shadow); }
 .nav-count { margin-left: auto; color: var(--text-2); font-size: var(--fs-meta); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
 
-.sidebar-agents { display: grid; gap: 1px; }
+.sidebar-agents { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 1px; }
 .sidebar-agents h2 { padding: 18px 12px 6px; color: var(--text-2); font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: 0; }
-.agent-row { display: flex; gap: 10px; align-items: center; height: 32px; padding: 0 12px; color: var(--text); background: none; border: 0; border-radius: 9px; font-size: 13.5px; text-align: left; transition: background-color var(--t-fast) var(--ease); }
+.agent-row { display: flex; min-width: 0; gap: 10px; align-items: center; height: 32px; padding: 0 12px; color: var(--text); background: none; border: 0; border-radius: 9px; font-size: 13.5px; text-align: left; transition: background-color var(--t-fast) var(--ease); }
 .agent-row:hover { background: var(--row-hover); }
 .agent-row .agent-dot { width: 9px; height: 9px; }
 .agent-row-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

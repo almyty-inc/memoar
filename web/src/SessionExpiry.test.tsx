@@ -1,5 +1,4 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
@@ -70,13 +69,12 @@ describe('a sign-in that is about to lapse', () => {
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
     expect(window.location.pathname).toBe('/login');
 
-    const user = userEvent.setup();
     // Exercise the return route without rendering the app for every keystroke.
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'ada@example.test' } });
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'correct horse battery' } });
-    await user.click(screen.getByRole('button', { name: /Sign in/u }));
+    fireEvent.click(screen.getByRole('button', { name: /Sign in/u }));
 
     await waitFor(() => { expect(window.location.pathname).toBe('/collections'); });
-    expect(screen.getByRole('heading', { name: 'Collections' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Collections' })).toBeInTheDocument();
   });
 });

@@ -11,6 +11,13 @@ afterEach(() => {
 const at = (path: string, lastActivityAt = '2026-01-01') => ({ path, sessions: 1, lastActivityAt });
 
 describe('the dev archive’s folders', () => {
+  it('shows the original folders under a masked home without changing the filter key', () => {
+    const path = '/home/[REDACTED_USER]/workspace/demo';
+    expect(projectPath(path)).toBe('~/workspace/demo');
+    expect(projectOf(path).key).toBe(path);
+    expect(projectPath('/Users/example/workspace/demo')).toBe('/Users/example/workspace/demo');
+  });
+
   it('names a plain folder after itself', () => {
     expect(projectOf('/workspace/session-1')).toMatchObject({ key: '/workspace/session-1', name: 'session-1' });
     expect(projectOf('/workspace/session-1').context).toBeUndefined();

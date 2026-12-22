@@ -30,4 +30,8 @@ A direct transfer names a recipient account. The recipient must accept it. Accep
 
 Memoar writes native bundles for Claude Code, Codex, and Antigravity CLI. The conversion report lists every exact mapping, degraded block, and unavailable artifact. The local capture agent materializes the bundle into the target store and prints its resume command.
 
-When a target format is unsupported or too brittle, Memoar produces an injection prelude from a cited pack. This fallback starts a new session with relevant context. It does not claim to resume native state.
+## Carry messages into a new chat
+
+In **Continue in another agent**, choose the destination under **New chat in**. Copy the messages or download Markdown. Review the text before pasting it into a new conversation. The export includes user and assistant messages and omits tool output, private reasoning and file contents. A long conversation may exceed the destination's context limit.
+
+The links to ChatGPT, Claude, Grok and Mistral open the site without sending it your conversation. Chat account sync is available for ChatGPT and Claude only.

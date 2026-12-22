@@ -3,7 +3,7 @@ import { UnauthorizedException, type ExecutionContext } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
 import { throwError } from "rxjs";
 import { Redis } from "ioredis";
-import { docker, dockerAvailable } from "./helpers/docker.js";
+import { dockerAvailable, withRedisFixture } from "./helpers/docker.js";
 import { CredentialFailureInterceptor, MemoryRateLimitStore, RedisRateLimitStore, type RateLimitStore } from "../src/rate-limit.js";
 import { TEST_ACCOUNT, startTestApi, type TestApi } from "./helpers/http-app.js";
 
@@ -227,27 +227,25 @@ describe("recording a failure when the store cannot be reached", () => {
 });
 
 it.skipIf(!dockerAvailable())("repairs stranded Redis limits without extending active ones", async () => {
-  const id = docker("run", "-d", "--rm", "-p", "127.0.0.1::6379", "redis:7-alpine").trim();
-  let redis: Redis | undefined;
-  try {
-    const port = Number(docker("port", id, "6379/tcp").trim().split(":").at(-1));
-    redis = new Redis(port, "127.0.0.1", { maxRetriesPerRequest: 5 });
-    const limits = new RedisRateLimitStore(redis);
-    expect(await limits.peek("unknown", 60)).toBe(0);
-    expect(await redis.exists("unknown")).toBe(0);
-    expect(await limits.hit("new", 60)).toBe(1);
-    expect(await redis.ttl("new")).toBeGreaterThan(0);
-    await redis.set("health", "300");
-    expect(await limits.hit("health", 60)).toBe(301);
-    expect(await redis.ttl("health")).toBeGreaterThan(0);
-    await redis.set("failed", "10");
-    expect(await limits.peek("failed", 60)).toBe(10);
-    expect(await redis.ttl("failed")).toBeGreaterThan(0);
-    await redis.expire("health", 20);
-    expect(await limits.hit("health", 60)).toBe(302);
-    expect(await redis.ttl("health")).toBeLessThanOrEqual(20);
-  } finally {
-    redis?.disconnect();
-    docker("rm", "-f", id);
-  }
+  await withRedisFixture(async (port) => {
+    const redis = new Redis(port, "127.0.0.1", { maxRetriesPerRequest: 5 });
+    try {
+      const limits = new RedisRateLimitStore(redis);
+      expect(await limits.peek("unknown", 60)).toBe(0);
+      expect(await redis.exists("unknown")).toBe(0);
+      expect(await limits.hit("new", 60)).toBe(1);
+      expect(await redis.ttl("new")).toBeGreaterThan(0);
+      await redis.set("health", "300");
+      expect(await limits.hit("health", 60)).toBe(301);
+      expect(await redis.ttl("health")).toBeGreaterThan(0);
+      await redis.set("failed", "10");
+      expect(await limits.peek("failed", 60)).toBe(10);
+      expect(await redis.ttl("failed")).toBeGreaterThan(0);
+      await redis.expire("health", 20);
+      expect(await limits.hit("health", 60)).toBe(302);
+      expect(await redis.ttl("health")).toBeLessThanOrEqual(20);
+    } finally {
+      redis.disconnect();
+    }
+  });
 }, 60_000);

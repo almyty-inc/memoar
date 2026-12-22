@@ -116,7 +116,7 @@ export type ContentBlock =
   | { id: string; kind: 'tool_call'; name: string; callId: string; data: Record<string, unknown> }
   | { id: string; kind: 'tool_result'; callId: string; text: string; status: 'success' | 'error' }
   | { id: string; kind: 'diff'; path: string; oldText: string; newText: string }
-  | { id: string; kind: 'artifact'; name: string; mediaType: string };
+  | { id: string; kind: 'artifact'; name: string; mediaType: string; referenceOnly?: boolean; bytes?: number; originalChat?: string };
 
 export interface SessionTurn {
   id: string;
