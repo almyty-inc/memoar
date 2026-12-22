@@ -77,7 +77,7 @@ export function ShareReviewModal({ open, approved, error, sessionId, onApprove, 
           </div>
           <footer className="modal-actions">
             <Button variant="ghost" onClick={onClose}>Cancel</Button>
-            {checking ? null : <Button variant="primary" onClick={onApprove}>{findings?.length ? 'Mask these and continue' : 'Continue'}</Button>}
+            {checking || findings === null ? null : <Button variant="primary" onClick={onApprove}>{findings.length ? 'Mask these and continue' : 'Continue'}</Button>}
           </footer>
         </>
       ) : (

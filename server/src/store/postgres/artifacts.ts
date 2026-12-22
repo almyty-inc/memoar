@@ -3,7 +3,7 @@ import { ArtifactSessionEntity, RawArtifactEntity } from "../../entities.js";
 import { uuidV7 } from "../../ids.js";
 import type { TenantContext } from "../context.js";
 import type { ArtifactStore } from "../interfaces.js";
-import type { RawArtifactRecord } from "../records.js";
+import { verifiedPathMask, type RawArtifactRecord } from "../records.js";
 import { TenantRunner, TenantScope } from "./runner.js";
 
 export class PostgresArtifactStore implements ArtifactStore {
@@ -24,6 +24,22 @@ export class PostgresArtifactStore implements ArtifactStore {
     });
   }
 
+  async maskArtifactPaths(context: TenantContext, paths: ReadonlyMap<string, ReadonlySet<string>>): Promise<void> {
+    if (!paths.size) return;
+    await this.runner.inTenant(context, async (manager) => {
+      const repo = manager.getRepository(RawArtifactEntity);
+      const rows = await TenantScope.apply(repo.createQueryBuilder("artifact"), "artifact", context)
+        .select(["artifact.sha256", "artifact.sourcePath"])
+        .andWhere("artifact.sha256 IN (:...hashes)", { hashes: [...paths.keys()] })
+        .orderBy("artifact.sha256", "ASC").getMany();
+      for (const row of rows) {
+        const masked = verifiedPathMask(row.sourcePath, paths.get(row.sha256));
+        if (!masked || !row.sourcePath) continue;
+        await repo.update({ tenantId: context.tenantId, sha256: row.sha256, sourcePath: row.sourcePath }, { sourcePath: masked });
+      }
+    });
+  }
+
   async updateRawArtifact(context: TenantContext, artifact: RawArtifactRecord): Promise<void> {
     await this.runner.inTenant(context, async (manager) => {
       await manager.getRepository(RawArtifactEntity).update(
@@ -32,7 +48,7 @@ export class PostgresArtifactStore implements ArtifactStore {
           status: artifact.status,
           diagnostic: artifact.diagnostic,
           objectKey: artifact.objectKey,
-          sourcePath: artifact.sourcePath,
+          // Parsing may have started before a newer path mask arrived.
         },
       );
       const joins = manager.getRepository(ArtifactSessionEntity);

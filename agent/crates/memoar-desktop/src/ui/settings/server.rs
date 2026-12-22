@@ -1,4 +1,4 @@
-//! Server: the archive this computer uploads to, where "Open memoar" goes,
+//! Server: the archive this computer uploads to, where "Open archive in browser" goes,
 //! and moving to another archive.
 
 use nsh_core::ui::FontWeight;

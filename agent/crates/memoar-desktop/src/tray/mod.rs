@@ -24,7 +24,7 @@ mod win32_window;
 
 use std::sync::mpsc::Sender;
 
-pub use model::{Action, Entry, Glyph, Login, Snapshot, TrayView};
+pub use model::{Action, Entry, Glyph, Snapshot, TrayView};
 
 /// A running tray. Every method may be called from any thread and returns at
 /// once: the work happens on the thread the platform requires.

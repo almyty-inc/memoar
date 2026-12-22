@@ -21,12 +21,16 @@ pub fn body(request: &Request) -> String {
         Method::Post { body, content_type } => ("POST", literal(body), literal(content_type)),
     };
     format!(
-        r#"const extra = await (async () => {{ {headers} }})().catch(() => null);
-if (extra === null) return JSON.stringify({{ status: 401, body: "", retryAfter: null }});
-const init = {{ method: "{method}", credentials: "include", headers: Object.assign({{ Accept: "application/json" }}, extra) }};
-const payload = {payload};
-if (payload !== null) {{ init.body = payload; init.headers["Content-Type"] = {content_type}; }}
-try {{
+        r#"try {{
+  const extra = await (async () => {{ {headers} }})();
+  if (extra instanceof Response) {{
+    const retry = Number(extra.headers.get("retry-after"));
+    return JSON.stringify({{ status: extra.status, body: "", retryAfter: Number.isFinite(retry) && retry > 0 ? retry : null }});
+  }}
+  if (extra === null) return JSON.stringify({{ status: 401, body: "", retryAfter: null }});
+  const init = {{ method: "{method}", credentials: "include", headers: Object.assign({{ Accept: "application/json" }}, extra) }};
+  const payload = {payload};
+  if (payload !== null) {{ init.body = payload; init.headers["Content-Type"] = {content_type}; }}
   const response = await fetch({url}, init);
   const text = await response.text();
   const retry = Number(response.headers.get("retry-after"));
@@ -91,7 +95,11 @@ mod tests {
     #[test]
     fn a_header_script_runs_first_in_the_page() {
         let script = body(&Request::get("https://example.invalid/").with_headers("return null;"));
-        assert!(script.starts_with("const extra = await (async () => { return null; })()"));
+        assert!(
+            script.starts_with("try {\n  const extra = await (async () => { return null; })()")
+        );
+        assert!(script.contains("status: extra.status"));
+        assert!(!script.contains(".catch(() => null)"));
         assert!(
             expression(&Request::get("https://example.invalid/")).starts_with("(async () => {")
         );

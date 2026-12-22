@@ -95,3 +95,27 @@ describe("uploads whose manifest never comes", () => {
     expect(settleDelayMs({ MEMOAR_SETTLE_DELAY_MS: "-5" })).toBe(DEFAULT_SETTLE_DELAY_MS);
   });
 });
+
+describe("privacy on repeated uploads", () => {
+  it.each(["chatgpt-web", "claude-code", "codex"])("only accepts the masked parent for the same file (%s)", async (source) => {
+    const { ingest, store } = setup();
+    const directory = "/home/example/cache";
+    const original = directory + "/session.json";
+    const masked = "/home/[REDACTED_USER]/" + createHash("sha256").update(directory).digest("hex") + "/session.json";
+    const other = { ...context, tenantId: "0191cafe-0000-7000-8000-0000000006a4" };
+    await ingest.putRaw(context, SHA, source, original, BYTES);
+    await ingest.putRaw(other, SHA, source, original, BYTES);
+    const stale = (await store.getRawArtifact(context, SHA))!;
+    const declare = (paths: string[]) => ingest.manifest(context, {
+      machineId: context.machineId!, batchId: "retry", artifacts: paths.map((sourcePath) => ({ sha256: SHA, sourcePath })),
+    });
+    await declare([masked + ".other", "/home/[REDACTED_USER]/invalid/session.json"]);
+    expect((await ingest.status(context, SHA)).sourcePath).toBe(original);
+    await declare([masked, masked + ".other"]);
+    expect((await ingest.status(context, SHA)).sourcePath).toBe(masked);
+    expect((await ingest.status(other, SHA)).sourcePath).toBe(original);
+    await store.updateRawArtifact(context, { ...stale, status: "parsed" });
+    await declare([original]);
+    expect(await ingest.status(context, SHA)).toMatchObject({ status: "parsed", sourcePath: masked });
+  });
+});

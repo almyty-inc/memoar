@@ -28,18 +28,16 @@ pub enum Action {
     OpenWebApp,
     ShowWindow,
     OpenSettings,
-    ToggleStartAtLogin,
     Quit,
 }
 
 impl Action {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 6] = [
         Self::SyncNow,
         Self::TogglePause,
         Self::OpenWebApp,
         Self::ShowWindow,
         Self::OpenSettings,
-        Self::ToggleStartAtLogin,
         Self::Quit,
     ];
 
@@ -52,7 +50,6 @@ impl Action {
             Self::TogglePause => 2,
             Self::OpenWebApp => 3,
             Self::ShowWindow => 4,
-            Self::ToggleStartAtLogin => 5,
             Self::Quit => 6,
             Self::OpenSettings => 7,
         }
@@ -91,16 +88,6 @@ pub struct TrayView {
     pub entries: Vec<Entry>,
 }
 
-/// Whether this app starts when the person logs in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Login {
-    /// Not read yet.
-    #[default]
-    Unknown,
-    Off,
-    On,
-}
-
 /// What the tray is drawn from.
 #[derive(Debug, Clone)]
 pub struct Snapshot {
@@ -110,10 +97,8 @@ pub struct Snapshot {
     pub can_capture: bool,
     pub has_web_app: bool,
     pub now: DateTime<Utc>,
-    pub login: Login,
-    /// One line per connected chat account (account sync), such as
-    /// "ChatGPT · synced 5 minutes ago · 1,204 chats".
-    pub accounts: Vec<String>,
+    /// A chat import or sign-in problem overrides an otherwise idle status.
+    pub chat_status: Option<(Glyph, &'static str)>,
 }
 
 fn waiting(status: &Status) -> u64 {
@@ -176,7 +161,14 @@ pub fn headline(snapshot: &Snapshot) -> (Glyph, String) {
     if left > 0 {
         (Glyph::Syncing, format!("{} waiting to upload", files(left)))
     } else {
-        (Glyph::UpToDate, with_synced("Up to date", status, now))
+        if let Some((glyph, text)) = snapshot.chat_status {
+            return (glyph, text.to_owned());
+        }
+        let line = status.last_sync_at.as_deref().map_or_else(
+            || "Up to date".to_owned(),
+            |at| format!("Synced {}", ago(at, now)),
+        );
+        (Glyph::UpToDate, line)
     }
 }
 
@@ -192,49 +184,6 @@ fn item(label: &str, action: Action, enabled: bool) -> Entry {
     }
 }
 
-fn agent_lines(status: &Status) -> Vec<Entry> {
-    if status.agents.is_empty() {
-        let text = if status.sources.is_empty() {
-            "No agents found on this machine".to_owned()
-        } else {
-            format!("Found {}, nothing captured yet", status.sources.join(", "))
-        };
-        return vec![info(text)];
-    }
-    status
-        .agents
-        .iter()
-        .map(|agent| info(format!("{} · {}", agent.name, sessions(agent.sessions))))
-        .collect()
-}
-
-fn sessions(count: u64) -> String {
-    if count == 1 {
-        "1 session".to_owned()
-    } else {
-        format!("{count} sessions")
-    }
-}
-
-fn login_entries(snapshot: &Snapshot) -> Vec<Entry> {
-    let service = snapshot
-        .status
-        .as_ref()
-        .is_some_and(|status| status.cli_service);
-    let checked = snapshot.login == Login::On;
-    let mut entries = vec![Entry::Check {
-        label: "Start at login".to_owned(),
-        action: Action::ToggleStartAtLogin,
-        checked,
-        // Turning it off stays possible, so a machine with both can drop one.
-        enabled: snapshot.login != Login::Unknown && (checked || !service),
-    }];
-    if service {
-        entries.push(info("The memoar service already syncs at login"));
-    }
-    entries
-}
-
 /// The whole tray: icon, tooltip and menu.
 #[must_use]
 pub fn view(snapshot: &Snapshot) -> TrayView {
@@ -244,15 +193,16 @@ pub fn view(snapshot: &Snapshot) -> TrayView {
         .status
         .as_ref()
         .is_some_and(|status| status.signed_in);
-    if let Some(status) = &snapshot.status
-        && signed_in
-    {
-        entries.extend(agent_lines(status));
-        entries.extend(snapshot.accounts.iter().map(info));
-    }
     let paused = snapshot.mode == Mode::Paused;
     let can_pause = matches!(snapshot.mode, Mode::Capturing | Mode::Busy | Mode::Paused);
     entries.extend([
+        Entry::Separator,
+        item("Open Memoar", Action::ShowWindow, true),
+        item(
+            "Open archive in browser",
+            Action::OpenWebApp,
+            snapshot.has_web_app,
+        ),
         Entry::Separator,
         item("Sync now", Action::SyncNow, snapshot.can_capture),
         item(
@@ -265,13 +215,10 @@ pub fn view(snapshot: &Snapshot) -> TrayView {
             can_pause,
         ),
         Entry::Separator,
-        item("Open memoar", Action::OpenWebApp, snapshot.has_web_app),
-        item("Show window", Action::ShowWindow, true),
         item("Settings…", Action::OpenSettings, signed_in),
         Entry::Separator,
+        item("Quit Memoar", Action::Quit, true),
     ]);
-    entries.extend(login_entries(snapshot));
-    entries.extend([Entry::Separator, item("Quit memoar", Action::Quit, true)]);
     TrayView {
         glyph,
         tooltip: format!("memoar: {line}"),

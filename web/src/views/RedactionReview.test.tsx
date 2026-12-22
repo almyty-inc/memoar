@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionDetailView } from './SessionDetail';
@@ -201,6 +201,10 @@ describe('redaction review before sharing', () => {
     renderDetail();
     await userEvent.click(screen.getByRole('button', { name: /Share/ }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Archive unreachable');
+    const dialog = within(screen.getByRole('dialog'));
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Archive unreachable');
+    expect(dialog.queryByRole('button', { name: /continue/i })).toBeNull();
+    await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Notes, tags and pins could not be loaded');
   });
 });

@@ -117,10 +117,84 @@ fn menu(ctl: Controller) -> impl IntoElement {
     for (index, page) in PAGES.into_iter().enumerate() {
         list = list.child(entry(ctl, index == 0, page));
     }
+    list = list.child(startup(ctl));
     page_with(
         view().child(title("Settings")).child(below(16.0, list)),
         view().flex_row().justify_end().child(done(ctl)),
     )
+}
+
+fn startup(ctl: Controller) -> impl IntoElement {
+    let enabled = signal(None::<bool>);
+    let problem = signal(None::<String>);
+    let busy = signal(false);
+    let update = move |want: Option<bool>| {
+        if busy.get() {
+            return;
+        }
+        busy.set(true);
+        problem.set(None);
+        spawn(async move {
+            match blocking(move || match want {
+                Some(on) => crate::autostart::set(on),
+                None => crate::autostart::enabled(),
+            })
+            .await
+            {
+                Ok(Ok(value)) => enabled.set(Some(value)),
+                Ok(Err(message)) => problem.set(Some(message)),
+                Err(err) => problem.set(Some(err.to_string())),
+            }
+            busy.set(false);
+        });
+    };
+    update(None);
+    let managed =
+        move || ctl.status.get().is_some_and(|s| s.cli_service) && enabled.get() == Some(false);
+    row(false)
+        .child(
+            view()
+                .flex_1()
+                .gap(px(2.0))
+                .child(
+                    text("Open Memoar at login")
+                        .text_size(px(14.0))
+                        .font_weight(FontWeight::SEMIBOLD),
+                )
+                .child(line(move || {
+                    problem.get().unwrap_or_else(|| {
+                        if managed() {
+                            "The Memoar CLI already syncs at login."
+                        } else {
+                            "Sync in the background when you sign in to this computer."
+                        }
+                        .to_owned()
+                    })
+                })),
+        )
+        .child(dynamic(move || {
+            if busy.get() {
+                return text(if enabled.get().is_some() {
+                    "Saving…"
+                } else {
+                    "Checking…"
+                })
+                .into_element();
+            }
+            let Some(on) = enabled.get() else {
+                return text("Unavailable").into_element();
+            };
+            if managed() {
+                return text("Managed by CLI").into_element();
+            }
+            super::controls::switch(
+                "Open Memoar at login",
+                "open-at-login",
+                move || on,
+                move || update(Some(!on)),
+            )
+            .into_element()
+        }))
 }
 
 fn done(ctl: Controller) -> impl IntoElement {

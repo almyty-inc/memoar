@@ -31,8 +31,8 @@ const HEADERS: &str = r#"
 const cache = globalThis.__memoarChatgpt;
 if (!cache || Date.now() - cache.at > 600000) {
   const response = await fetch("/api/auth/session", { credentials: "include" });
-  if (!response.ok) return null;
-  const session = await response.json().catch(() => null);
+  if (!response.ok) return response;
+  const session = await response.json();
   if (!session || typeof session.accessToken !== "string") return null;
   globalThis.__memoarChatgpt = { token: session.accessToken, at: Date.now() };
 }

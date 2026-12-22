@@ -297,6 +297,7 @@ export interface DirectoryStore {
 
 export interface ArtifactStore {
   saveRawArtifact(context: TenantContext, artifact: RawArtifactRecord): Promise<boolean>;
+  maskArtifactPaths(context: TenantContext, paths: ReadonlyMap<string, ReadonlySet<string>>): Promise<void>;
   updateRawArtifact(context: TenantContext, artifact: RawArtifactRecord): Promise<void>;
   getRawArtifact(context: TenantContext, sha256: string): Promise<RawArtifactRecord | null>;
   listArtifactHashes(context: TenantContext, hashes: readonly string[]): Promise<Set<string>>;

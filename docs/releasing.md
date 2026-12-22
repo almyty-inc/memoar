@@ -82,14 +82,12 @@ checksum and its signing status. The assembled files are in the
    - run `cargo check --manifest-path agent/Cargo.toml` so `agent/Cargo.lock` follows
    - set `version` in `agent/crates/memoar-desktop/Cargo.toml` and `nsh.json`
      (raise `build` there too), then `cargo check` in that crate for its lockfile
-   - move the contract to the same version: `contracts/VERSION`,
-     `contractVersion` in `contracts/source/canonical.model.json` and
-     `contracts/convert-matrix/versions.json`, and `info.version` in
-     `contracts/openapi.yaml`. The CLI and the materializer require an exact
-     match, so this is not optional. Announce it in `#memoar`, then run
-     `node contracts/scripts/generate.mjs`, `node contracts/scripts/generate-fixtures.mjs`,
-     rebuild the two committed conversion bundles from the server's own
-     builders, update the CLI goldens, and run `node scripts/check-version-pins.mjs`
+   - keep the existing contract for compatible client fixes. The materializer
+     compares the bundle version with the generated contract version. The
+     client version is separate. Update the CLI goldens' `clientVersion`.
+   - for a contract change, first obtain acknowledgement in `#memoar`.
+     Update the contract sources and pins, regenerate types, fixtures and
+     conversion bundles, then run `node scripts/check-version-pins.mjs`.
    - deploy the server from the merge commit before tagging, since a CLI and an
      archive on different contract versions refuse each other's bundles
    - set `AGENT_VERSION` in `packages/npx/lib/platform.js`
@@ -234,6 +232,21 @@ skip with a warning in the run summary, and the release goes ahead with the
 CLI only. When the script exists and fails, the release does not happen.
 
 Today it packages macOS arm64, Linux x64 and Windows x64.
+
+### Check the published macOS download
+
+Download the DMG and its matching checksum into a clean directory. Check the
+checksum there with `shasum -a 256 -c *.dmg.sha256`. Then run
+`bash agent/scripts/verify-desktop-macos.sh /path/to/Memoar.dmg` from the
+repository on a Mac. This checks Gatekeeper on the disk image and the app
+inside it, along with the stapled ticket and bundle identity. A failed
+assessment blocks production readiness even when the archive checksum matches.
+
+After verification, launch on a clean profile. Connect a test account, capture
+a synthetic session and confirm it appears in web search. Close the window,
+reopen it from the menu bar, pause and resume, then quit and relaunch. Check
+that opening the archive goes to the web app. Sign out and confirm the machine
+stops capturing. Record the OS, artifact, account type and outcomes.
 
 ## Decisions that need a human
 

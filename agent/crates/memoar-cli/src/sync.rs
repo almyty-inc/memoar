@@ -32,7 +32,16 @@ pub(crate) fn sync(
         return Err(AppError::usage("--watch cannot be combined with --json"));
     }
     let config = load_config(paths)?;
-    let enabled = enabled_sources(&config);
+    let mut enabled = enabled_sources(&config);
+    let sessions_only = !args.session_sources.is_empty();
+    if sessions_only {
+        for id in &args.session_sources {
+            if !enabled.contains(id) {
+                return Err(AppError::usage(format!("Unknown or disabled source: {id}")));
+            }
+        }
+        enabled.retain(|id| args.session_sources.contains(id));
+    }
     if args.plan {
         return plan(args, json_mode, paths, &config, &enabled);
     }
@@ -55,6 +64,15 @@ pub(crate) fn sync(
     let queue = OfflineQueue::open(&paths.queue_file())
         .map_err(map_queue_error)?
         .with_space_floor(floor);
+    if sessions_only
+        && !queue
+            .matches_upload_scope(&enabled, config.redaction)
+            .map_err(map_queue_error)?
+    {
+        return Err(AppError::usage(
+            "The queue contains other sources or different masking settings. Nothing uploaded.",
+        ));
+    }
     let (policy, origin) = effective_policy(&config, Some(&queue), args.since.as_deref())?;
     let captured = capture_step(&queue, paths, &config, &enabled, &policy)?;
     let mode = ProgressMode::for_command(json_mode);
@@ -76,7 +94,7 @@ pub(crate) fn sync(
         // nothing — which, now that a watch survives its own failures, is every
         // instruction file on the machine re-uploaded every interval for as
         // long as the laptop is on.
-        memory: MemorySync::with_redaction(config.redaction),
+        memory: (!sessions_only).then(|| MemorySync::with_redaction(config.redaction)),
         policy,
         origin,
         workers: usize::from(args.workers),
@@ -116,7 +134,7 @@ pub(crate) struct Sweep<'a> {
     pub(crate) credential: &'a Credential,
     pub(crate) paths: &'a RuntimePaths,
     pub(crate) enabled: HashSet<String>,
-    pub(crate) memory: MemorySync,
+    pub(crate) memory: Option<MemorySync>,
     pub(crate) policy: CapturePolicy,
     pub(crate) origin: Origin,
     pub(crate) workers: usize,
@@ -166,13 +184,16 @@ pub(crate) fn sync_pending(sweep: &mut Sweep, captured: CaptureSummary) -> Resul
     // matters is whether the text changed. The sweep is handed in rather than
     // built here so its "this file has not changed" cache survives a watch
     // cycle.
-    let memory = sweep.memory.run(
-        &capture_transport(config, credential, &token, expires_at.as_deref()),
-        &paths.home,
-        &archived_workspaces(&api, &paths.home),
-        &config.machine_id,
-        &Utc::now().to_rfc3339(),
-    );
+    let memory = match &mut sweep.memory {
+        Some(memory) => memory.run(
+            &capture_transport(config, credential, &token, expires_at.as_deref()),
+            &paths.home,
+            &archived_workspaces(&api, &paths.home),
+            &config.machine_id,
+            &Utc::now().to_rfc3339(),
+        ),
+        None => Default::default(),
+    };
     let disk = check_space(
         &paths.data_dir,
         crate::capture_policy::space_floor(config),

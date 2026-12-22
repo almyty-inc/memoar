@@ -25,6 +25,10 @@ pub struct SyncArgs {
     /// keeps a setting.
     #[arg(long, value_name = "WHEN")]
     pub since: Option<String>,
+    /// One-time backfill of sessions only from these enabled sources. Repeatable.
+    /// Skips instruction files and refuses a queue with unrelated pending uploads.
+    #[arg(long = "session-source", value_name = "ID", conflicts_with = "watch")]
+    pub session_sources: Vec<String>,
     /// Uploads in flight at once.
     #[arg(long, default_value_t = 4, value_parser = clap::value_parser!(u16).range(1..=16))]
     pub workers: u16,
@@ -43,6 +47,7 @@ impl Default for SyncArgs {
             max_cycles: 0,
             plan: false,
             since: None,
+            session_sources: Vec::new(),
             workers: 4,
             uploads_per_minute: 280,
         }

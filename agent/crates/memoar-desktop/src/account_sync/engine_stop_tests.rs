@@ -202,3 +202,42 @@ fn a_paused_or_disconnected_service_is_not_due() {
     state.paused = true;
     assert!(!state.due(now));
 }
+
+#[test]
+fn a_capped_incremental_pass_revisits_the_next_page_after_restart() {
+    let mut fake = Fake::default();
+    signed_in(&mut fake);
+    chatgpt_list(&mut fake, 0, &[("c3", "3"), ("c2", "2")], 3);
+    chatgpt_list(&mut fake, 2, &[("c1", "1")], 3);
+    for id in ["c1", "c2", "c3"] {
+        chatgpt_conversation(&mut fake, id);
+    }
+    let mut state = connected();
+    state.backfilled = true;
+    let limits = Limits {
+        daily_cap: 2,
+        ..Limits::default()
+    };
+
+    let (first, _) = pass(&mut fake, &mut state, &FakeClock::at(5), limits);
+    assert_eq!(first.fetched, 2);
+    assert_eq!(state.health, Health::Capped);
+
+    let saved = serde_json::to_vec(&state).unwrap();
+    let mut resumed = serde_json::from_slice(&saved).unwrap();
+    let (_, kept) = pass(&mut fake, &mut resumed, &FakeClock::at(6), limits);
+    assert_eq!(kept.stored.len(), 1);
+    assert_eq!(kept.stored[0].0, "c1");
+    assert!(resumed.backfilled);
+    assert_eq!(resumed.health, Health::Ok);
+}
+
+#[test]
+fn old_backfill_flags_require_one_full_listing_but_keep_the_stamps() {
+    let state: SyncState = serde_json::from_value(json!({
+        "connected": true, "backfilled": true, "known": {"c2": "2"}
+    }))
+    .unwrap();
+    assert!(!state.backfilled);
+    assert_eq!(state.known["c2"], "2");
+}

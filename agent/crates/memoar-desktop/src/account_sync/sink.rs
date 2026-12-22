@@ -33,6 +33,27 @@ impl QueueSink {
         }
     }
 
+    /// Account listings report only changed chats. Reapply a stronger path
+    /// mask to eligible cached files without requesting them from the service.
+    pub(super) fn refresh_masks(
+        &mut self,
+        info: &ServiceInfo,
+        state: &SyncState,
+    ) -> Result<(), String> {
+        let masks = self.redaction;
+        if !masks.home_paths || state.known.is_empty() {
+            return Ok(());
+        }
+        let dir = self.dir.conversations();
+        let queue = self.queue()?;
+        for id in state.known.keys() {
+            queue
+                .refresh_masked_file(info.source, &dir.join(file_name(id)), masks)
+                .map_err(|error| error.to_string())?;
+        }
+        Ok(())
+    }
+
     fn queue(&mut self) -> Result<&OfflineQueue, String> {
         if self.queue.is_none() {
             let opened = OfflineQueue::open(&self.queue_file).map_err(|error| error.to_string())?;

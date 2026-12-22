@@ -40,13 +40,19 @@ impl Default for Limits {
 
 impl Limits {
     /// How long to wait after the `strikes`-th throttle in a row, or what the
-    /// service asked for when it said, within the cap either way.
+    /// service requested when that wait is longer than our minimum.
     #[must_use]
     pub fn wait_after(&self, strikes: u32, asked: Option<Duration>) -> Duration {
         let doubled = self
             .backoff
             .saturating_mul(1_u32 << strikes.saturating_sub(1).min(16));
-        asked.unwrap_or(doubled).min(self.max_backoff)
+        // A short Retry-After on every pass can cause a large history to
+        // be listed again every minute. Give repeated throttles a full rest.
+        match asked {
+            Some(wait) if strikes > 1 => wait.max(self.backoff),
+            Some(wait) => wait,
+            None => doubled.min(self.max_backoff),
+        }
     }
 }
 
@@ -174,7 +180,11 @@ mod tests {
         );
         assert_eq!(
             limits.wait_after(1, Some(Duration::from_secs(10 * 24 * 3600))),
-            limits.max_backoff
+            Duration::from_secs(10 * 24 * 3600)
+        );
+        assert_eq!(
+            limits.wait_after(2, Some(Duration::from_secs(2))),
+            limits.backoff
         );
     }
 }

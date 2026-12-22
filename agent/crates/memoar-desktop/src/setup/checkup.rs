@@ -95,7 +95,7 @@ fn words(name: &str) -> (&'static str, &'static str) {
         ),
         "background_capture" => (
             "Capture keeps running",
-            "Keep this app open, and turn on Start at login in its menu.",
+            "Turn on Open Memoar at login in Settings.",
         ),
         "api_reachable" => (
             "The archive answers",

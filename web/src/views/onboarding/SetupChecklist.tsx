@@ -39,8 +39,12 @@ export function SetupChecklist({ progress, version, preferred, login, connectorC
             <span className="prompt" aria-hidden="true">$</span><code>{login}</code><CopyButton value={login} label="Copy sign-in command" />
           </div>
           <p className="meta">
-            It reads {connectorCount === null ? 'the session stores your coding agents already write' : `${connectorCount} agents' session stores`}, plus the instruction files they read. Nothing else.
-            {' '}After signing in it offers to keep capturing in the background. To set that up later, run <code>npx memoar service install</code>.
+            Memoar reads {connectorCount === null ? 'the session stores your coding agents already write' : `${connectorCount} agents' session stores`} and their instruction files.
+            {' '}The CLI offers background sync at sign-in. To review sources first, decline and run <code>npx memoar sources list</code>.
+            {' '}Start background sync later with <code>npx memoar service install</code>.
+          </p>
+          <p className="meta">
+            For ChatGPT or Claude conversations, open Chat accounts in the desktop app and connect each account you want to sync.
           </p>
         </>
       ),

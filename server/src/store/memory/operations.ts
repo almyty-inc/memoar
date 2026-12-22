@@ -3,6 +3,7 @@ import { uuidV7 } from "../../ids.js";
 import type { TenantContext } from "../context.js";
 import type { ArtifactStore, JobStore, MachineStore, RetentionStore, SettingsStore } from "../interfaces.js";
 import {
+  verifiedPathMask,
   DEFAULT_TENANT_SETTINGS,
   defaultDistillationSettings,
   type DistillationSettings,
@@ -25,9 +26,20 @@ export class MemoryArtifactStore implements ArtifactStore {
     return true;
   }
 
+  async maskArtifactPaths(context: TenantContext, paths: ReadonlyMap<string, ReadonlySet<string>>): Promise<void> {
+    for (const [sha, offered] of paths) {
+      const row = this.tables.artifacts.get(key(context.tenantId, sha));
+      if (!row) continue;
+      const masked = verifiedPathMask(row.sourcePath, offered);
+      if (masked) row.sourcePath = masked;
+    }
+  }
+
   async updateRawArtifact(context: TenantContext, artifact: RawArtifactRecord): Promise<void> {
     if (artifact.tenantId !== context.tenantId) throw new Error("tenant_mismatch");
-    this.tables.artifacts.set(key(context.tenantId, artifact.sha256), copy(artifact));
+    const id = key(context.tenantId, artifact.sha256);
+    const current = this.tables.artifacts.get(id);
+    this.tables.artifacts.set(id, copy({ ...artifact, sourcePath: current ? current.sourcePath : artifact.sourcePath }));
   }
 
   async getRawArtifact(context: TenantContext, sha256: string): Promise<RawArtifactRecord | null> {

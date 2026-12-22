@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ArchivedSession, RedactionStatus, TenantContext } from "../src/archive-store.js";
 import { DevArchiveStore } from "../src/dev-archive-store.js";
+import { likePattern } from "../src/store/postgres/runner.js";
 import { TEST_CONTEXT, TEST_SESSION } from "./fixtures/archive.js";
 import {
   DeterministicLexicalBackend,
@@ -10,6 +11,11 @@ import {
   type SearchCandidate,
   type SemanticSearchProvider,
 } from "../src/search.js";
+
+it("treats masked paths, percentages and Windows separators as literal search text", () => {
+  expect(likePattern("/home/[REDACTED_USER]/100%")).toBe("%/home/[REDACTED\\_USER]/100\\%%");
+  expect(likePattern("C:\\src\\test")).toBe("%C:\\\\src\\\\test%");
+});
 
 const CLOCK = (): Date => new Date("2026-08-18T00:00:00.000Z");
 

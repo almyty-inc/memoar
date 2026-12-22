@@ -29,7 +29,7 @@ export const CORE_TOOLS: readonly Tool[] = [
         mode: { enum: ["hybrid", "lexical", "semantic"] },
         limit: { type: "integer", minimum: 1, maximum: 50, description: `Default ${DEFAULT_SEARCH_LIMIT}.` },
         agent: { type: "string", maxLength: 100, description: "Capture tool, e.g. claude-code or codex. From list_sessions or the aggregations this tool returns." },
-        workspace: { type: "string", maxLength: 4_096, description: "Exact workspace path." },
+        workspace: { type: "string", maxLength: 4_096, description: "Case-insensitive workspace path fragment. For one exact project, compare each returned workspace with the full path." },
         from: { type: "string", format: "date-time" },
         to: { type: "string", format: "date-time" },
         teamId: { type: "string", format: "uuid", description: "A team you belong to. Present, this reads that team's shared archive — teammates' sessions widened to it — instead of your own." },

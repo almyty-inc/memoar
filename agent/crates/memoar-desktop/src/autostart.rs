@@ -1,11 +1,11 @@
-//! "Start at login": the app itself, started by the desktop's own mechanism.
+//! "Open Memoar at login": the app itself, started by the desktop's own mechanism.
 //!
 //! A LaunchAgent on macOS, an XDG autostart entry on Linux and the `Run` key
 //! on Windows. Each only starts the app at the next login. Nothing is started
 //! now, so turning it on never runs a second copy beside this one.
 //!
 //! The CLI's `memoar service` is a different program with its own definition,
-//! and the app does not install or remove it. The tray says when it is there.
+//! and the app does not install or remove it. Settings says when it is there.
 
 use std::path::Path;
 #[cfg(not(target_os = "windows"))]

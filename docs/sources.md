@@ -93,6 +93,12 @@ to choose the parser version (`server/src/ingest/format-detection.ts`).
 `server/test/format-detection.test.ts` runs every contract fixture through
 that path with the bare tool name and requires its own version.
 
+## Connected chat accounts
+
+The desktop app can sync **ChatGPT** (`chatgpt-web`) and **Claude**
+(`claude-web`) after you connect each account. [Account sync](account-sync.md)
+explains how to pause a service, disconnect it and check what stays on disk.
+
 ## Imported, not captured
 
 These arrive as a file somebody uploads, so no agent looks for them:
@@ -120,5 +126,8 @@ beneath a pattern's fixed prefix without applying the pattern.
 The server scans every upload for secrets and records what it found as redaction
 masks on the session; the review before sharing lists exactly those findings.
 
-The agent can additionally mask before upload, with three switches: `secrets`,
-`emailAddresses` and `homePaths`. They are off unless configured.
+The desktop app turns on secret masking at first sign-in. Email addresses and
+home paths remain visible unless you enable those options. A fresh CLI login
+leaves all three off unless you pass `--redact-secrets`,
+`--redact-email-addresses` or `--redact-home-paths`. Check the desktop Privacy
+settings or run `memoar redaction` before syncing. Changes apply to future uploads.

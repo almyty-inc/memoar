@@ -16,7 +16,7 @@ pub(super) fn page(ctl: Controller) -> impl IntoElement {
     frame(
         ctl,
         "Privacy",
-        "memoar masks these before anything is uploaded. A change applies from the next capture. What is already uploaded stays as it is.",
+        "Masks apply to new captures, including chat imports and uploaded file paths. Local originals stay on this computer. Changing a mask does not erase older uploads.",
         view().child(masks(ctl)).child(maybe(12.0, move || {
             ctl.notice.get().map(|notice| note(move || notice.clone()))
         })),

@@ -78,15 +78,24 @@ dump="$out/memoar-$label.dump"
 # Custom format: compressed, and restorable selectively by pg_restore. --clean
 # is deliberately absent — dropping objects belongs to the restore, where the
 # operator has said which database they mean.
-pg_dump --format=custom --no-owner --no-privileges --file="$dump" "$url"
+# Stage both files on the destination volume. Only completed dumps have
+# names that the retention job can see.
+tmp=$(mktemp "$out/.memoar-backup.XXXXXXXX")
+trap 'rm -f "$tmp" "$tmp.sha256"' EXIT
+trap 'exit 1' HUP INT TERM
+pg_dump --format=custom --no-owner --no-privileges --file="$tmp" "$url"
+[ -s "$tmp" ] || { echo "backup.sh: empty dump" >&2; exit 1; }
 
-# A checksum beside the dump, so a restore can refuse a file that arrived
-# damaged rather than half-restoring an archive.
+# Capture the command status directly so a failed hash cannot be hidden
+# by a successful pipeline stage.
 if command -v sha256sum >/dev/null 2>&1; then
-  sha256sum "$dump" | awk '{print $1}' > "$dump.sha256"
+  sum=$(sha256sum < "$tmp")
 else
-  shasum -a 256 "$dump" | awk '{print $1}' > "$dump.sha256"
+  sum=$(shasum -a 256 < "$tmp")
 fi
-
-size=$(wc -c < "$dump" | tr -d ' ')
-printf '{"dump":"%s","bytes":%s,"sha256":"%s"}\n' "$dump" "$size" "$(cat "$dump.sha256")"
+digest=${sum%% *}
+printf '%s\n' "$digest" > "$tmp.sha256"
+size=$(wc -c < "$tmp" | tr -d ' ')
+mv "$tmp" "$dump"
+mv "$tmp.sha256" "$dump.sha256"
+printf '{"dump":"%s","bytes":%s,"sha256":"%s"}\n' "$dump" "$size" "$digest"

@@ -39,10 +39,13 @@ pub struct SyncState {
     pub paused: bool,
     /// Conversation id to the change stamp it was fetched at.
     pub known: BTreeMap<String, String>,
-    /// Every conversation the list named has been fetched once, so a pass can
-    /// stop listing at the first page with nothing new.
+    /// A completed pass allows early stopping at a known stamp. Older clients
+    /// kept "backfilled" true across incomplete passes. Ignore that flag once
+    /// on upgrade so a fresh listing can recover gaps using the saved stamps.
+    #[serde(rename = "listingComplete")]
     pub backfilled: bool,
     pub last_sync_at: Option<DateTime<Utc>>,
+    pub retry_at: Option<DateTime<Utc>>,
     pub health: Health,
     /// Throttled passes in a row, which doubles the wait each time.
     pub strikes: u32,

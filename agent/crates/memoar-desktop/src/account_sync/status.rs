@@ -18,13 +18,23 @@ pub fn phrase(state: &SyncState, now: DateTime<Utc>) -> String {
     match &state.health {
         Health::NeedsSignIn => "needs sign-in".to_owned(),
         Health::Throttled { until } if *until > now => {
-            "waiting, the service asked to slow down".to_owned()
+            format!(
+                "Rate limited · retry after {}",
+                until.with_timezone(&chrono::Local).format("%H:%M")
+            )
         }
         Health::Capped => "daily limit reached, continues tomorrow".to_owned(),
-        Health::Failed { .. } => "sync failed, retrying later".to_owned(),
+        Health::Failed { .. } => match state.retry_at {
+            Some(at) if at > now => format!(
+                "Sync interrupted · retry at {}",
+                at.with_timezone(&chrono::Local).format("%H:%M")
+            ),
+            _ => "sync failed, retrying later".to_owned(),
+        },
         Health::Ok | Health::Throttled { .. } => match state.last_sync_at {
             Some(at) => format!("synced {}", ago(&at.to_rfc3339(), now)),
-            None => "first sync pending".to_owned(),
+            None if state.known.is_empty() => "Starting import…".to_owned(),
+            None => "Import will resume automatically".to_owned(),
         },
     }
 }
@@ -104,10 +114,7 @@ mod tests {
         state.health = Health::Throttled {
             until: now() + chrono::Duration::minutes(3),
         };
-        assert_eq!(
-            phrase(&state, now()),
-            "waiting, the service asked to slow down"
-        );
+        assert!(phrase(&state, now()).starts_with("Rate limited · retry after "));
         state.health = Health::Capped;
         assert_eq!(
             phrase(&state, now()),
@@ -131,8 +138,16 @@ mod tests {
                 },
                 now()
             ),
-            "first sync pending"
+            "Starting import…"
         );
+    }
+
+    #[test]
+    fn an_interrupted_first_import_keeps_progress_visible() {
+        let mut state = synced(12);
+        state.last_sync_at = None;
+        state.health = Health::Throttled { until: now() };
+        assert_eq!(phrase(&state, now()), "Import will resume automatically");
     }
 
     #[test]

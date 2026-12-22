@@ -26,6 +26,7 @@ const RECEIVE_POLL: Duration = Duration::from_secs(1);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Route {
     Home,
+    ChatAccounts,
     Menu,
     Server,
     Agents,

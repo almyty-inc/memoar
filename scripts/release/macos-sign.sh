@@ -150,8 +150,12 @@ notarize() {
 
   # A bare Mach-O file cannot hold a ticket. Gatekeeper looks it up online.
   case "$path" in
-    *.app|*.dmg|*.pkg) xcrun stapler staple "$path" && xcrun stapler validate "$path"
-                       record "notarization: accepted and stapled (${id})" ;;
+    *.app|*.dmg|*.pkg)
+      # A failure on the left of && would escape errexit and record success.
+      xcrun stapler staple "$path"
+      xcrun stapler validate "$path"
+      record "notarization: accepted and stapled (${id})"
+      ;;
     *)                 record "notarization: accepted (${id}), ticket served online" ;;
   esac
 }

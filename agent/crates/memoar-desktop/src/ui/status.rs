@@ -223,7 +223,7 @@ fn footer(ctl: Controller) -> impl IntoElement {
             || false,
             || true,
             None,
-            move || ctl.accounts.open.set(true),
+            move || ctl.open(Route::ChatAccounts),
         ))
         .child(view().flex_1())
         .child(button(

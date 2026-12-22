@@ -304,3 +304,79 @@ fn redacting_a_json_line_leaves_it_parseable() {
         });
     }
 }
+
+#[test]
+fn email_mask_preserves_json_escapes_and_home_mask_covers_claude_slugs() {
+    let config = RedactionConfig {
+        email_addresses: true,
+        home_paths: true,
+        ..RedactionConfig::disabled()
+    };
+    for escape in [r"\n", r"\t", r"\r", r"\b", r"\f", r"\u000a", r"\\"] {
+        let line =
+            format!(r#"{{"text":"{escape}name@example.invalid /-Users-fixture-work/project"}}"#);
+        let masked = redact_bytes(line.as_bytes(), config);
+        let result = String::from_utf8(masked.bytes).unwrap();
+        serde_json::from_str::<serde_json::Value>(&result).unwrap();
+        assert!(result.contains(&format!("{escape}[REDACTED_EMAIL]")));
+        assert!(result.contains("/[REDACTED_PROJECT]/project"));
+        assert!(!result.contains("fixture"));
+    }
+}
+
+#[test]
+fn home_paths_inside_generated_filenames_and_encoded_urls_are_masked() {
+    let config = RedactionConfig {
+        home_paths: true,
+        ..RedactionConfig::disabled()
+    };
+    let input = b"tmp-Users-fixture-work file%2F-Users-fixture-work %2fUsers%2ffixture%2fwork";
+    let result = redact_bytes(input, config);
+    let text = String::from_utf8(result.bytes).unwrap();
+    assert!(!text.contains("fixture"));
+    assert_eq!(
+        redact_bytes(input, RedactionConfig::disabled()).bytes,
+        input
+    );
+    assert_eq!(result.replacements, 3);
+}
+
+#[test]
+fn stronger_path_mask_redeclares_unchanged_files_once_and_never_weakens_masks() {
+    let dir = tempfile::tempdir().unwrap();
+    let queue = OfflineQueue::open(&dir.path().join("queue.sqlite3")).unwrap();
+    let file = dir.path().join("conversation.json");
+    fs::write(&file, r#"{"mapping":{}}"#).unwrap();
+    let mut masks = RedactionConfig {
+        secrets: true,
+        email_addresses: true,
+        home_paths: false,
+    };
+    let original = queue
+        .enqueue_with_redaction("fixture", &file, masks)
+        .unwrap();
+    queue
+        .mark_synced(&original.sha256, &original.source_path)
+        .unwrap();
+    masks.home_paths = true;
+    masks.secrets = false;
+    assert!(!queue.refresh_masked_file("fixture", &file, masks).unwrap());
+    masks.secrets = true;
+    assert!(!queue.refresh_masked_file("other", &file, masks).unwrap());
+    assert!(queue.refresh_masked_file("fixture", &file, masks).unwrap());
+    let pending = queue.pending(10).unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].sha256, original.sha256);
+    assert!(
+        pending[0]
+            .upload_path()
+            .starts_with("/home/[REDACTED_USER]/")
+    );
+    assert!(!queue.refresh_masked_file("fixture", &file, masks).unwrap());
+    queue
+        .mark_synced(&original.sha256, &original.source_path)
+        .unwrap();
+    assert!(!queue.refresh_masked_file("fixture", &file, masks).unwrap());
+    fs::write(&file, "changed on disk").unwrap();
+    assert!(!queue.refresh_masked_file("fixture", &file, masks).unwrap());
+}

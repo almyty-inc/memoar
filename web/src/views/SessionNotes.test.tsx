@@ -51,6 +51,19 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('notes on a session', () => {
+  it('offers another attempt when annotations fail and keeps the transcript open', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(memoarApi, 'listAnnotations').mockRejectedValueOnce(new Error('offline'));
+    render(view());
+
+    const warning = await screen.findByRole('alert');
+    expect(warning).toHaveTextContent('Notes, tags and pins could not be loaded');
+    expect(screen.getByText('Which package manager?')).toBeInTheDocument();
+    await user.click(within(warning).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Whole session note')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('lists every note and summary in the panel with its author, and an unknown author as such', async () => {
     render(view());
     const panel = await screen.findByRole('region', { name: 'Notes' });

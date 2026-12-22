@@ -231,6 +231,14 @@ for (const implementation of implementations) {
       expect(await store.saveRawArtifact(alice, artifact(sha, []))).toBe(false);
       await store.updateRawArtifact(alice, { ...artifact(sha, [session.id]), status: "parsed" });
 
+      const masked = "/home/[REDACTED_USER]/" + createHash("sha256").update("contract").digest("hex") + "/a.jsonl";
+      const paths = new Map([[sha, new Set([masked])]]);
+      await store.maskArtifactPaths(bob, paths);
+      expect((await store.getRawArtifact(alice, sha))?.sourcePath).toBe("contract/a.jsonl");
+      await store.maskArtifactPaths(alice, paths);
+      await store.updateRawArtifact(alice, { ...artifact(sha, [session.id]), status: "parsed" });
+      expect((await store.getRawArtifact(alice, sha))?.sourcePath).toBe(masked);
+
       const loaded = await store.getRawArtifact(alice, sha);
       expect(loaded).not.toBeNull();
       expect(loaded!.sessionIds).toEqual([session.id]);

@@ -2,6 +2,10 @@
 
 Memoar needs the cloud service and one capture agent on each machine whose sessions should be archived.
 
+For the hosted service, [create an archive](https://app.memoar.dev/signup) and
+run `npx memoar login` or download the [desktop app](#the-desktop-application).
+For your own server, start below.
+
 ## Start the local service
 
 ```sh
@@ -274,7 +278,7 @@ sets up on a machine. Each page calls the CLI command named here:
 
 | Page | What it does | CLI |
 | --- | --- | --- |
-| Server | Shows the server and the web app "Open memoar" opens. Checks another server and switches to it through a browser sign-in. | `memoar login --endpoint` |
+| Server | Shows the server and the archive’s web address. Checks another server and switches to it through a browser sign-in. | `memoar login --endpoint` |
 | Connect your agents | Lists the agents memoar supports and which are on this computer. Connects or disconnects each one, or all found, after showing the files it changes. | `memoar integrate` |
 | Sources | Turns capture from each session store on or off. | `memoar sources` |
 | Privacy | Masks secrets, email addresses and home paths before upload. | `memoar redaction` |
@@ -290,7 +294,15 @@ While the app is open and signed in, it receives sessions sent to this
 computer. Only one listener runs per data directory: when `memoar listen` is
 already running in a terminal, the app says so and leaves the channel to it.
 
-"Open memoar" goes to memoar.dev's web app for the hosted server, and to the
+In the tray, **Open Memoar** brings the desktop window forward. The tray
+shows a single sync status. The window shows agent counts and Chat accounts
+shows each import’s progress.
+
+In **Settings**, turn on **Open Memoar at login** to sync in the background
+when you sign in to this computer. If the CLI service already handles sync,
+Settings shows that instead of offering a second startup option.
+
+**Open archive in browser** goes to memoar.dev's web app for the hosted server, and to the
 server's address without its `/v1` for one of your own. When the web
 application is served from somewhere else, as in the Compose stack where the
 API is on port 4000 and the web app on 5173, give its address at sign-in or on
@@ -427,6 +439,31 @@ memoar --json sync --plan       # the same, every project listed
 The plan reads file metadata and the first few kilobytes of a file where it
 needs the workspace. It queues nothing, uploads nothing and writes nothing to
 the data directory.
+
+For a one-time backfill of just Claude Code and Codex, choose the masks in
+**Settings → Privacy** or use the CLI. Each switch accepts `true` or `false`
+independently. The same settings apply to local sessions and connected chat
+accounts. Home path masking replaces the parent directory in upload headers
+and manifests with a stable identifier and masks paths in transcript text.
+Local originals stay on the computer.
+
+When a file is captured again, the archive can mask an earlier source path
+for the same file even if its contents are identical. A connected chat account
+checks unchanged cached downloads for a stronger path mask on its next sync.
+Earlier transcript contents are retained. Turning masking off does not restore
+a source path that the archive has already masked.
+
+```sh
+memoar redaction --secrets true --email-addresses true --home-paths true
+memoar sync --plan --session-source claude-code --session-source codex --since all
+memoar sync --session-source claude-code --session-source codex --since all
+```
+
+Repeat `--session-source` for each enabled source you want. This skips
+instruction files, keeps workspace exclusions and leaves the regular set of
+sources unchanged. Use it without `--watch`. If the queue contains unsent
+items from another source or with different masks, the command stops before
+uploading. Use a separate data directory for an isolated backfill.
 
 | What | How |
 |---|---|

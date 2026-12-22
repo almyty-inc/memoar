@@ -39,7 +39,9 @@ fn screen_of(ctl: Controller) -> Screen {
     } else {
         match ctl.status.get() {
             None => Screen::Loading,
-            Some(status) if status.signed_in && ctl.accounts.open.get() => Screen::ChatAccounts,
+            Some(status) if status.signed_in && ctl.route.get() == Route::ChatAccounts => {
+                Screen::ChatAccounts
+            }
             Some(status) if status.signed_in && ctl.route.get() == Route::Home => Screen::Status,
             Some(status) if status.signed_in => Screen::Settings,
             Some(_) => Screen::SignIn,

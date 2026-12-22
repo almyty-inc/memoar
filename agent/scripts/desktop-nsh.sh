@@ -5,13 +5,21 @@
 NSH_VERSION=0.2.0
 desktop_dir=$(CDPATH= cd -- "$(dirname -- "$0")/../crates/memoar-desktop" && pwd)
 
-# Installs `nsh` from crates.io unless the pinned version is already on PATH.
+# Use the pinned CLI even if another installation takes precedence on PATH.
+has_pinned_nsh() {
+  local version
+  version=$(nsh -V 2>/dev/null) || return 1
+  [[ "$version" == "nsh $NSH_VERSION" || "$version" == "nsh $NSH_VERSION "* ]]
+}
+
 ensure_nsh() {
-  if command -v nsh >/dev/null 2>&1 && nsh -V 2>/dev/null | grep -q "^nsh $NSH_VERSION"; then
-    return
-  fi
+  if has_pinned_nsh; then return 0; fi
+  local root=${CARGO_INSTALL_ROOT:-${CARGO_HOME:-"$HOME/.cargo"}}
+  export PATH="$root/bin:$PATH"
+  if has_pinned_nsh; then return 0; fi
   echo "memoar desktop: installing nsh $NSH_VERSION" >&2
-  cargo install nsh-cli --version "$NSH_VERSION" --locked
+  cargo install nsh-cli --version "$NSH_VERSION" --locked --root "$root"
+  has_pinned_nsh || { echo "memoar desktop: nsh $NSH_VERSION is unavailable" >&2; return 1; }
 }
 
 # The desktop this runs on, as `nsh package --target` names it.

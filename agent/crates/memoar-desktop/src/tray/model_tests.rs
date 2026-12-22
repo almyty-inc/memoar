@@ -37,8 +37,7 @@ fn snapshot(status: Status, mode: Mode) -> Snapshot {
         can_capture: matches!(mode, Mode::Capturing | Mode::Paused),
         has_web_app: true,
         now: now(),
-        login: Login::Off,
-        accounts: Vec::new(),
+        chat_status: None,
     }
 }
 
@@ -69,10 +68,7 @@ fn an_idle_machine_is_up_to_date_and_says_when_it_synced() {
     let state = snapshot(signed_in(), Mode::Capturing);
     assert_eq!(
         line(&state),
-        (
-            Glyph::UpToDate,
-            "Up to date · synced 2 minutes ago".to_owned()
-        )
+        (Glyph::UpToDate, "Synced 2 minutes ago".to_owned())
     );
 }
 
@@ -141,25 +137,33 @@ fn loading_and_low_disk_have_their_own_lines() {
 }
 
 #[test]
-fn the_menu_lists_each_agent_and_every_control() {
+fn the_menu_has_one_status_and_distinct_app_and_browser_actions() {
     let view = view(&snapshot(signed_in(), Mode::Capturing));
 
     assert_eq!(
-        view.entries[..3],
+        view.entries[..4],
         [
-            Entry::Info("Up to date · synced 2 minutes ago".to_owned()),
-            Entry::Info("Claude Code · 117 sessions".to_owned()),
-            Entry::Info("Codex CLI · 47 sessions".to_owned()),
+            Entry::Info("Synced 2 minutes ago".to_owned()),
+            Entry::Separator,
+            item("Open Memoar", Action::ShowWindow, true),
+            item("Open archive in browser", Action::OpenWebApp, true),
         ]
     );
-    assert_eq!(view.tooltip, "memoar: Up to date · synced 2 minutes ago");
+    assert_eq!(
+        view.entries
+            .iter()
+            .filter(|e| matches!(e, Entry::Info(_)))
+            .count(),
+        1
+    );
+    assert_eq!(view.tooltip, "memoar: Synced 2 minutes ago");
     for action in Action::ALL {
         let entry = find(&view, action);
         assert!(enabled(&entry), "{action:?} should be available");
     }
     assert_eq!(
         view.entries.last(),
-        Some(&item("Quit memoar", Action::Quit, true))
+        Some(&item("Quit Memoar", Action::Quit, true))
     );
 }
 
@@ -197,65 +201,38 @@ fn a_signed_out_machine_can_only_show_the_window_and_quit() {
 }
 
 #[test]
-fn agents_found_but_not_captured_are_named() {
+fn finding_new_sources_does_not_change_the_menu() {
     let mut status = signed_in();
+    let before = view(&snapshot(status.clone(), Mode::Capturing));
     status.agents.clear();
-    let view = view(&snapshot(status, Mode::Capturing));
-    assert_eq!(
-        view.entries[1],
-        Entry::Info("Found Claude Code, Codex CLI, nothing captured yet".to_owned())
-    );
+    assert_eq!(before, view(&snapshot(status, Mode::Capturing)));
 }
 
 #[test]
-fn the_cli_service_holds_start_at_login() {
-    let mut status = signed_in();
-    status.cli_service = true;
-    let mut state = snapshot(status, Mode::Capturing);
-    let view_off = view(&state);
-    assert!(!enabled(&find(&view_off, Action::ToggleStartAtLogin)));
-    assert!(view_off.entries.contains(&Entry::Info(
-        "The memoar service already syncs at login".to_owned()
-    )));
-
-    // Both set up: it can still be turned off.
-    state.login = Login::On;
-    assert_eq!(
-        find(&view(&state), Action::ToggleStartAtLogin),
-        Entry::Check {
-            label: "Start at login".to_owned(),
-            action: Action::ToggleStartAtLogin,
-            checked: true,
-            enabled: true,
-        }
-    );
-}
-
-#[test]
-fn start_at_login_waits_for_its_first_read() {
+fn login_preferences_do_not_appear_in_the_tray() {
     let mut state = snapshot(signed_in(), Mode::Capturing);
-    state.login = Login::Unknown;
-    assert!(!enabled(&find(&view(&state), Action::ToggleStartAtLogin)));
-}
-
-#[test]
-fn each_connected_chat_account_has_its_line() {
-    let mut state = snapshot(signed_in(), Mode::Capturing);
-    state.accounts = vec![
-        "ChatGPT · synced 5 minutes ago · 1,204 chats".to_owned(),
-        "Claude · needs sign-in".to_owned(),
-    ];
-    let entries = view(&state).entries;
-    for line in &state.accounts {
-        assert!(entries.contains(&Entry::Info(line.clone())), "{line}");
-    }
-    // Signed out of the archive, the menu says only that.
-    state.status = Some(Status::default());
+    let before = view(&state);
+    state.status.as_mut().unwrap().cli_service = true;
+    assert_eq!(view(&state), before);
     assert!(
-        !view(&state)
+        !before
             .entries
-            .contains(&Entry::Info(state.accounts[1].clone()))
+            .iter()
+            .any(|e| matches!(e, Entry::Check { .. }))
     );
+}
+
+#[test]
+fn chat_activity_replaces_the_idle_status_without_extra_rows() {
+    let mut state = snapshot(signed_in(), Mode::Capturing);
+    let len = view(&state).entries.len();
+    state.chat_status = Some((Glyph::Syncing, "Importing chats"));
+    assert_eq!(view(&state).entries.len(), len);
+    assert_eq!(line(&state), (Glyph::Syncing, "Importing chats".to_owned()));
+    state.chat_status = Some((Glyph::Attention, "Chat sign-in required"));
+    assert_eq!(line(&state).0, Glyph::Attention);
+    state.mode = Mode::SignedOut;
+    assert_eq!(line(&state).1, "Signed out");
 }
 
 #[test]

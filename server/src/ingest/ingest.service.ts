@@ -96,7 +96,7 @@ export class IngestService {
     return { missing: hashes.filter((hash) => !present.has(hash)) };
   }
 
-  async manifest(context: TenantContext, manifest: { machineId: string; batchId: string; artifacts: { sha256: string }[] }): Promise<Record<string, unknown>> {
+  async manifest(context: TenantContext, manifest: { machineId: string; batchId: string; artifacts: { sha256: string; sourcePath?: string }[] }): Promise<Record<string, unknown>> {
     const present = await this.store.listArtifactHashes(context, manifest.artifacts.map((artifact) => artifact.sha256));
     const missing = [...new Set(manifest.artifacts.map((artifact) => artifact.sha256).filter((sha256) => !present.has(sha256)))];
     if (missing.length) {
@@ -108,6 +108,16 @@ export class IngestService {
         missing,
       });
     }
+    // Delta skips the PUT for identical bytes. A new mask still belongs
+    // on the stored path, including when several paths share the same bytes.
+    const masks = new Map<string, Set<string>>();
+    for (const { sha256, sourcePath } of manifest.artifacts) {
+      if (!sourcePath?.startsWith("/home/[REDACTED_USER]/")) continue;
+      const offered = masks.get(sha256) ?? new Set<string>();
+      offered.add(sourcePath);
+      masks.set(sha256, offered);
+    }
+    if (masks.size) await this.store.maskArtifactPaths(context, masks);
     // Counted rather than assumed. The queue is keyed by (tenant, parse, sha),
     // so a manifest listing one artifact twice — which the agent does when two
     // watched paths resolve to the same file — only ever produced one job, and

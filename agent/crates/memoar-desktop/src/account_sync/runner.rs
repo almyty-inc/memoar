@@ -30,7 +30,14 @@ pub struct AccountSync {
 #[must_use]
 pub fn scheduled(state: &SyncState, now: DateTime<Utc>) -> bool {
     let interval = chrono::Duration::from_std(PASS_INTERVAL).unwrap_or(chrono::Duration::MAX);
-    state.due(now) && state.last_sync_at.is_none_or(|at| now - at >= interval)
+    if !state.due(now) {
+        return false;
+    }
+    match state.health {
+        Health::Failed { .. } => state.retry_at.is_none_or(|at| now >= at),
+        Health::Throttled { .. } => true,
+        _ => state.last_sync_at.is_none_or(|at| now - at >= interval),
+    }
 }
 
 impl AccountSync {
@@ -57,6 +64,32 @@ impl AccountSync {
     #[must_use]
     pub fn state(&self, id: &str) -> SyncState {
         self.dir(id).load()
+    }
+
+    /// Count only chats in this connection's checkpoint. Older versions of
+    /// the same chat and files from a previous connection do not add to it.
+    pub(crate) fn uploaded(&self, id: &str) -> Option<usize> {
+        let state = self.state(id);
+        if !state.connected || state.known.is_empty() {
+            return None;
+        }
+        let file = self.data_dir.join("queue.sqlite3");
+        if !file.is_file() {
+            return None;
+        }
+        let queue = memoar_daemon::OfflineQueue::open(&file).ok()?;
+        let paths = queue.uploaded_paths(by_id(id)?.info().source).ok()?;
+        let dir = self.dir(id).conversations();
+        Some(
+            state
+                .known
+                .keys()
+                .filter(|key| {
+                    let path = dir.join(super::sink::file_name(key));
+                    paths.contains(path.to_string_lossy().as_ref())
+                })
+                .count(),
+        )
     }
 
     fn save(&self, id: &str, state: &SyncState) -> Result<(), String> {
@@ -137,7 +170,8 @@ impl AccountSync {
         let (Some(service), Ok(host)) = (by_id(id), self.host()) else {
             return (state, Outcome::default());
         };
-        if !state.connected || state.paused || state.health == Health::NeedsSignIn {
+        // A manual sync skips the regular interval, but must respect backoff.
+        if !state.due(Utc::now()) {
             return (state, Outcome::default());
         }
         let _turn = self
@@ -146,8 +180,19 @@ impl AccountSync {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         // Read again under the lock: a pass that just ended changed it.
         let mut state = self.state(id);
+        if !state.due(Utc::now()) {
+            return (state, Outcome::default());
+        }
         let mut transport = WebTransport::new(host.clone(), self.site(service));
         let mut sink = QueueSink::new(&self.data_dir, id, configured_redaction(&self.config_dir));
+        if sink.refresh_masks(service.info(), &state).is_err() {
+            state.health = Health::Failed {
+                message:
+                    "Could not apply privacy settings to cached chats. Check available disk space."
+                        .to_owned(),
+            };
+            return (state, Outcome::default());
+        }
         let outcome = engine::run(
             service,
             &mut transport,
@@ -207,8 +252,33 @@ mod tests {
         assert!(!scheduled(&state, now));
         state.last_sync_at = Some(now - chrono::Duration::hours(1));
         assert!(scheduled(&state, now));
+        state.health = Health::Failed {
+            message: "offline".to_owned(),
+        };
+        state.retry_at = Some(now + chrono::Duration::minutes(5));
+        assert!(!scheduled(&state, now));
+        assert!(scheduled(&state, now + chrono::Duration::minutes(5)));
         state.health = Health::NeedsSignIn;
         assert!(!scheduled(&state, now));
+    }
+
+    #[test]
+    fn manual_sync_waits_out_provider_backoff_and_the_daily_cap() {
+        let now = Utc::now();
+        let mut state = SyncState {
+            connected: true,
+            day: Some(now.date_naive()),
+            last_sync_at: Some(now),
+            health: Health::Throttled {
+                until: now + chrono::Duration::minutes(1),
+            },
+            ..SyncState::default()
+        };
+        assert!(!state.due(now));
+        assert!(state.due(now + chrono::Duration::minutes(1)));
+        state.health = Health::Capped;
+        assert!(!state.due(now));
+        assert!(state.due(now + chrono::Duration::days(1)));
     }
 
     #[test]

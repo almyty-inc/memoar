@@ -36,6 +36,7 @@ jobs:
       - run: npm ci
       - run: make contracts-check
       - run: node scripts/check-version-pins.mjs
+      - run: bash scripts/release/macos-sign.test.sh
       - run: npm run lint
       # Fails on any advisory at moderate or above that nobody has looked at.
       # One that has been read and decided about can be acknowledged in writing,

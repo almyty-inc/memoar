@@ -12,7 +12,7 @@ use super::controls::button;
 use super::look::look;
 use super::page::page_with;
 use super::style::{BASE, SMALL, below, maybe, note, row, title};
-use crate::account_sync::control::{Accounts, ServiceView};
+use crate::account_sync::control::{Accounts, Activity, ServiceView};
 use crate::account_sync::state::Health;
 use crate::account_sync::status;
 use crate::controller::Controller;
@@ -32,9 +32,8 @@ fn id_for(what: &str, service: &str) -> &'static str {
     })
 }
 
-const INTRO: &str = "Sync conversations from your own chat accounts. You sign in to each \
-service in its own window, and memoar reads your history there, a few requests a minute, \
-then uploads it with this machine's sessions.";
+const INTRO: &str = "Sign in and complete any verification in the window that opens. \
+It closes automatically once connected. Memoar then imports your chats into your archive.";
 const UNAVAILABLE: &str =
     "Signing in needs macOS 14 or later, WebView2 on Windows, or WebKitGTK 6 on Linux.";
 
@@ -52,6 +51,15 @@ pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
             dynamic(move || {
                 let mut list = view();
                 for (index, service) in accounts.views.get().into_iter().enumerate() {
+                    if service.activity == Activity::Idle
+                        && matches!(
+                            service.state.health,
+                            Health::Throttled { .. } | Health::Capped | Health::Failed { .. }
+                        )
+                    {
+                        // Refresh the action when the wait expires, even if no pass has run.
+                        let _ = ctl.now.get();
+                    }
                     list = list.child(entry(accounts, index == 0, service, fetched.clone()));
                 }
                 list.into_element()
@@ -70,7 +78,7 @@ pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
         || false,
         || true,
         None,
-        move || accounts.open.set(false),
+        move || ctl.open(crate::setup_ctl::Route::Home),
     ));
     page_with(body, footer)
 }
@@ -82,9 +90,21 @@ fn entry(
     fetched: Rc<dyn Fn()>,
 ) -> impl IntoElement {
     let l = look();
-    let line = status::phrase(&service.state, chrono::Utc::now());
+    let line = match service.activity {
+        Activity::SigningIn => "Waiting for sign-in…".to_owned(),
+        Activity::Importing => "Connected · Importing chats…".to_owned(),
+        Activity::Updating => "Updating…".to_owned(),
+        Activity::Idle => status::phrase(&service.state, chrono::Utc::now()),
+    };
     let count = status::chats(service.state.known.len()).filter(|_| service.state.connected);
-    let words = count.map_or(line.clone(), |count| format!("{line} · {count}"));
+    let words = match (count, service.uploaded) {
+        (Some(count), Some(sent)) => format!(
+            "{count} saved · {} uploaded\n{line}",
+            sent.min(service.state.known.len())
+        ),
+        (Some(count), None) => format!("{line} · {count}"),
+        _ => line,
+    };
     let about = view()
         .flex_1()
         .gap(px(2.0))
@@ -107,13 +127,23 @@ fn entry(
             .text_size(px(SMALL))
             .text_color(l.text_2),
         )
+        .children(service.result.as_ref().map(|message| {
+            text(message.clone())
+                .test_id(id_for("sync-result", service.id))
+                .text_size(px(SMALL))
+                .text_color(l.text_2)
+        }))
         .children(match &service.state.health {
-            Health::Failed { message } if service.state.connected => Some(
-                text(message.clone())
-                    .test_id(id_for("account-error", service.id))
-                    .text_size(px(SMALL))
-                    .text_color(l.warning),
-            ),
+            Health::Failed { message }
+                if service.state.connected && service.activity == Activity::Idle =>
+            {
+                Some(
+                    text(message.clone())
+                        .test_id(id_for("account-error", service.id))
+                        .text_size(px(SMALL))
+                        .text_color(l.warning),
+                )
+            }
             _ => None,
         });
     row(first)
@@ -125,7 +155,8 @@ fn entry(
 
 fn actions(accounts: Accounts, service: &ServiceView, fetched: Rc<dyn Fn()>) -> impl IntoElement {
     let id = service.id;
-    let idle = !service.busy;
+    let idle = service.activity == Activity::Idle;
+    let syncing = service.activity == Activity::Importing;
     let available = accounts.available();
     let mut buttons = view().flex_row().gap(px(8.0));
     if !service.state.connected {
@@ -150,12 +181,20 @@ fn actions(accounts: Accounts, service: &ServiceView, fetched: Rc<dyn Fn()>) -> 
         ));
     } else {
         let paused = service.state.paused;
+        let waiting = !paused && !service.state.due(chrono::Utc::now());
+        let label = if syncing {
+            "Syncing…"
+        } else if waiting {
+            "Waiting…"
+        } else {
+            "Sync now"
+        };
         buttons = buttons
             .child(button(
-                || "Sync now".to_owned(),
+                move || label.to_owned(),
                 id_for("sync", id),
                 || false,
-                move || idle && !paused && available,
+                move || idle && !paused && !waiting && available,
                 None,
                 move || accounts.sync_now(id, fetched.clone()),
             ))

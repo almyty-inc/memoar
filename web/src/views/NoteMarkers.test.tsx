@@ -44,6 +44,24 @@ describe('note markers on lists', () => {
 });
 
 describe('the all-notes view', () => {
+  it('distinguishes unavailable notes from an empty archive and retries', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(memoarApi, 'listMemory').mockResolvedValue({ items: [] });
+    vi.spyOn(memoarApi, 'sessionFacets').mockResolvedValue({ sources: [], workspaces: [] });
+    vi.spyOn(memoarApi, 'listMemoryFacts')
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue({ items: [fact('A recovered note', {})] });
+    render(<MemoryView />);
+
+    const warning = await screen.findByRole('alert');
+    expect(warning).toHaveTextContent('Notes and facts could not be loaded');
+    expect(screen.queryByText('Nothing in memory yet')).toBeNull();
+    expect(screen.queryByText(/0 facts/u)).toBeNull();
+    await user.click(within(warning).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('A recovered note')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('lists every note kind with its author, and filters by author', async () => {
     const user = userEvent.setup();
     vi.spyOn(memoarApi, 'listMemory').mockResolvedValue({ items: [] });

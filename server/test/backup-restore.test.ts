@@ -140,9 +140,30 @@ suite("backing up and restoring the archive", () => {
       .toThrow(/does not match its checksum/u);
   }, 300_000);
 
-  it("takes backups on a schedule and prunes to a bounded number", async () => {
-    // backup.sh is the mechanism; this is the protection. A dump nobody takes
-    // is exactly as useful as one nobody restores.
+  it("does not publish a dump when pg_dump fails after opening the file", () => {
+    const dir = "/tmp/memoar-interrupted";
+    shellInContainer(`
+      mkdir -p ${dir}/bin
+      cat > ${dir}/bin/pg_dump <<'SH'
+#!/bin/sh
+if [ "$1" = --version ]; then echo 'pg_dump (PostgreSQL) 16.0'; exit 0; fi
+for arg in "$@"; do
+  case "$arg" in
+    --file=*) printf partial > "\${arg#--file=}" && echo 'simulated dump failure' >&2 ;;
+  esac
+done
+exit 1
+SH
+      chmod +x ${dir}/bin/pg_dump
+    `);
+    expect(() => execFileSync("docker", [
+      "exec", FIXTURE.container, "sh", "-c",
+      `PATH=${dir}/bin:$PATH sh /tmp/backup.sh --url '${URL_IN_CONTAINER}' --out ${dir} --label failed`,
+    ], { stdio: "pipe" })).toThrow(/simulated dump failure/u);
+    expect(shellInContainer(`ls -A ${dir}`).trim()).toBe("bin");
+  });
+
+  it("keeps three complete backups even with an interrupted dump in the directory", () => {
     const scheduled = "/tmp/memoar-scheduled";
     // At the paths the compose service mounts them at, because backup-cron.sh
     // runs `sh /backup.sh` and a test that put them somewhere else would prove
@@ -151,35 +172,32 @@ suite("backing up and restoring the archive", () => {
       execFileSync("docker", ["cp", resolve(process.cwd(), "..", "deploy", name), `${FIXTURE.container}:/${name}`]);
     }
 
-    // One second apart and keeping three, so the loop and the pruning are both
-    // observable inside a test rather than inferred from the code.
-    shellInContainer(
-      `mkdir -p ${scheduled} && MEMOAR_BACKUP_URL='${URL_IN_CONTAINER}' MEMOAR_BACKUP_DIR=${scheduled}` +
-      ` MEMOAR_BACKUP_INTERVAL_SECONDS=1 MEMOAR_BACKUP_KEEP=3 nohup sh /backup-cron.sh > ${scheduled}/log 2>&1 &`,
-    );
-    // Polled rather than slept for. A fixed wait is a guess about how fast a
-    // container dumps a database, and the guess is wrong on a machine that is
-    // busy running the rest of this suite.
-    const count = (): number => Number(shellInContainer(`ls -1 ${scheduled}/memoar-*.dump 2>/dev/null | wc -l`).trim());
-    const deadline = Date.now() + 90_000;
-    while (count() < 2 && Date.now() < deadline) {
-      await new Promise((done) => setTimeout(done, 1000));
-    }
-    // Two more intervals past the limit, so pruning has something to prune.
-    const pruneDeadline = Date.now() + 30_000;
-    while (count() <= 3 && Date.now() < pruneDeadline) {
-      await new Promise((done) => setTimeout(done, 1000));
-    }
-    // "[b]ackup" so the pattern does not match this shell's own command line:
-    // `pkill -f backup-cron.sh` could kill the `sh -c` running it, and the
-    // exec then failed the test at random.
-    shellInContainer("pkill -f '[b]ackup-cron.sh' || true");
-
-    const dumps = count();
-    expect(dumps, "the loop never produced a second backup").toBeGreaterThan(1);
-    expect(dumps, "old dumps must be pruned or the disk fills quietly").toBeLessThanOrEqual(3);
-
-    const log = shellInContainer(`cat ${scheduled}/log`);
+    // Stop at the sleep boundary after four complete cycles. A file count
+    // can briefly exceed KEEP between the dump and its corresponding prune.
+    const log = shellInContainer(`
+      mkdir -p ${scheduled}
+      MEMOAR_BACKUP_URL='${URL_IN_CONTAINER}'
+      MEMOAR_BACKUP_DIR=${scheduled}
+      MEMOAR_BACKUP_INTERVAL_SECONDS=1
+      MEMOAR_BACKUP_KEEP=3
+      cycles=0
+      sleep() {
+        cycles=$((cycles + 1))
+        if [ "$cycles" = 4 ]; then exit 0; fi
+        if [ "$cycles" = 3 ]; then
+          printf 'interrupted' > ${scheduled}/memoar-partial.dump
+        fi
+        command sleep "$@"
+      }
+      . /backup-cron.sh
+    `);
+    expect(log.match(/"message":"wrote /gu)).toHaveLength(4);
+    expect(log.match(/"message":"pruned /gu)).toHaveLength(1);
+    const files = shellInContainer(`ls -1 ${scheduled}`).trim().split("\n");
+    const checksums = files.filter((file) => file.endsWith(".dump.sha256"));
+    expect(checksums).toHaveLength(3);
+    for (const checksum of checksums) expect(files).toContain(checksum.slice(0, -7));
+    expect(files).toContain("memoar-partial.dump");
     expect(log, "failures have to be loud, or a stopped schedule is invisible").not.toContain('"level":"error"');
 
     // And the staleness check agrees a recent backup exists.

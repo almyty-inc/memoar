@@ -5,7 +5,7 @@ Account sync brings conversations from a person's own chat accounts into memoar 
 ## How it works
 
 1. The person opens **Chat accounts** in the desktop app and presses **Connect ChatGPT** or **Connect Claude**. A small native window opens with the platform's own web view (WKWebView on macOS 14 and later, WebView2 on Windows, WebKitGTK 6 on Linux) on the service's sign-in page. They sign in there with their own account, including a work or school sign-in that redirects through Microsoft Entra or Google, with MFA. Popups the identity provider opens get windows of their own in the same session.
-2. Every few seconds the app asks the service, from a hidden web view in that same session, whether the person is signed in. Once they are, the sign-in window closes and the first pass starts.
+2. Every few seconds the app asks the service, from a hidden web view in that same session, whether the person is signed in. Once they are, the sign-in window closes automatically. The Chat accounts page shows the import in progress. If a provider rejects the embedded browser, close the sign-in window and use another sign-in method supported by that account.
 3. A pass asks the endpoints the site's own UI asks: the list of conversations, newest change first, then each conversation whose change stamp differs from the one kept. The request runs as `fetch` inside the service's own page, in an isolated script world, so it carries the session's cookies as the site does. A token the site keeps in the page (ChatGPT's access token) is read by a script in the page and never reaches the app.
 4. Each conversation is written as the service sent it, byte for byte, to `<data dir>/account-sync/<service>/conversations/<id>.json` and queued under the service's source id (`chatgpt-web`, `claude-web`). The next capture uploads it like any session file, with the masks the machine is set to.
 5. On the server, `chatgpt-web` and `claude-web` parsers turn each conversation into a canonical session. A shape they do not know is kept as raw bytes with a diagnostic, to be parsed again later.
@@ -14,8 +14,9 @@ Account sync brings conversations from a person's own chat accounts into memoar 
 
 - One request at a time across every service, with a pause of 1 to 3 seconds with jitter between requests.
 - At most 400 conversations per service per day. A first sync of a large account takes several days.
-- A connected service is read again every 30 minutes. After the first full pass a later one stops listing at the first conversation that has not changed.
-- HTTP 429 or 403 stops the pass and waits 15 minutes, doubling with each throttle in a row up to a day, or as long as `Retry-After` says.
+- A connected service checks for changes every 30 minutes. After a successful pass it stops listing at the first page with an unchanged conversation. If a pass stops partway through fetching changes, the next pass checks all pages again and skips conversations already saved.
+- On upgrade from 0.5.3, the first pass checks the list again to catch conversations missed by earlier syncs. Saved change stamps prevent duplicate downloads.
+- HTTP 429 or 403 stops the pass. Memoar honors `Retry-After` and waits at least 15 minutes after repeated throttles. Without that header the wait starts at 15 minutes and doubles up to a day. Connection failures retry after five minutes. Saved and uploaded counts stay visible during the wait.
 - HTTP 401 (403 for claude.ai's organization list) marks the service **needs sign-in** and nothing runs until the person signs in again.
 - A conversation in a shape the code does not read is skipped and tried again on the next pass. A list in an unknown shape fails the pass with the name of the missing field.
 
@@ -61,7 +62,7 @@ A service is one Rust file on the desktop and one parser on the server.
    - `fetch`: the conversation's bytes exactly as sent. Check only that the shape is the one the parser reads, and return `SyncError::Shape` naming the missing field otherwise.
    - If the site sends a bearer token, write a header script (see `chatgpt.rs`) that reads it inside the page and returns the headers, or `null` when there is none.
    - Unit tests for paging and shape errors. Run a pass against a fake transport in `engine_tests.rs`.
-3. **Register it** in `SERVICES` in `account_sync/mod.rs`. The page, the tray line, pacing and state come with it.
+3. **Register it** in `SERVICES` in `account_sync/mod.rs`. The page, pacing and state come with it.
 4. **Server**: a parser in `server/libs/parsers/src/<service>-web.ts`, registered in `index.ts` and in `ACCOUNT_FORMATS`, a version in `versions.ts`, a sniffer in `server/src/ingest/format-detection.ts`, labels in `server/src/source-labels.ts` and `web/src/lib/source-labels.ts`.
 5. **Fixture**: a synthetic conversation in `contracts/fixtures/<service>-web/<yyyy-mm>/session-1/input/conversation.json`, listed in `handwritten` in `contracts/scripts/generate-fixtures.mjs`, its expected output reviewed, and the parser's entries in `server/test/parsers.test.ts` and `parser-fidelity.test.ts`. Never real conversations, names, emails or tokens.
 6. **Announce** the new source id in `#memoar` before merging: it is an addition to the contract's fixture corpus.

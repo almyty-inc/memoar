@@ -59,7 +59,10 @@ impl OfflineQueue {
         let transformed = redact_artifact(path, source_bytes, redaction)?;
         let sha256 = sha256_bytes(&transformed.bytes);
         let source_path = path.to_string_lossy().into_owned();
-        let synced = self.status_of(&sha256, &source_path)? == Some(QueueStatus::Synced);
+        // The bytes can be identical even when the path on the wire changed.
+        // Re-declare that metadata once. Delta negotiation skips the body.
+        let key = redaction_key(redaction);
+        let synced = self.synced_for(&sha256, &source_path, &key)?;
         // The source stands in for the upload when it holds exactly the bytes
         // to send and will still hold them later. Nothing is kept for a row
         // the archive already has.
@@ -82,7 +85,9 @@ impl OfflineQueue {
                source = excluded.source,
                local_path = excluded.local_path,
                modified_at = excluded.modified_at,
-               status = CASE WHEN artifacts.status = 'synced' THEN 'synced' ELSE 'pending' END,
+               status = CASE WHEN ?13 THEN 'synced' ELSE 'pending' END,
+               attempts = CASE WHEN artifacts.redaction_key IS NOT excluded.redaction_key THEN 0 ELSE artifacts.attempts END,
+               next_attempt_at = CASE WHEN artifacts.redaction_key IS NOT excluded.redaction_key THEN NULL ELSE artifacts.next_attempt_at END,
                last_error = NULL,
                redacted = excluded.redacted,
                redaction_count = excluded.redaction_count,
@@ -100,13 +105,58 @@ impl OfflineQueue {
                 transformed.replacements > 0,
                 transformed.replacements,
                 metadata.len() as i64,
-                redaction_key(redaction),
+                key,
                 workspace,
+                synced,
             ],
         )?;
         self.get(&sha256, &source_path)?.ok_or_else(|| {
             DaemonError::Protocol("queued artifact disappeared after insert".to_owned())
         })
+    }
+
+    /// Revisit a cached account download when its path mask changes. Only
+    /// unchanged, previously synced files qualify. Never replay a file under
+    /// weaker settings, or follow a symlink out of the account cache.
+    pub fn refresh_masked_file(
+        &self,
+        source: &str,
+        path: &Path,
+        masks: RedactionConfig,
+    ) -> Result<bool, DaemonError> {
+        if !masks.home_paths {
+            return Ok(false);
+        }
+        let Ok(metadata) = path.symlink_metadata() else {
+            return Ok(false);
+        };
+        if !metadata.is_file() || self.already_queued(path, &metadata, masks)? {
+            return Ok(false);
+        }
+        let previous: Option<String> = self
+            .connection
+            .query_row(
+                "SELECT redaction_key FROM artifacts WHERE source_path = ?1 AND source = ?2
+             AND modified_at = ?3 AND source_size = ?4 AND status = 'synced'
+             AND redaction_key IS NOT NULL ORDER BY queued_at DESC LIMIT 1",
+                params![
+                    path.to_string_lossy(),
+                    source,
+                    modified_at(&metadata),
+                    metadata.len() as i64
+                ],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(old) = previous else {
+            return Ok(false);
+        };
+        if (old.contains("s1") && !masks.secrets) || (old.contains("e1") && !masks.email_addresses)
+        {
+            return Ok(false);
+        }
+        self.enqueue_with_redaction(source, path, masks)?;
+        Ok(true)
     }
 
     /// Whether this file, at this size and modification time, was already
@@ -137,20 +187,16 @@ impl OfflineQueue {
         Ok(found.is_some())
     }
 
-    fn status_of(
-        &self,
-        sha256: &str,
-        source_path: &str,
-    ) -> Result<Option<QueueStatus>, DaemonError> {
+    fn synced_for(&self, sha256: &str, source_path: &str, key: &str) -> Result<bool, DaemonError> {
         let status: Option<String> = self
             .connection
             .query_row(
-                "SELECT status FROM artifacts WHERE sha256 = ?1 AND source_path = ?2",
-                params![sha256, source_path],
+                "SELECT status FROM artifacts WHERE sha256 = ?1 AND source_path = ?2 AND redaction_key = ?3",
+                params![sha256, source_path, key],
                 |row| row.get(0),
             )
             .optional()?;
-        Ok(status.as_deref().map(QueueStatus::parse))
+        Ok(status.as_deref().map(QueueStatus::parse) == Some(QueueStatus::Synced))
     }
 }
 
@@ -191,10 +237,11 @@ pub(crate) fn modified_instant(metadata: &Metadata) -> DateTime<Utc> {
 /// makes every file pending upload be read again rather than sent as it was.
 pub(crate) fn redaction_key(redaction: RedactionConfig) -> String {
     format!(
-        "s{}e{}h{}",
+        "s{}e{}h{}{}",
         u8::from(redaction.secrets),
         u8::from(redaction.email_addresses),
-        u8::from(redaction.home_paths)
+        u8::from(redaction.home_paths),
+        if redaction.home_paths { "-path2" } else { "" }
     )
 }
 

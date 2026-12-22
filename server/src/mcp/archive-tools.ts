@@ -30,7 +30,7 @@ export const ARCHIVE_TOOLS: readonly Tool[] = [
         limit: { type: "integer", minimum: 1, maximum: 100, description: `Page size, default ${DEFAULT_SESSION_LIMIT}.` },
         cursor: { type: "string", maxLength: 200, description: "nextCursor from a previous call." },
         agent: { type: "string", maxLength: 100, description: "Capture tool, e.g. claude-code or codex." },
-        workspace: { type: "string", maxLength: 4_096, description: "Exact workspace path." },
+        workspace: { type: "string", maxLength: 4_096, description: "Case-insensitive workspace path fragment. For one exact project, compare each returned workspace with the full path." },
         machineId: { type: "string", format: "uuid", description: "Machine id from list_machines." },
         model: { type: "string", maxLength: 200 },
         from: { type: "string", format: "date-time" },

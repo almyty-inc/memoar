@@ -67,7 +67,28 @@ pub(crate) fn redact_bytes(bytes: &[u8], config: RedactionConfig) -> RedactedByt
         let regex = Regex::new(pattern).expect("static redaction pattern must compile");
         let matches = regex.find_iter(&text).count() as u32;
         if matches > 0 {
-            text = regex.replace_all(&text, replacement).into_owned();
+            text = regex
+                .replace_all(&text, |captures: &regex::Captures<'_>| {
+                    let matched = captures.get(0).expect("a full match");
+                    let prefix = &text[..matched.start()];
+                    let escapes = prefix.bytes().rev().take_while(|&b| b == b'\\').count();
+                    // In JSON, the n of \n (or u of \u000a) immediately before
+                    // an email is also a legal first letter of an address.
+                    // Consuming it leaves an invalid backslash before '['.
+                    let value = matched.as_str().as_bytes();
+                    let keep = match value {
+                        [b'n' | b'r' | b't' | b'f' | b'b', ..] if escapes % 2 == 1 => 1,
+                        [b'u', a, b, c, d, ..]
+                            if escapes % 2 == 1
+                                && [a, b, c, d].iter().all(|v| v.is_ascii_hexdigit()) =>
+                        {
+                            5
+                        }
+                        _ => 0,
+                    };
+                    format!("{}{replacement}", &matched.as_str()[..keep])
+                })
+                .into_owned();
             replacements = replacements.saturating_add(matches);
         }
     };
@@ -83,6 +104,13 @@ pub(crate) fn redact_bytes(bytes: &[u8], config: RedactionConfig) -> RedactedByt
         // backslash leaves a quote that closes the string. This is why captured
         // transcripts read `/home/[REDACTED_USER]/obt` and then stopped parsing.
         apply(r#"/(?:Users|home)/[^/\s\"'\\]+"#, "/home/[REDACTED_USER]");
+        // Claude flattens absolute project paths into directory names.
+        // The delimiter also occurs inside usernames, so mask the full slug.
+        apply(r"-(?:Users|home)-[\w.-]+", "[REDACTED_PROJECT]");
+        apply(
+            r"(?i)%2F(?:Users|home)%2F[\w.-]+",
+            "%2Fhome%2F[REDACTED_USER]",
+        );
         apply(
             r#"(?i)[A-Z]:\\Users\\[^\\\s\"']+"#,
             "C:\\Users\\[REDACTED_USER]",

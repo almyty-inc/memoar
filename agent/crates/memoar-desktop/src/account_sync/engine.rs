@@ -56,6 +56,7 @@ pub fn run(
     let result = pass(service, &mut paced, state, sink, limits, &mut outcome);
     outcome.requests = paced.sent;
     let now = clock.now();
+    state.retry_at = None;
     state.health = match result {
         Ok(false) => {
             state.strikes = 0;
@@ -72,12 +73,18 @@ pub fn run(
             state.strikes += 1;
             let wait = limits.wait_after(state.strikes, retry_after);
             Health::Throttled {
-                until: now + chrono::Duration::from_std(wait).unwrap_or(chrono::Duration::MAX),
+                until: chrono::Duration::from_std(wait)
+                    .ok()
+                    .and_then(|delay| now.checked_add_signed(delay))
+                    .unwrap_or(chrono::DateTime::<chrono::Utc>::MAX_UTC),
             }
         }
-        Err(error) => Health::Failed {
-            message: describe(&error),
-        },
+        Err(error) => {
+            state.retry_at = Some(now + chrono::Duration::minutes(5));
+            Health::Failed {
+                message: describe(&error),
+            }
+        }
     };
     sink.checkpoint(state);
     outcome
@@ -97,6 +104,9 @@ fn pass(
     }
     let account = service.account(transport)?;
     let (changed, complete) = changes(service, transport, state, &account, limits)?;
+    // Each fetch checkpoints a new stamp. Until all changes are stored, a
+    // matching stamp on page one says nothing about the remaining pages.
+    state.backfilled = false;
     let mut capped = false;
     let mut skipped = 0;
     for summary in changed {
@@ -122,9 +132,7 @@ fn pass(
         sink.checkpoint(state);
     }
     state.skipped = skipped;
-    if complete && !capped && skipped == 0 {
-        state.backfilled = true;
-    }
+    state.backfilled = complete && !capped && skipped == 0;
     Ok(capped)
 }
 

@@ -54,9 +54,27 @@ pub struct QueuedArtifact {
     pub last_error: Option<String>,
     pub redacted: bool,
     pub redaction_count: u32,
+    /// Captured policy also applies when retrying after settings change.
+    #[serde(skip)]
+    pub(crate) path_masks: crate::RedactionConfig,
 }
 
 impl QueuedArtifact {
+    /// Keep the local path for reads and acknowledgements only. A Claude project
+    /// directory can repeat the entire home path with hyphens for separators.
+    /// A stable directory ID also distinguishes equal filenames in two projects.
+    pub(crate) fn upload_path(&self) -> String {
+        let path = crate::source_bytes::logical_source_path(&self.source_path);
+        let mut wire = path.to_owned();
+        if self.path_masks.home_paths
+            && let Some((parent, name)) = path.rsplit_once(['/', '\\'])
+        {
+            let id = crate::enqueue::sha256_bytes(parent.as_bytes());
+            wire = format!("/home/[REDACTED_USER]/{id}/{name}");
+        }
+        let masked = crate::redaction::redact_bytes(wire.as_bytes(), self.path_masks);
+        String::from_utf8(masked.bytes).expect("redaction preserves UTF-8")
+    }
     /// Where the bytes to upload are read from.
     #[must_use]
     pub fn content_path(&self) -> &Path {

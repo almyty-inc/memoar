@@ -80,7 +80,7 @@ function budgetFor(name: BudgetName): RateLimit {
 export interface RateLimitStore {
   hit(key: string, windowSeconds: number): Promise<number>;
   /** Reads a count without spending from it. */
-  peek(key: string): Promise<number>;
+  peek(key: string, windowSeconds: number): Promise<number>;
 }
 
 /**
@@ -91,17 +91,26 @@ export interface RateLimitStore {
 export class RedisRateLimitStore implements RateLimitStore {
   constructor(private readonly redis: Redis) {}
 
-  async hit(key: string, windowSeconds: number): Promise<number> {
-    const count = await this.redis.incr(key);
-    // Only the request that opened the window sets the expiry, so a burst
-    // cannot keep pushing the deadline out and hold the window open forever.
-    if (count === 1) await this.redis.expire(key, windowSeconds);
-    return count;
+  // A crash between INCR and EXPIRE used to leave a permanent lockout.
+  // Set a deadline atomically, repairing old counters on either operation.
+  // Never extend a live window, including on a rejected request.
+  private async count(key: string, seconds: number, operation: "INCR" | "GET"): Promise<number> {
+    const value = await this.redis.eval(`
+      local count = redis.call(ARGV[1], KEYS[1])
+      if count and redis.call('TTL', KEYS[1]) == -1 then
+        redis.call('EXPIRE', KEYS[1], ARGV[2])
+      end
+      return tonumber(count) or 0
+    `, 1, key, operation, seconds);
+    return Number(value);
   }
 
-  async peek(key: string): Promise<number> {
-    const value = await this.redis.get(key);
-    return value === null ? 0 : Number(value);
+  hit(key: string, windowSeconds: number): Promise<number> {
+    return this.count(key, windowSeconds, "INCR");
+  }
+
+  peek(key: string, windowSeconds: number): Promise<number> {
+    return this.count(key, windowSeconds, "GET");
   }
 }
 
@@ -269,7 +278,7 @@ export class RateLimitGuard implements CanActivate {
     // Guessing is measured in failures, not in requests. Counting every attempt
     // locks out the person who signs in repeatedly for legitimate reasons while
     // barely inconveniencing an attacker, who only needs one success anyway.
-    const failures = await this.store.peek(credentialFailureKey(request));
+    const failures = await this.store.peek(credentialFailureKey(request), budget.windowSeconds);
     if (failures >= budget.limit) {
       // Describe the budget that actually refused, not the flood budget.
       response.setHeader("RateLimit-Limit", budget.limit);

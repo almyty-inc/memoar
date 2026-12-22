@@ -26,23 +26,27 @@ export function MemoryView({ machines = [], onOpenSession, onConnectAgents }: {
   const [selection, setSelection] = useState<MemorySelection | null>(null);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [factsFailed, setFactsFailed] = useState(false);
+  const [generation, setGeneration] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     void Promise.all([
       memoarApi.listMemory(),
-      memoarApi.listMemoryFacts().catch(() => ({ items: [] as MemoryFact[] })),
+      memoarApi.listMemoryFacts().catch(() => null),
       memoarApi.sessionFacets().catch(() => null),
     ]).then(([files, saved, facets]) => {
       if (cancelled) return;
       setDocuments(files.items);
-      setFacts(saved.items);
+      setError(null);
+      setFactsFailed(saved === null);
+      if (saved) setFacts(saved.items);
       setWorkspaces(facets?.workspaces.map((entry) => entry.path) ?? []);
     }).catch((cause: unknown) => {
       if (!cancelled) setError(cause instanceof Error ? cause.message : 'Memory could not be loaded');
     });
     return () => { cancelled = true; };
-  }, []);
+  }, [generation]);
 
   const catalog = useMemo(() => buildCatalog(documents ?? [], facts, workspaces), [documents, facts, workspaces]);
   const shown = useMemo(() => applyFilters(catalog, filters), [catalog, filters]);
@@ -61,7 +65,7 @@ export function MemoryView({ machines = [], onOpenSession, onConnectAgents }: {
   const replaceFact = useCallback((fact: MemoryFact) => setFacts((current) => current.map((entry) => (entry.id === fact.id ? fact : entry))), []);
   const dropFact = useCallback((factId: string) => { setFacts((current) => current.filter((entry) => entry.id !== factId)); setSelection(null); }, []);
 
-  const empty = documents !== null && catalog.length === 0;
+  const empty = documents !== null && !factsFailed && catalog.length === 0;
   const selectedKey = selection?.type === 'item' ? selection.key : selection?.from ?? null;
 
   return (
@@ -69,7 +73,7 @@ export function MemoryView({ machines = [], onOpenSession, onConnectAgents }: {
       <section className="split-list" aria-label="Memory list">
         <div className="timeline-page">
           <div className="list-top">
-            <PageHeader title="Memory" count={documents ? `${plural(totals.files, 'file')} · ${plural(totals.facts, 'fact')} · ${plural(totals.projects, 'project')}` : undefined}>
+            <PageHeader title="Memory" count={documents && !factsFailed ? `${plural(totals.files, 'file')} · ${plural(totals.facts, 'fact')} · ${plural(totals.projects, 'project')}` : undefined}>
               <Button size="sm" variant="primary" onClick={() => setAdding(true)}>Add facts</Button>
               {onConnectAgents ? <Button size="sm" variant="ghost" onClick={onConnectAgents}>Connect agents</Button> : null}
             </PageHeader>
@@ -77,6 +81,12 @@ export function MemoryView({ machines = [], onOpenSession, onConnectAgents }: {
             {catalog.length > 0 ? <MemoryFilters items={catalog} filters={filters} onChange={setFilters} shown={shown.length} /> : null}
           </div>
           {error ? <p role="alert" className="error-note">{error}</p> : null}
+          {factsFailed ? (
+            <div className="notice notice-error" role="alert">
+              <p>Notes and facts could not be loaded.</p>
+              <Button size="sm" onClick={() => setGeneration((value) => value + 1)}>Retry</Button>
+            </div>
+          ) : null}
           {documents === null && !error ? <p className="loading-line" role="status">Loading memory</p> : null}
           {empty ? (
             <EmptyState

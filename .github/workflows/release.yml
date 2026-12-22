@@ -483,7 +483,12 @@ jobs:
           hdiutil create -volname Memoar -srcfolder "$app" -ov -format UDZO "$dmg"
           bash scripts/release/macos-sign.sh sign "$status" "$dmg"
           bash scripts/release/macos-sign.sh notarize "$status" "$dmg"
-          hdiutil verify "$dmg"
+          if grep -q '^notarization: accepted and stapled' "$status"; then
+            bash agent/scripts/verify-desktop-macos.sh "$dmg"
+          else
+            hdiutil verify "$dmg"
+            echo "::warning::The macOS desktop download has not passed Gatekeeper verification."
+          fi
           cp "$status" "${dmg}.signing"
 
       - name: Check the archive (Linux)

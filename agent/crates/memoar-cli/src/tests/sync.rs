@@ -218,3 +218,86 @@ fn a_secret_in_an_instruction_file_is_masked_before_it_leaves() {
         sent[0]
     );
 }
+
+#[test]
+fn scoped_backfill_uploads_only_the_requested_sessions() {
+    let (endpoint, requests, server) = spawn_mock_api(5, None);
+    let temp = tempfile::tempdir().unwrap();
+    let paths = configured_paths(&temp, &endpoint);
+    for (name, body) in [
+        (".claude/projects/-fixture/session.jsonl", "selected"),
+        (".codex/sessions/2026/01/01/rollout-other.jsonl", "other"),
+        (".claude/CLAUDE.md", "standing instructions"),
+    ] {
+        let path = paths.home.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, body).unwrap();
+    }
+    let args = SyncArgs {
+        session_sources: vec!["claude-code".into()],
+        ..SyncArgs::default()
+    };
+    let report = sync(&args, true, &paths).unwrap();
+    server.join().unwrap();
+    assert_eq!(report.data["sync"]["uploaded"], 1);
+    assert_eq!(report.data["memory"]["found"], 0);
+    assert_eq!(requests.lock().unwrap()[3].body, b"selected");
+}
+
+#[test]
+fn scoped_backfill_masks_paths_in_the_header_and_manifest_even_for_clean_content() {
+    let (endpoint, requests, server) = spawn_mock_api(5, None);
+    let temp = tempfile::tempdir().unwrap();
+    let paths = configured_paths(&temp, &endpoint);
+    let mut config = load_config(&paths).unwrap();
+    config.redaction.home_paths = true;
+    save_config(&paths, &config).unwrap();
+    let session = paths
+        .home
+        .join(".claude/projects/-Users-fixture-private/session.jsonl");
+    fs::create_dir_all(session.parent().unwrap()).unwrap();
+    fs::write(&session, "clean").unwrap();
+    let args = SyncArgs {
+        session_sources: vec!["claude-code".into()],
+        ..SyncArgs::default()
+    };
+    let report = sync(&args, true, &paths).unwrap();
+    server.join().unwrap();
+    assert_eq!(report.data["sync"]["uploaded"], 1);
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests[3].body, b"clean");
+    let manifest: Value = serde_json::from_slice(&requests[4].body).unwrap();
+    let path = manifest["artifacts"][0]["sourcePath"].as_str().unwrap();
+    assert!(!path.contains("fixture"));
+    assert!(path.starts_with("/home/[REDACTED_USER]/"));
+    assert!(path.ends_with("/session.jsonl"));
+    let encoded = path
+        .replace('/', "%2F")
+        .replace('[', "%5B")
+        .replace(']', "%5D");
+    assert!(requests[3].headers.contains(&encoded));
+    assert!(!requests[3].headers.contains("fixture-private"));
+}
+
+#[test]
+fn scoped_backfill_refuses_unknown_sources_and_unrelated_queued_files() {
+    let temp = tempfile::tempdir().unwrap();
+    let paths = configured_paths(&temp, "http://127.0.0.1:1/v1");
+    let mut args = SyncArgs {
+        session_sources: vec!["not-a-source".into()],
+        plan: true,
+        ..SyncArgs::default()
+    };
+    assert!(sync(&args, true, &paths).is_err());
+    let file = temp.path().join("other.jsonl");
+    fs::write(&file, "other").unwrap();
+    let queue = memoar_daemon::OfflineQueue::open(&paths.queue_file()).unwrap();
+    queue.enqueue("codex", &file).unwrap();
+    args.session_sources = vec!["claude-code".into()];
+    args.plan = false;
+    let Err(error) = sync(&args, true, &paths) else {
+        panic!("unrelated pending file accepted")
+    };
+    assert!(error.message.contains("Nothing uploaded"));
+    assert_eq!(queue.counts().unwrap().pending, 1);
+}

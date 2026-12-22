@@ -37,6 +37,7 @@ step() {
 step "npm ci" npm ci --no-audit --no-fund --loglevel=error
 step "contracts" make contracts-check
 step "version pins" node scripts/check-version-pins.mjs
+step "notarization reporting" bash scripts/release/macos-sign.test.sh
 step "lint" npm run lint
 step "npm advisories" node scripts/audit-check.mjs
 step "npm test" npm test

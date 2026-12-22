@@ -164,8 +164,11 @@ takes a dump every `MEMOAR_BACKUP_INTERVAL_SECONDS` (a day by default), keeps
 the newest `MEMOAR_BACKUP_KEEP` (fourteen), and logs one JSON object per line
 like the API does.
 
-It counts dumps rather than days when pruning. A stretch where backups were
-failing must not silently delete the last good copies as they age past a date.
+Retention counts nonempty dumps with a SHA-256 sidecar in the expected format.
+The backup job stages new files in the backup directory before publishing them.
+An interrupted dump from an older version can remain there for inspection
+without displacing a complete backup. Restore checks the digest against the
+contents of the dump.
 
 A failed run is loud but not fatal: the loop continues, because one bad night
 should not end all future backups. It also leaves `last-success` untouched,

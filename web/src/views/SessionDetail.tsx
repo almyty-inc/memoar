@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { isTyping } from '../components/Shell';
+import { Button } from '../components/ui';
 import { memoarApi } from '../lib/api';
 import { DEFAULT_PACK_TOKEN_BUDGET } from '../lib/limits';
 import type { Collection as CollectionRecord, ConversionJob, Machine, PackResponse, SessionDetailData } from '../lib/types';
@@ -70,7 +71,7 @@ export function SessionDetailView({ detail, collections, machines, onBack, onBui
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const session = detail.session;
   const machineName = machines.find((machine) => machine.id === session.machineId)?.name ?? null;
-  const { pinId, tags, notes, reload: reloadNotes, togglePin } = useSessionAnnotations(session.id, setBusyAction, setActionError);
+  const { pinId, tags, notes, loadFailed, reload: reloadNotes, togglePin } = useSessionAnnotations(session.id, setBusyAction, setActionError);
 
   const exportSession = async () => {
     setBusyAction('export');
@@ -198,7 +199,7 @@ export function SessionDetailView({ detail, collections, machines, onBack, onBui
         showThinking={showThinking}
         onShowThinking={setShowThinking}
         onBack={onBack}
-        onShare={() => setShareOpen(true)}
+        onShare={() => { setActionError(null); setShareOpen(true); }}
         onExport={() => void exportSession()}
         onConvert={() => setConvertOpen(true)}
         onPack={() => void openPack()}
@@ -213,6 +214,12 @@ export function SessionDetailView({ detail, collections, machines, onBack, onBui
         <SessionStatsStrip stats={stats} session={session} loadedTurns={detail.turns.length} />
         {onOpenSession ? <SessionRelations session={session} load={loadRelated} onOpen={onOpenSession} /> : null}
         <SessionDetails detail={detail} tags={tags} />
+        {loadFailed && !shareOpen ? (
+          <div className="notice notice-error" role="alert">
+            <p>Notes, tags and pins could not be loaded.</p>
+            <Button size="sm" onClick={reloadNotes}>Retry</Button>
+          </div>
+        ) : null}
         <NotesPanel notes={notes} />
 
         {/* Pinning and exporting happen with every dialog closed, so their
@@ -225,19 +232,21 @@ export function SessionDetailView({ detail, collections, machines, onBack, onBui
         <Transcript detail={detail} notes={notes} showThinking={showThinking} setShowThinking={setShowThinking} onLoadMore={onLoadMore} />
       </div>
 
-      <ShareReviewModal
-        open={shareOpen}
-        sessionId={session.id}
-        approved={reviewId !== null}
-        error={actionError}
-        onApprove={() => {
-          setActionError(null);
-          void memoarApi.completeRedactionReview(session.id)
-            .then((review) => setReviewId(review.id))
-            .catch((error: unknown) => setActionError(error instanceof Error ? error.message : 'Redaction review failed'));
-        }}
-        onClose={() => { setShareOpen(false); setReviewId(null); }}
-      />
+      {shareOpen ? (
+        <ShareReviewModal
+          open
+          sessionId={session.id}
+          approved={reviewId !== null}
+          error={actionError}
+          onApprove={() => {
+            setActionError(null);
+            void memoarApi.completeRedactionReview(session.id)
+              .then((review) => setReviewId(review.id))
+              .catch((error: unknown) => setActionError(error instanceof Error ? error.message : 'Redaction review failed'));
+          }}
+          onClose={() => { setShareOpen(false); setReviewId(null); }}
+        />
+      ) : null}
       <ConvertModal convertOpen={convertOpen} setConvertOpen={setConvertOpen} target={target} setTarget={setTarget} machines={machines} machineId={machineId} setMachineId={setMachineId} conversion={conversion} actionError={actionError} queueConversion={queueConversion} />
       <PackModal packOpen={packOpen} setPackOpen={setPackOpen} setConvertOpen={setConvertOpen} packBudget={packBudget} setPackBudget={setPackBudget} packFreshness={packFreshness} setPackFreshness={setPackFreshness} packLoading={packLoading} openPack={openPack} pack={pack} actionError={actionError} />
       <CollectionModal collectionOpen={collectionOpen} setCollectionOpen={setCollectionOpen} collections={collections} busyAction={busyAction} addToCollection={addToCollection} actionError={actionError} />

@@ -1,6 +1,11 @@
 import type { DataSource, EntityManager, ObjectLiteral, SelectQueryBuilder } from "typeorm";
 import type { TenantContext } from "../context.js";
 
+/** `%` and `_` are wildcards to ILIKE. A query that contains them means them literally. */
+export function likePattern(query: string): string {
+  return `%${query.replace(/[\\%_]/gu, (character) => `\\${character}`)}%`;
+}
+
 export class TenantScope {
   static apply<T extends ObjectLiteral>(
     query: SelectQueryBuilder<T>,

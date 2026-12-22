@@ -4,7 +4,7 @@ import { workspaceTerms, type SessionFacetCounts, type SessionFilter, type Sessi
 import type { LineageRow } from "../lineage.js";
 import { ACTIVE_GAP_SECONDS, COMPACTION_BLOCK_NAMES } from "../session-header.js";
 import { sessionFields } from "./assemble.js";
-import { decodeCursor, encodeCursor, TenantScope } from "./runner.js";
+import { decodeCursor, encodeCursor, likePattern, TenantScope } from "./runner.js";
 
 export interface SessionRowPage {
   rows: SessionRow[];
@@ -20,7 +20,7 @@ export async function sessionRowPage(manager: EntityManager, context: TenantCont
   if (filter.agent) query.andWhere("session.source ->> 'tool' = :agent", { agent: filter.agent });
   const workspaces = workspaceTerms(filter);
   if (workspaces.length > 0) {
-    query.andWhere("session.workspace ->> 'path' ILIKE ANY(CAST(:workspaces AS text[]))", { workspaces: workspaces.map((term) => `%${term}%`) });
+    query.andWhere("session.workspace ->> 'path' ILIKE ANY(CAST(:workspaces AS text[]))", { workspaces: workspaces.map(likePattern) });
   }
   if (filter.machineId) query.andWhere("session.source ->> 'machineId' = :machineId", { machineId: filter.machineId });
   if (filter.model) query.andWhere(":model = ANY(session.models)", { model: filter.model });

@@ -14,9 +14,8 @@ use chrono::Utc;
 use nsh_core::storage::Storage;
 use nsh_core::ui::prelude::*;
 
-use crate::autostart;
 use crate::controller::Controller;
-use crate::tray::{self, Action, Login, Snapshot, Tray, TrayView};
+use crate::tray::{self, Action, Snapshot, Tray, TrayView};
 
 /// Set after the first launch. Later launches start in the tray.
 const LAUNCHED_KEY: &str = "memoar.desktop.launched";
@@ -24,20 +23,34 @@ const LAUNCHED_KEY: &str = "memoar.desktop.launched";
 /// app is gone.
 const POLL: Duration = Duration::from_secs(1);
 
-fn snapshot(ctl: Controller, login: Login) -> Snapshot {
+fn snapshot(ctl: Controller) -> Snapshot {
     Snapshot {
         status: ctl.status.get(),
         mode: ctl.mode(),
         can_capture: ctl.can_capture(),
         has_web_app: ctl.web_app().is_some(),
         now: ctl.now.get().max(Utc::now()),
-        login,
-        accounts: ctl.accounts.lines(),
+        chat_status: chat_status(&ctl.accounts.views.get()),
     }
 }
 
-fn login_of(on: bool) -> Login {
-    if on { Login::On } else { Login::Off }
+fn chat_status(
+    views: &[crate::account_sync::control::ServiceView],
+) -> Option<(tray::Glyph, &'static str)> {
+    use crate::account_sync::control::Activity;
+    use crate::account_sync::state::Health;
+    if views.iter().any(|v| {
+        v.state.connected
+            && !v.state.paused
+            && v.activity == Activity::Idle
+            && matches!(v.state.health, Health::NeedsSignIn | Health::Failed { .. })
+    }) {
+        Some((tray::Glyph::Attention, "Check chat accounts"))
+    } else if views.iter().any(|v| v.activity == Activity::Importing) {
+        Some((tray::Glyph::Syncing, "Importing chats"))
+    } else {
+        None
+    }
 }
 
 /// Starts the tray and keeps it current. Without a tray (turned off, or no
@@ -50,24 +63,18 @@ pub(crate) fn attach(ctl: Controller) {
         return;
     };
     let tray: Arc<dyn Tray> = Arc::from(tray);
-    let login = signal(Login::Unknown);
-    spawn(async move {
-        if let Ok(Ok(on)) = blocking(autostart::enabled).await {
-            login.set(login_of(on));
-        }
-    });
-    draw(ctl, login, tray.clone());
+    draw(ctl, tray.clone());
     if launched_before {
         reveal_when_signed_out(ctl, tray.clone());
     }
-    listen(ctl, login, tray, picks);
+    listen(ctl, tray, picks);
 }
 
 /// Redraws the tray whenever what it shows changes.
-fn draw(ctl: Controller, login: Signal<Login>, tray: Arc<dyn Tray>) {
+fn draw(ctl: Controller, tray: Arc<dyn Tray>) {
     let last: Rc<RefCell<Option<TrayView>>> = Rc::default();
     effect(move || {
-        let view = tray::model::view(&snapshot(ctl, login.get()));
+        let view = tray::model::view(&snapshot(ctl));
         let mut last = last.borrow_mut();
         if last.as_ref() != Some(&view) {
             tray.update(&view);
@@ -93,7 +100,7 @@ fn reveal_when_signed_out(ctl: Controller, tray: Arc<dyn Tray>) {
     });
 }
 
-fn listen(ctl: Controller, login: Signal<Login>, tray: Arc<dyn Tray>, picks: Receiver<Action>) {
+fn listen(ctl: Controller, tray: Arc<dyn Tray>, picks: Receiver<Action>) {
     let picks = Arc::new(Mutex::new(picks));
     spawn(async move {
         loop {
@@ -106,7 +113,7 @@ fn listen(ctl: Controller, login: Signal<Login>, tray: Arc<dyn Tray>, picks: Rec
             })
             .await;
             match next {
-                Ok(Ok(action)) => act(ctl, login, tray.as_ref(), action),
+                Ok(Ok(action)) => act(ctl, tray.as_ref(), action),
                 Ok(Err(RecvTimeoutError::Timeout)) => {}
                 _ => break,
             }
@@ -114,7 +121,7 @@ fn listen(ctl: Controller, login: Signal<Login>, tray: Arc<dyn Tray>, picks: Rec
     });
 }
 
-fn act(ctl: Controller, login: Signal<Login>, tray: &dyn Tray, action: Action) {
+fn act(ctl: Controller, tray: &dyn Tray, action: Action) {
     match action {
         Action::SyncNow => ctl.capture(),
         Action::TogglePause => ctl.toggle_pause(),
@@ -125,15 +132,41 @@ fn act(ctl: Controller, login: Signal<Login>, tray: &dyn Tray, action: Action) {
             tray.show_window();
         }
         Action::Quit => tray.quit(),
-        Action::ToggleStartAtLogin => {
-            let want = login.get() != Login::On;
-            spawn(async move {
-                match blocking(move || autostart::set(want)).await {
-                    Ok(Ok(on)) => login.set(login_of(on)),
-                    Ok(Err(message)) => ctl.notice.set(Some(message)),
-                    Err(error) => ctl.notice.set(Some(error.to_string())),
-                }
-            });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::setup_ctl::Route;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[derive(Default)]
+    struct TestTray(AtomicBool);
+
+    impl Tray for TestTray {
+        fn update(&self, _: &TrayView) {}
+        fn show_window(&self) {
+            self.0.store(true, Ordering::Relaxed);
         }
+        fn quit(&self) {
+            panic!("unexpected quit");
+        }
+    }
+
+    #[test]
+    fn tray_settings_replaces_chat_accounts_and_reveals_the_window() {
+        let runtime = nsh_core::ui::Runtime::default();
+        let _entered = runtime.enter();
+        let (owner, ()) = nsh_core::ui::reactive::create_root(|| {
+            let ctl = Controller::new();
+            ctl.open(Route::ChatAccounts);
+            let tray = TestTray::default();
+            let pick = Action::from_id(Action::OpenSettings.id()).unwrap();
+            act(ctl, &tray, pick);
+            assert_eq!(ctl.route.get(), Route::Menu);
+            assert!(tray.0.load(Ordering::Relaxed));
+        });
+        owner.dispose();
     }
 }

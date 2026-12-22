@@ -22,12 +22,14 @@ export function useSessionAnnotations(
   const [tags, setTags] = useState<string[]>([]);
   const [notes, setNotes] = useState<SessionNote[]>(NO_NOTES);
   const [generation, setGeneration] = useState(0);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
     let active = true;
     void memoarApi.listAnnotations(sessionId)
       .then((page) => {
         if (!active) return;
+        setLoadFailed(false);
         setPinId(page.items.find((annotation) => annotation.kind === 'pin')?.id ?? null);
         setTags(page.items
           .filter((annotation) => annotation.kind === 'tag')
@@ -37,9 +39,8 @@ export function useSessionAnnotations(
         setNotes(found.length ? found : NO_NOTES);
       })
       .catch(() => {
-        // No pin is the safe default: offering "Pin" for a pinned session is
-        // recoverable, the reverse is confusing.
-        if (active) setPinId(null);
+        // Keep the last successful snapshot if a refresh fails.
+        if (active) setLoadFailed(true);
       });
     return () => { active = false; };
   }, [sessionId, generation]);
@@ -65,5 +66,5 @@ export function useSessionAnnotations(
     }
   };
 
-  return { pinId, tags, notes, reload, togglePin };
+  return { pinId, tags, notes, loadFailed, reload, togglePin };
 }

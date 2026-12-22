@@ -10,7 +10,7 @@ use crate::controller::{Controller, WEB_URL_KEY};
 use crate::server;
 
 impl Controller {
-    /// Where "Open memoar" goes for a server of the person's own. Empty
+    /// Where "Open archive in browser" goes for a server of the person's own. Empty
     /// derives it from the server's address.
     pub(crate) fn set_web_url(self, url: &str) {
         let url = url.trim().trim_end_matches('/').to_owned();
@@ -18,7 +18,7 @@ impl Controller {
         self.web_url.set(url);
     }
 
-    /// Where "Open memoar" goes, `None` before this machine has a server.
+    /// Where "Open archive in browser" goes, `None` before this machine has a server.
     pub(crate) fn web_app(self) -> Option<String> {
         let endpoint = self.status.get().and_then(|status| status.endpoint)?;
         Some(capture::web_app_url(&self.web_url.get(), &endpoint))

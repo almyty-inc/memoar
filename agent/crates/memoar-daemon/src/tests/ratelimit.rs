@@ -69,6 +69,7 @@ fn artifact() -> QueuedArtifact {
         last_error: None,
         redacted: false,
         redaction_count: 0,
+        path_masks: Default::default(),
     }
 }
 

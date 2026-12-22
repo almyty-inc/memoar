@@ -32,6 +32,27 @@ fn retry_delay(attempts: u32) -> Duration {
 }
 
 impl OfflineQueue {
+    /// A one-off backfill must never drain other sources or old unmasked snapshots.
+    pub fn matches_upload_scope(
+        &self,
+        sources: &std::collections::HashSet<String>,
+        redaction: crate::RedactionConfig,
+    ) -> Result<bool, DaemonError> {
+        let expected = crate::enqueue::redaction_key(redaction);
+        let mut query = self.connection.prepare(
+            "SELECT DISTINCT source, redaction_key FROM artifacts WHERE status != 'synced'",
+        )?;
+        let mut rows = query.query([])?;
+        while let Some(row) = rows.next()? {
+            if !sources.contains(&row.get::<_, String>(0)?)
+                || row.get::<_, Option<String>>(1)?.as_ref() != Some(&expected)
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     pub fn pending(&self, limit: usize) -> Result<Vec<QueuedArtifact>, DaemonError> {
         self.pending_at(limit, Utc::now())
     }
@@ -57,7 +78,7 @@ impl OfflineQueue {
     ) -> Result<Vec<QueuedArtifact>, DaemonError> {
         let mut statement = self.connection.prepare(
             "SELECT sha256, size, source, source_path, local_path, modified_at,
-                    status, attempts, last_error, redacted, redaction_count
+                    status, attempts, last_error, redacted, redaction_count, redaction_key
              FROM artifacts
              WHERE status IN ('pending', 'retry')
                AND attempts < ?2
@@ -115,6 +136,18 @@ impl OfflineQueue {
             Ok((row.get::<_, String>(0)?, count.max(0) as u64))
         })?;
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    /// One acknowledgement per local file, even after it was re-masked.
+    pub fn uploaded_paths(
+        &self,
+        source: &str,
+    ) -> Result<std::collections::HashSet<String>, DaemonError> {
+        let mut query = self.connection.prepare(
+            "SELECT DISTINCT source_path FROM artifacts WHERE source = ?1 AND status = 'synced'",
+        )?;
+        let rows = query.query_map([source], |row| row.get::<_, String>(0))?;
+        rows.collect::<Result<_, _>>().map_err(Into::into)
     }
 
     /// Identified by the whole primary key, never by the hash alone.
@@ -214,7 +247,7 @@ impl OfflineQueue {
         self.connection
             .query_row(
                 "SELECT sha256, size, source, source_path, local_path, modified_at,
-                        status, attempts, last_error, redacted, redaction_count
+                        status, attempts, last_error, redacted, redaction_count, redaction_key
                  FROM artifacts WHERE sha256 = ?1 AND source_path = ?2",
                 params![sha256, source_path],
                 row_to_artifact,
@@ -226,6 +259,7 @@ impl OfflineQueue {
 
 fn row_to_artifact(row: &rusqlite::Row<'_>) -> rusqlite::Result<QueuedArtifact> {
     let status: String = row.get(6)?;
+    let masks = row.get::<_, Option<String>>(11)?.unwrap_or_default();
     Ok(QueuedArtifact {
         sha256: row.get(0)?,
         size: row.get::<_, i64>(1)?.max(0) as u64,
@@ -238,5 +272,10 @@ fn row_to_artifact(row: &rusqlite::Row<'_>) -> rusqlite::Result<QueuedArtifact> 
         last_error: row.get(8)?,
         redacted: row.get(9)?,
         redaction_count: row.get(10)?,
+        path_masks: crate::RedactionConfig {
+            secrets: masks.contains("s1"),
+            email_addresses: masks.contains("e1"),
+            home_paths: masks.contains("h1"),
+        },
     })
 }

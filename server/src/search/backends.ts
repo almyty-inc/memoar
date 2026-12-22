@@ -1,5 +1,6 @@
 import { DataSource } from "typeorm";
 import type { ArchivedSession, SessionHeader, SessionStore, TenantContext } from "../archive-store.js";
+import { likePattern } from "../store/postgres/runner.js";
 import { isTeamVisible, teamVisibilitySql } from "../store/team-visibility.js";
 
 
@@ -102,7 +103,7 @@ export class PostgresFtsBackend implements SearchBackend {
       const values: unknown[] = [context.tenantId, query];
       const conditions = ["\"tenantId\" = $1", "(\"searchVector\" @@ websearch_to_tsquery('english', $2) OR title % $2)"];
       if (filters.agent) { values.push(filters.agent); conditions.push(`source ->> 'tool' = $${values.length}`); }
-      if (filters.workspace) { values.push(`%${filters.workspace}%`); conditions.push(`workspace ->> 'path' ILIKE $${values.length}`); }
+      if (filters.workspace) { values.push(likePattern(filters.workspace)); conditions.push(`workspace ->> 'path' ILIKE $${values.length}`); }
       if (filters.from) { values.push(filters.from); conditions.push(`\"capturedUpdatedAt\" >= $${values.length}`); }
       if (filters.to) { values.push(filters.to); conditions.push(`\"capturedUpdatedAt\" <= $${values.length}`); }
       if (filters.teamId) { values.push(filters.teamId); conditions.push(teamVisibilitySql(values.length)); }

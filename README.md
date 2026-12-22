@@ -1,20 +1,20 @@
 # Memoar
 
-Memoar is a vendor-neutral archive for AI coding sessions. Your agents already
-write every session to disk; Memoar captures those files, preserves their raw
-bytes, normalizes them into one branch-aware schema, and makes the result
-searchable by you through a web app and by agents through MCP and a CLI.
-
-Because the sessions are one shape, you can search across every tool at once,
-convert a session from one agent into another agent's native format, and share
-one with somebody after reviewing exactly what leaves your archive.
+Memoar keeps AI sessions and the notes and instruction files your agents use.
+Search the archive in the web app, retrieve earlier work through MCP, or
+convert a session to resume it in another supported agent. You can review
+redactions before sharing a session.
 
 ## Start here
 
-- **[Getting started](docs/getting-started.md)** — run the archive, build the
-  capture agent, archive what is already on your machine.
-- **[Using Memoar](docs/using-memoar.md)** — what each screen is for, and what
-  the archive can do.
+[Create a hosted archive](https://app.memoar.dev/signup) or
+[sign in](https://app.memoar.dev/login). With Node.js 18 or newer, run
+`npx memoar login` to connect a machine. The CLI offers to start background
+sync after sign-in. Decline that prompt if you want to review the capture
+settings first.
+
+- [Self-host Memoar](docs/getting-started.md) and connect to your own server.
+- [Using Memoar](docs/using-memoar.md) covers the web app and archive tools.
 - [Supported sources](docs/sources.md) — every tool with a tested parser.
   Anything not listed is not supported.
 - [Sharing, transfer, conversion](docs/sharing-and-convert.md) ·
@@ -22,8 +22,8 @@ one with somebody after reviewing exactly what leaves your archive.
   [Backups](docs/backup.md) · [Password reset](docs/password-reset.md) · [Observability](docs/observability.md) ·
   [Architecture](docs/architecture.md)
 
-There is no hosted Memoar and no published CLI: you run the service, and the
-agent is built from this repository. See getting started.
+For desktop sync, see [ChatGPT and Claude account sync](docs/account-sync.md).
+The [release downloads](https://github.com/almyty-inc/memoar/releases/latest) include the desktop app and standalone CLI.
 
 ## Contributing
 
@@ -34,7 +34,7 @@ This repository is a contracts-first monorepo:
 - `server` contains the NestJS API, ingest worker, search, conversion, sharing, and MCP modules.
 - `web` contains the React and Tailwind archive interface.
 - `agent/crates/memoar-desktop` contains the desktop application: a native window on macOS, Linux and Windows, drawn with NSH, that signs a machine in, captures on a timer, and reports what it captured and what failed. It drives the same code the CLI runs rather than reimplementing capture. `agent/scripts/test-desktop.sh` tests it and `agent/scripts/package-desktop.sh` packages it (see `docs/install.md`).
-- `packages/npx` contains the launcher for the capture agent. It refuses to download anything until a release channel is decided, so today it runs a locally built binary (`MEMOAR_PREFER_LOCAL=1`, or `MEMOAR_BINARY=<path>`).
+- `packages/npx` downloads and verifies the CLI for your platform. For local builds, set `MEMOAR_PREFER_LOCAL=1` or `MEMOAR_BINARY=<path>`.
 - `skill` contains the agent-facing retrieval instructions and robot-mode reference.
 - `deploy` contains the local Postgres, Redis, S3-compatible object storage (RustFS), API, worker, and web stack.
 

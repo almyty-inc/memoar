@@ -43,8 +43,8 @@ pub struct Request {
     pub url: String,
     pub method: Method,
     /// The body of an async JavaScript function the web view runs before the
-    /// request, returning extra headers, or `null` when the session holds no
-    /// sign-in. It runs in the page, so a token it reads never reaches Rust.
+    /// request. Returns headers, a failed session Response, or `null` for a
+    /// signed-out session. The token and session body never reach Rust.
     pub headers: Option<&'static str>,
 }
 

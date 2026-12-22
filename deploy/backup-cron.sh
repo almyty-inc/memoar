@@ -24,10 +24,13 @@ log() {
 }
 
 prune() {
-  # Newest first, drop everything past the limit. Counting dumps rather than
-  # days, so a stretch where backups failed does not silently delete the last
-  # good copies as they age past a date.
-  ls -1t "$BACKUP_DIR"/memoar-*.dump 2>/dev/null | tail -n +$((KEEP + 1)) | while read -r old; do
+  # Older versions could leave a partial dump after a failed pg_dump.
+  # Keep it for inspection without displacing a complete backup.
+  ls -1t "$BACKUP_DIR"/memoar-*.dump 2>/dev/null | while IFS= read -r old; do
+    [ -s "$old" ] && [ -f "$old.sha256" ] || continue
+    grep -Eq '^[[:xdigit:]]{64}$' "$old.sha256" || continue
+    printf '%s\n' "$old"
+  done | tail -n +$((KEEP + 1)) | while IFS= read -r old; do
     rm -f "$old" "$old.sha256"
     log info "pruned $(basename "$old")"
   done

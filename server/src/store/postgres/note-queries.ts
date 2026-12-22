@@ -1,6 +1,7 @@
 import type { EntityManager } from "typeorm";
 import { noteTextSql } from "../../annotations/note-text.js";
 import type { NoteMatch } from "../interfaces.js";
+import { likePattern } from "./runner.js";
 
 const NOTE_TEXT = noteTextSql("value");
 
@@ -20,11 +21,6 @@ export async function noteCountsFor(manager: EntityManager, tenantId: string, se
      GROUP BY "sessionId"
   `, [tenantId, [...new Set(sessionIds)]]);
   return new Map(rows.map((row) => [row.sessionId, Number(row.notes)]));
-}
-
-/** `%` and `_` are wildcards to ILIKE. A query that contains them means them literally. */
-function likePattern(query: string): string {
-  return `%${query.replace(/[\\%_]/gu, (character) => `\\${character}`)}%`;
 }
 
 /**
