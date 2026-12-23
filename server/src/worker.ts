@@ -36,6 +36,11 @@ export async function runWorker(): Promise<void> {
     {
       connection: redisConnectionFromUrl(redisUrl),
       concurrency: Number(process.env.WORKER_CONCURRENCY ?? 4),
+      // A large JSONL parse or secret scan can occupy a single core for more
+      // than the default 30-second lease. Keep renewing at the usual cadence
+      // but tolerate those synchronous sections before another worker retries.
+      lockDuration: 5 * 60_000,
+      lockRenewTime: 15_000,
     },
   );
   await worker.waitUntilReady();
