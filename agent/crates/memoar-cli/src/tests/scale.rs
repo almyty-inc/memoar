@@ -42,10 +42,10 @@ fn store(home: &Path) {
 }
 
 /// Requests one drain of `uploads` makes against the mock: the machine update
-/// and token, a delta and a manifest per pass of 256, every upload, and the
+/// and token, a delta and a manifest per pass of 32, every upload, and the
 /// session list the memory sweep asks for.
 fn requests_for(uploads: usize) -> usize {
-    2 + uploads.div_ceil(256) * 2 + uploads + 1
+    2 + uploads.div_ceil(32) * 2 + uploads + 1
 }
 
 fn fast(since: Option<&str>) -> SyncArgs {
