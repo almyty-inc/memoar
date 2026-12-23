@@ -30,6 +30,8 @@ A direct transfer names a recipient account. The recipient must accept it. Accep
 
 Memoar writes native bundles for Claude Code, Codex, and Antigravity CLI. The conversion report lists every exact mapping, degraded block, and unavailable artifact. The local capture agent materializes the bundle into the target store and prints its resume command.
 
+For OpenCode 2, select OpenCode under **New chat in** and choose **Download OpenCode JSON**. Run `opencode session import ~/Downloads/memoar-opencode.json` in the destination project, adjusting the filename if necessary. The file carries visible chat messages. The destination chooses its own model. Files, tool calls and private reasoning stay out of the import.
+
 ## Carry messages into a new chat
 
 In **Continue in another agent**, choose the destination under **New chat in**. Copy the messages or download Markdown. Review the text before pasting it into a new conversation. The export includes user and assistant messages and omits tool output, private reasoning and file contents. A long conversation may exceed the destination's context limit.

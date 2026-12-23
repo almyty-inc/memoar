@@ -5,7 +5,7 @@ import { sessionSummary } from "../sessions.js";
 import { ARCHIVE_STORE, SEARCH_BACKEND, SEMANTIC_SEARCH_PROVIDER } from "../tokens.js";
 import { augmentWithNotes, type NoteAugment, type NoteSearchStore } from "./note-hits.js";
 import { evidenceTerms, passages, type Passage } from "./evidence.js";
-import type { SearchBackend, SearchCandidate, SearchFilters } from "./backends.js";
+import { type SearchBackend, type SearchCandidate, type SearchFilters, words } from "./backends.js";
 import type { SemanticSearchProvider } from "./embeddings.js";
 import { BuildPackDto, SearchQueryDto } from "./search.dto.js";
 
@@ -20,12 +20,19 @@ import { BuildPackDto, SearchQueryDto } from "./search.dto.js";
  * pretending the scores line up. Two lists in, behaviour is unchanged.
  */
 export function fuse(...lists: readonly (readonly SearchCandidate[])[]): SearchCandidate[] {
+  return combine(0, lists);
+}
+
+function combine(protectedHits: number, lists: readonly (readonly SearchCandidate[])[]): SearchCandidate[] {
   const fused = new Map<string, SearchCandidate & { fused: number }>();
   for (const list of lists) {
     for (const [index, candidate] of list.entries()) {
+      // Preserve precise multi-word matches before expanding to related topics.
+      // A bonus above both legs combined also preserves their lexical order.
+      const bonus = list === lists[0] && index < protectedHits ? (protectedHits - index) / 30 : 0;
       const current = fused.get(candidate.session.id);
       if (current) current.fused += 1 / (60 + index + 1);
-      else fused.set(candidate.session.id, { ...candidate, fused: 1 / (60 + index + 1) });
+      else fused.set(candidate.session.id, { ...candidate, fused: bonus + 1 / (60 + index + 1) });
     }
   }
   return [...fused.values()].sort((left, right) => right.fused - left.fused || left.session.id.localeCompare(right.session.id))
@@ -96,7 +103,7 @@ export class SearchService {
     if (semantic.status === "rejected") {
       return { candidates: lexical.value, requestedMode, realizedMode: "lexical", semanticFailure: semanticFailureOf(semantic.reason) };
     }
-    return { candidates: fuse(lexical.value, semantic.value).slice(0, limit), requestedMode, realizedMode: "hybrid", semanticFailure: null };
+    return { candidates: combine(words(query).length >= 2 ? 5 : 0, [lexical.value, semantic.value]).slice(0, limit), requestedMode, realizedMode: "hybrid", semanticFailure: null };
   }
 
   async response(context: TenantContext, query: string, mode: "hybrid" | "lexical" | "semantic", filters: SearchFilters, limit: number): Promise<Record<string, unknown>> {

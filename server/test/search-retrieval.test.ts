@@ -178,3 +178,15 @@ it("begins a short pack at the later matching turn and skips tool output", async
   expect(pack.markdown).toContain("pelicanferry departure");
   expect(pack.markdown).not.toContain("hidden output");
 });
+
+it("keeps precise multi-word results ahead of a weak semantic overlap and adds related hits", async () => {
+  const candidates = Array.from({ length: 7 }, (_, i) => ({
+    session: sessionWith(String(i), "clear"), score: 10 - i, highlight: "archive parser",
+  }));
+  const search = new SearchService({
+    lexical: () => Promise.resolve(candidates.slice(0, 6)),
+    sessions: () => Promise.resolve([]),
+  }, { search: () => Promise.resolve([candidates[5]!, candidates[6]!]) });
+  const result = await search.execute(TEST_CONTEXT, "archive parser", "hybrid");
+  expect(result.candidates.map((item) => item.session.id)).toEqual(["0", "1", "2", "3", "4", "5", "6"]);
+});

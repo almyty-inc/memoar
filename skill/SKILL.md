@@ -17,6 +17,7 @@ If neither works, say that archive evidence was unavailable and continue with th
 ## Before work: retrieve in cost order
 
 1. `search_sessions` with a focused `query`. Narrow it with `agent`, `workspace`, `from` and `to`. To narrow by capture machine, use `list_sessions` with `machineId` from `list_machines`. Ranked search does not filter on machine.
+   If the expected conversation is missing, keep the same scope and retry once with two or three distinctive terms separated by uppercase `OR` in `lexical` mode. For example, try `migration OR rollback OR postgres`. Inspect the matching passages before relying on a broader result.
 2. `get_excerpt` with `sessionId`, `turnStart` and `turnEnd` for the most promising spans. Check source, age and redaction status before relying on a claim.
 3. `pack` when several excerpts must be combined. Set the smallest useful `maxTokens`, `maxEvidence`, `maxSessions` and `maxExcerptChars`. Use `freshnessPolicy: "strict"` for facts that may have changed. `get_memory` with a `topic` is `pack` with conservative defaults.
 4. `get_session` with a small `chunkSize`, continued with `nextCursor`, only when the earlier steps cannot answer. Explain why a whole session is needed.
