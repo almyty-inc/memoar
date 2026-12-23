@@ -63,6 +63,9 @@ pub(crate) struct CaptureSettings {
     /// An exact free-space floor in bytes, in place of the default rule.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) min_free_bytes: Option<u64>,
+    /// Session-only installations can opt out of capturing instruction files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) sync_instructions: Option<bool>,
 }
 
 impl CaptureSettings {

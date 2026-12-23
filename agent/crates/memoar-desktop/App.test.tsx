@@ -109,7 +109,7 @@ test("an archive that is down fails sign-in and says where it looked", async () 
   expect(app.texts()).toContain(
     `Cannot reach the archive at ${DOWN}. Check the address and that the server is running.`,
   );
-  expect(app.shows("text:This machine")).toBeFalsy();
+  expect(app.shows("text:Sync overview")).toBeFalsy();
 });
 
 // The detail names the archive that refused, as `memoar login` does.
@@ -123,30 +123,30 @@ test("a wrong password is refused and the archive that refused it is named", asy
 test("signing in captures at once and shows what was uploaded", async () => {
   const app = await start();
   await signIn(app, STUB, "person@example.com", PASSWORD);
-  await app.waitFor("text:This machine", SLOW);
-  await app.waitFor("text:1 session", SLOW);
+  await app.waitFor("text:Sync overview", SLOW);
+  await app.waitFor("text:1 file uploaded", SLOW);
   const texts = app.texts();
-  expect(texts).toContain(STUB);
-  expect(texts).toContain("Capturing every two minutes.");
-  expect(texts).toContain("1 artifact");
-  expect(texts).toContain("Nothing");
+  expect(texts).not.toContain(STUB);
+  expect(texts).toContain("Capture active");
+  expect(texts).toContain("1 file uploaded");
+  expect(texts).toContain("Coding agents");
   expect(texts.some((line) => line.includes("Claude Code"))).toBeTruthy();
-  expect(texts).toContain("just now");
+  expect(texts).toContain("Chat accounts");
 });
 
 test("capture now runs again and keeps the totals", async () => {
   const app = await start();
-  await app.waitFor("text:This machine", SLOW);
+  await app.waitFor("text:Sync overview", SLOW);
   await app.waitUntil(() => app.enabled("id:capture-now"), SLOW);
   await app.press("id:capture-now");
-  await app.waitUntil(() => app.texts().includes("Capture now") && app.texts().includes("0 sessions"), SLOW);
-  expect(app.texts()).toContain("1 artifact");
+  await app.waitUntil(() => app.texts().includes("Capture now") && app.texts().includes("1 file uploaded"), SLOW);
+  expect(app.texts()).toContain("1 file uploaded");
   expect(app.shows("id:capture-error")).toBeFalsy();
 });
 
 test("pausing stops the timer and resuming starts it", async () => {
   const app = await start();
-  await app.waitFor("text:This machine", SLOW);
+  await app.waitFor("text:Sync overview", SLOW);
   await app.press("id:pause");
   await app.waitFor("text:Paused. Nothing is captured until you resume.");
   expect(app.texts()).toContain("Resume");
@@ -159,7 +159,7 @@ test("pausing stops the timer and resuming starts it", async () => {
 // synced with three chats and Claude as signed out, and turns the web view
 // off, so nothing here opens a sign-in window or reaches a real service.
 async function chatAccounts(app: Awaited<ReturnType<typeof start>>) {
-  await app.waitFor("text:This machine", SLOW);
+  await app.waitFor("text:Sync overview", SLOW);
   await app.press("id:chat-accounts");
   await app.waitFor("text:Chat accounts", SLOW);
 }
@@ -211,12 +211,12 @@ test("disconnecting a chat account forgets it and offers to connect again", asyn
   expect(app.texts()).toContain("not connected");
   expect(app.texts()).toContain("Connect Claude");
   await app.press("id:accounts-back");
-  await app.waitFor("text:This machine", SLOW);
+  await app.waitFor("text:Sync overview", SLOW);
 });
 
 test("signing out returns to sign-in and keeps the address", async () => {
   const app = await start();
-  await app.waitFor("text:This machine", SLOW);
+  await app.waitFor("text:Sync overview", SLOW);
   await app.waitUntil(() => app.enabled("id:sign-out"), SLOW);
   await app.press("id:sign-out");
   await app.waitFor("text:Sign in to your archive", SLOW);
@@ -244,7 +244,7 @@ test("an API key signs in as memoar login --token does", async () => {
   await app.waitFor("id:api-key");
   await app.type("id:api-key", "memoar_stub-api-key");
   await app.press("id:sign-in");
-  await app.waitFor("text:This machine", SLOW);
+  await app.waitFor("text:Sync overview", SLOW);
   await app.waitUntil(() => app.enabled("id:sign-out"), SLOW);
   await app.press("id:sign-out");
   await app.waitFor("text:Sign in to your archive", SLOW);

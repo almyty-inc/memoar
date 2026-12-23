@@ -194,7 +194,8 @@ pub fn view(snapshot: &Snapshot) -> TrayView {
         .as_ref()
         .is_some_and(|status| status.signed_in);
     let paused = snapshot.mode == Mode::Paused;
-    let can_pause = matches!(snapshot.mode, Mode::Capturing | Mode::Busy | Mode::Paused);
+    let can_pause = matches!(snapshot.mode, Mode::Capturing | Mode::Busy | Mode::Paused)
+        && !snapshot.status.as_ref().is_some_and(|s| s.external_sync);
     entries.extend([
         Entry::Separator,
         item("Open Memoar", Action::ShowWindow, true),

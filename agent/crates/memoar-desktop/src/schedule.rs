@@ -70,7 +70,7 @@ pub fn manual(gate: Gate, last_error: Option<&Failure>) -> bool {
 #[must_use]
 pub fn caption(mode: Mode) -> &'static str {
     match mode {
-        Mode::Capturing => "Capturing every two minutes.",
+        Mode::Capturing => "Capture active",
         Mode::Busy => "Capturing now.",
         Mode::Paused => "Paused. Nothing is captured until you resume.",
         Mode::Stopped => "Capture has stopped.",

@@ -171,11 +171,20 @@ impl OfflineQueue {
             "CREATE INDEX IF NOT EXISTS idx_artifacts_source ON artifacts(source_path, modified_at);
              CREATE INDEX IF NOT EXISTS idx_artifacts_local ON artifacts(local_path);",
         )?;
-        connection.execute(
-            "INSERT INTO metadata(key, value) VALUES ('schema_version', ?1)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        // Status readers share the WAL with long capture transactions. Even
+        // writing the same version again would wait for the writer lock.
+        let current: bool = connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM metadata WHERE key='schema_version' AND value=?1)",
             [SCHEMA_VERSION.to_string()],
+            |row| row.get(0),
         )?;
+        if !current {
+            connection.execute(
+                "INSERT INTO metadata(key, value) VALUES ('schema_version', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                [SCHEMA_VERSION.to_string()],
+            )?;
+        }
         Ok(Self {
             connection,
             blob_dir,

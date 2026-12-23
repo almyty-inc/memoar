@@ -277,3 +277,38 @@ fn the_daily_allowance_stops_a_pass_and_the_next_day_resumes_it() {
     assert_eq!(state.health, Health::Ok);
     assert!(state.backfilled);
 }
+
+#[test]
+fn claude_continued_a_month_later_updates_one_chat_only_once() {
+    let mut fake = Fake::default();
+    let base = "https://claude.ai/api/organizations";
+    fake.json(base, &json!([{"uuid":"org"}]));
+    let chats = format!("{base}/org/chat_conversations");
+    fake.json(
+        &format!("{chats}?limit=50&offset=0"),
+        &json!([{"uuid":"same","updated_at":"2026-12-05"}]),
+    );
+    fake.json(
+        &format!("{chats}/same?tree=True&rendering_mode=messages&render_all_tools=true"),
+        &json!({"uuid":"same","chat_messages":[{"text":"first"},{"text":"continued"}]}),
+    );
+    let mut state = connected();
+    state.backfilled = true;
+    state.known.insert("same".into(), "2026-11-05".into());
+    let mut kept = Kept::default();
+    for (day, expected) in [(5, 1), (6, 0)] {
+        let outcome = run(
+            &Claude,
+            &mut fake,
+            &mut state,
+            &mut kept,
+            &FakeClock::at(day),
+            Limits::default(),
+            &mut Jitter::seeded(3),
+        );
+        assert_eq!(outcome.fetched, expected);
+    }
+    assert_eq!(kept.stored.len(), 1);
+    assert_eq!(state.known.len(), 1);
+    assert_eq!(state.known["same"], "2026-12-05");
+}

@@ -199,3 +199,40 @@ fn counts_the_files_each_source_queued() {
         vec![("claude-code".to_owned(), 1), ("codex".to_owned(), 1)]
     );
 }
+
+#[test]
+fn continuing_a_chat_only_counts_the_current_upload() {
+    let temp = tempfile::tempdir().unwrap();
+    let queue = queue(temp.path());
+    let source = "claude-web";
+    let path = file(temp.path(), "chat.json", r#"{"turns":[1]}"#);
+    let first = queue.enqueue(source, &path).unwrap();
+    let uploaded = || queue.uploaded_paths(source).unwrap().len();
+    queue
+        .mark_synced(&first.sha256, &first.source_path)
+        .unwrap();
+    queue.enqueue(source, &path).unwrap();
+    assert_eq!(uploaded(), 1);
+    assert_eq!(queue.counts().unwrap().pending, 0);
+    fs::write(&path, r#"{"turns":[1,2]}"#).unwrap();
+    let updated = queue.enqueue(source, &path).unwrap();
+    assert_eq!(uploaded(), 0);
+    assert_eq!(queue.counts().unwrap().pending, 1);
+    queue
+        .mark_synced(&updated.sha256, &updated.source_path)
+        .unwrap();
+    assert_eq!(uploaded(), 1);
+    assert_eq!(queue.files_by_source().unwrap(), vec![(source.into(), 1)]);
+}
+
+#[test]
+fn status_opens_while_another_client_is_capturing() {
+    let temp = tempfile::tempdir().unwrap();
+    let writer = queue(temp.path());
+    let file = file(temp.path(), "history.jsonl", "{}\n");
+    writer.enqueue("codex", &file).unwrap();
+    let lock = rusqlite::Connection::open(temp.path().join("queue.sqlite3")).unwrap();
+    lock.execute_batch("BEGIN IMMEDIATE").unwrap();
+    assert_eq!(queue(temp.path()).counts().unwrap().pending, 1);
+    lock.execute_batch("ROLLBACK").unwrap();
+}

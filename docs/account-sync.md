@@ -2,6 +2,19 @@
 
 Account sync brings conversations from a person's own chat accounts into memoar without exports. It runs in the desktop app. ChatGPT (chatgpt.com) and Claude (claude.ai) are supported.
 
+## From the terminal
+
+Run `memoar chats connect claude` or `memoar chats connect chatgpt` to sign in through the same local window as Desktop. On macOS the command can launch Memoar from Applications. On other platforms start Desktop first. Both clients must use the same Memoar configuration and data directory. Sign-in stays in that window, including any second factor.
+
+Use `memoar chats status` for saved and uploaded chat counts. Use `memoar status` to include coding agents. Local counts are distinct captured files on this machine. A single file can contain multiple sessions. A chat continued weeks later keeps its original session link. Once a newer revision enters the queue, the previous upload no longer counts as current.
+
+Run `memoar chats sync claude` to request an import. The result `started` means Desktop accepted the work. Check status for progress. A provider cooldown or a daily limit returns `waiting`. The same commands accept `chatgpt`. Use `pause`, `resume` or `disconnect` in place of `sync` to manage the account. Disconnect removes the local sign-in and progress. Uploaded chats stay in the archive.
+
+For session-only capture, set `capture.syncInstructions` to `false` in the local config. This skips standalone instruction files in both clients. Source switches, exclusions and masking continue to apply.
+## One scheduler per profile
+
+With Desktop open, the regular CLI background service finishes its current pass and waits. Desktop handles automatic capture, pause and manual sync. Quitting Desktop releases its operating system lock. The service then reloads the configuration and takes over. A one-time CLI backfill finishes under its own lock. Desktop displays progress and takes over after the lock is released. An explicit date or source restriction is never silently merged into a different sync.
+
 ## How it works
 
 1. The person opens **Chat accounts** and presses **Connect ChatGPT** or **Connect Claude**. Memoar first checks the saved session with that provider. A verified account goes straight to sync. If the person is signed out, a native sign-in window opens in WKWebView on macOS 14 and later, WebView2 on Windows or WebKitGTK 6 on Linux. Popups for Microsoft Entra, Google or MFA share the same session.

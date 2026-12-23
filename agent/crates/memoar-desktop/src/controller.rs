@@ -30,6 +30,7 @@ const REFRESH: Duration = Duration::from_secs(15);
 struct Engine {
     paths: Paths,
     state: Arc<State>,
+    _lease: Option<Arc<memoar_cli::DesktopLease>>,
 }
 
 #[derive(Clone, Copy)]
@@ -67,7 +68,17 @@ impl Controller {
         let (engine, fatal) = match Paths::resolve() {
             Ok(paths) => {
                 let state = Arc::new(State::with_last_run(load_last_run()));
-                (Some(Engine { paths, state }), None)
+                let lease = memoar_cli::desktop_lease(&paths.runtime())
+                    .ok()
+                    .map(Arc::new);
+                (
+                    Some(Engine {
+                        paths,
+                        state,
+                        _lease: lease,
+                    }),
+                    None,
+                )
             }
             Err(error) => (None, Some(error)),
         };
@@ -107,8 +118,12 @@ impl Controller {
         Gate {
             signed_in: self.status.get().is_some_and(|status| status.signed_in),
             paused: self.paused.get(),
-            busy: self.busy.get(),
+            busy: self.busy.get() || self.external_sync(),
         }
+    }
+
+    pub(crate) fn external_sync(self) -> bool {
+        self.status.get().is_some_and(|s| s.external_sync)
     }
 
     pub(crate) fn last_error(self) -> Option<Failure> {
@@ -188,7 +203,11 @@ impl Controller {
             |engine| capture::status(&engine.paths, &engine.state),
             move |status| {
                 if !self.busy.get() {
+                    let takeover = self.external_sync() && !status.external_sync;
                     self.status.set(Some(status));
+                    if takeover {
+                        self.capture_if_due();
+                    }
                 }
             },
         );

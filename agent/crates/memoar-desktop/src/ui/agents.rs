@@ -28,6 +28,8 @@ const OTHERS: [u32; 6] = [0xd4a52c, 0x3fa7c4, 0xd0607a, 0x6f8f3a, 0x9a7bd0, 0xc9
 /// The mark of the agent a source's display name names.
 pub(crate) fn of(name: &str) -> Agent {
     match name {
+        "ChatGPT" => agent("GP", 0x14866f, 0x187c6d),
+        "Claude" => agent("CL", 0xc76846, 0xbd6242),
         "Claude Code" => agent("CC", 0xe0865f, 0xe0865f),
         "Codex CLI" | "Codex" => Agent {
             monogram: "CX",

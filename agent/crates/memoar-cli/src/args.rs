@@ -39,6 +39,11 @@ pub enum Command {
     Logout(LogoutArgs),
     /// Show this computer's configuration, queue, and detected sources. Offline.
     Status,
+    /// Connect and sync ChatGPT or Claude using Memoar Desktop's local browser profile.
+    Chats {
+        #[command(subcommand)]
+        command: crate::chats::ChatCommand,
+    },
     /// List the session stores this agent knows, and turn them on or off.
     Sources {
         #[command(subcommand)]

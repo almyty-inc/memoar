@@ -222,11 +222,68 @@ impl Accounts {
                     }
                 }
             }
+            self.listen(fetched.clone());
             loop {
                 self.round(fetched.clone());
                 timer(TICK).await;
             }
         });
+    }
+
+    fn listen(self, fetched: Rc<dyn Fn()>) {
+        let Ok(paths) = Paths::resolve() else { return };
+        spawn(async move {
+            loop {
+                let runtime = paths.runtime();
+                if let Ok(requests) =
+                    blocking(move || memoar_cli::chats::take_requests(&runtime)).await
+                {
+                    for request in requests {
+                        let reply =
+                            self.dispatch(request.provider.id(), request.action, fetched.clone());
+                        let _ = blocking(move || request.respond(reply)).await;
+                    }
+                }
+                timer(Duration::from_secs(1)).await;
+            }
+        });
+    }
+
+    fn dispatch(
+        self,
+        id: &'static str,
+        action: memoar_cli::chats::Action,
+        fetched: Rc<dyn Fn()>,
+    ) -> memoar_cli::chats::Reply {
+        use memoar_cli::chats::{Action, Reply};
+        let Some(view) = self.views.get().into_iter().find(|v| v.id == id) else {
+            return Reply::Unavailable;
+        };
+        let state = view.state;
+        if view.activity != Activity::Idle {
+            return Reply::Busy;
+        }
+        match action {
+            Action::Connect if state.connected && state.health != Health::NeedsSignIn => {
+                return Reply::AlreadyConnected;
+            }
+            Action::Connect | Action::Sync if !self.available() => return Reply::Unavailable,
+            Action::Connect if matches!(state.health,Health::Throttled{until} if until>Utc::now()) =>
+            {
+                return Reply::Waiting;
+            }
+            Action::Connect => self.connect(id, fetched),
+            Action::Disconnect => self.disconnect(id),
+            _ if !state.connected => return Reply::SignInRequired,
+            Action::Pause if state.paused => return Reply::Unchanged,
+            Action::Resume if !state.paused => return Reply::Unchanged,
+            Action::Pause | Action::Resume => self.toggle_pause(id),
+            Action::Sync if state.health == Health::NeedsSignIn => return Reply::SignInRequired,
+            Action::Sync if state.paused => return Reply::Paused,
+            Action::Sync if !state.due(Utc::now()) => return Reply::Waiting,
+            Action::Sync => self.sync_now(id, fetched),
+        }
+        Reply::Started
     }
 
     /// One pass for every service that is due, one after the other.
@@ -422,10 +479,7 @@ fn sync_result(state: &SyncState, fetched: u32) -> Option<String> {
     } else if fetched == 0 {
         "More chats will be checked on the next sync.".to_owned()
     } else {
-        format!(
-            "{} queued for upload.",
-            super::status::chats(fetched as usize)?
-        )
+        format!("{} saved locally.", super::status::chats(fetched as usize)?)
     })
 }
 
@@ -463,7 +517,7 @@ mod tests {
         assert_eq!(sync_result(&state, 0).as_deref(), Some("No new chats."));
         assert_eq!(
             sync_result(&state, 1).as_deref(),
-            Some("1 chat queued for upload.")
+            Some("1 chat saved locally.")
         );
         state.health = Health::NeedsSignIn;
         assert_eq!(sync_result(&state, 0), None);

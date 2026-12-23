@@ -10,7 +10,7 @@
 
 use std::sync::Mutex;
 
-use memoar_cli::{Command, RedactionArgs, SourcesCommand, SyncArgs};
+use memoar_cli::{Command, RedactionArgs, SyncArgs};
 use serde::{Deserialize, Serialize};
 
 use crate::failure::{Failure, FailureKind, classify_capture};
@@ -24,6 +24,8 @@ use crate::tally::{self, AgentCount};
 pub struct Status {
     /// False until this machine has signed in, and the window asks for credentials.
     pub signed_in: bool,
+    #[serde(skip)]
+    pub external_sync: bool,
     /// The archive this machine talks to. Kept when signed out, so signing in
     /// again starts from the address that was used last.
     pub endpoint: Option<String>,
@@ -36,6 +38,12 @@ pub struct Status {
     pub uploaded_total: Option<u64>,
     /// The agents whose stores were found on this machine, by display name.
     pub sources: Vec<String>,
+    /// Local discovery is independent of files already captured on this computer.
+    #[serde(skip)]
+    pub stores: Option<Vec<crate::setup::sources::SourceRow>>,
+    /// Distinct uploaded paths per coding agent, excluding web accounts.
+    #[serde(skip)]
+    pub agent_uploads: Option<std::collections::BTreeMap<String, u64>>,
     pub last_sync_at: Option<String>,
     pub last_error: Option<Failure>,
     /// Sessions and memory files the last capture uploaded.
@@ -133,24 +141,54 @@ pub fn status(paths: &Paths, state: &State) -> Status {
     let runtime = paths.runtime();
     let last = state.last_run();
     match memoar_cli::execute(&base_cli(Command::Status), &runtime) {
-        Ok(output) => Status {
+        Ok(output) => {
+            let items = serde_json::json!({"items":output.data["providers"]});
+            let sources = detected_sources(&items);
+            let stores = Some(crate::setup::sources::rows(&items));
+            let providers = items["items"].as_array().into_iter().flatten();
+            let agents = tally::named(
+                providers
+                    .clone()
+                    .filter_map(|row| Some((text(row, &["id"])?, number(row, &["files"])?)))
+                    .collect(),
+            );
+            let agent_uploads = providers
+                .map(|row| Some((text(row, &["displayName"])?, number(row, &["uploaded"])?)))
+                .collect();
+            Status {
+                signed_in: true,
+                external_sync: text(&output.data, &["captureOwner"]).as_deref() == Some("cli"),
+                endpoint: text(&output.data, &["endpoint"]),
+                machine_id: text(&output.data, &["machineId"]),
+                queued: number(&output.data, &["queue", "pending"]),
+                retrying: number(&output.data, &["queue", "retry"]),
+                uploaded_total: number(&output.data, &["queue", "synced"]),
+                sources,
+                last_sync_at: last.at,
+                // Builds before shared status persisted a normal CLI handoff as an error.
+                last_error: last
+                    .error
+                    .filter(|error| !error.detail.starts_with("another memoar sync ")),
+                last_uploaded: last.uploaded,
+                last_memory_recorded: last.memory_recorded,
+                redaction: redaction_of(&output.data),
+                disk_low: (flag(&output.data, &["disk", "ok"]) == Some(false))
+                    .then(|| text(&output.data, &["disk", "detail"]).unwrap_or_default()),
+                held: number(&output.data, &["queue", "held"]),
+                agents,
+                agent_uploads,
+                stores,
+                cli_service: flag(&output.data, &["service", "installed"]) == Some(true),
+            }
+        }
+        // A busy writer is temporary. Keep the signed-in window and let
+        // the next refresh restore provider counts.
+        Err(error) if error.code == "MEMOAR_LOCKED" => Status {
             signed_in: true,
-            endpoint: text(&output.data, &["endpoint"]),
-            machine_id: text(&output.data, &["machineId"]),
-            queued: number(&output.data, &["queue", "pending"]),
-            retrying: number(&output.data, &["queue", "retry"]),
-            uploaded_total: number(&output.data, &["queue", "synced"]),
-            sources: sources(paths),
+            endpoint: configured_endpoint(paths),
             last_sync_at: last.at,
-            last_error: last.error,
-            last_uploaded: last.uploaded,
-            last_memory_recorded: last.memory_recorded,
-            redaction: redaction_of(&output.data),
-            disk_low: (flag(&output.data, &["disk", "ok"]) == Some(false))
-                .then(|| text(&output.data, &["disk", "detail"]).unwrap_or_default()),
-            held: number(&output.data, &["queue", "held"]),
-            agents: tally::agents(paths),
-            cli_service: flag(&output.data, &["service", "installed"]) == Some(true),
+            last_error: last.error.or_else(|| Some(classify_capture(&error, ""))),
+            ..Status::default()
         },
         // `status` fails when there is no configuration or credential, which
         // is the ordinary state of a machine nobody has connected: not an
@@ -163,15 +201,6 @@ pub fn status(paths: &Paths, state: &State) -> Status {
             ..Status::default()
         },
     }
-}
-
-fn sources(paths: &Paths) -> Vec<String> {
-    let command = Command::Sources {
-        command: SourcesCommand::List,
-    };
-    memoar_cli::execute(&base_cli(command), &paths.runtime())
-        .map(|output| detected_sources(&output.data))
-        .unwrap_or_default()
 }
 
 /// Changes what is masked before upload, after sign-in.
@@ -211,6 +240,12 @@ pub fn sync_now(paths: &Paths, state: &State, now: &str) -> Result<Status, Failu
         ..SyncArgs::default()
     });
     let outcome = memoar_cli::execute(&base_cli(command), &paths.runtime());
+    if let Err(error) = &outcome
+        && error.code == "MEMOAR_LOCKED"
+        && error.message.starts_with("another memoar sync ")
+    {
+        return Ok(status(paths, state));
+    }
     let endpoint = configured_endpoint(paths).unwrap_or_default();
     let result = outcome
         .as_ref()

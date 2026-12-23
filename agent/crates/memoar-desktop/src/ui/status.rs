@@ -1,16 +1,11 @@
-//! The status screen: what this machine captured, what failed, and the
-//! controls that change it, as grouped lists of facts.
-
-use nsh_core::ui::FontWeight;
+//! Capture controls, exceptions and per-provider progress on this computer.
 use nsh_core::ui::prelude::*;
 
-use super::agents;
 use super::controls::button;
 use super::look::{look, motion};
 use super::page::page_with;
-use super::style::{
-    BASE, SMALL, below, fact, fact_id, failure_text, label, maybe, note, row, title,
-};
+use super::providers;
+use super::style::{BASE, SMALL, below, failure_text, maybe, note, title};
 use crate::capture::Status;
 use crate::controller::Controller;
 use crate::schedule::{Mode, caption};
@@ -43,7 +38,10 @@ pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
                 ))
             },
         ))
-        .child(below(20.0, facts(ctl, status)))
+        .child(maybe(10.0, move || {
+            queue_notice(&status()).map(|s| note(move || s.clone()))
+        }))
+        .child(below(16.0, providers::overview(ctl)))
         .child(maybe(12.0, move || {
             ctl.notice.get().map(|notice| note(move || notice.clone()))
         }));
@@ -72,14 +70,20 @@ fn header(ctl: Controller, status: impl Fn() -> Status + Copy + 'static) -> impl
                 .duration(motion()),
         )
         .child(
-            text(move || caption(ctl.mode()).to_owned())
-                .test_id("mode")
-                .text_size(px(BASE))
-                .text_color(l.text_2),
+            text(move || {
+                if ctl.external_sync() {
+                    "Syncing via CLI".to_owned()
+                } else {
+                    caption(ctl.mode()).to_owned()
+                }
+            })
+            .test_id("mode")
+            .text_size(px(BASE))
+            .text_color(l.text_2),
         );
     let about = view()
         .flex_1()
-        .child(title("This machine"))
+        .child(title("Sync overview"))
         .child(below(4.0, state))
         .child(maybe(4.0, move || {
             status().disk_low.map(|detail| {
@@ -107,13 +111,15 @@ fn header(ctl: Controller, status: impl Fn() -> Status + Copy + 'static) -> impl
                     },
                     "pause",
                     || false,
-                    move || ctl.mode() != Mode::Stopped,
+                    move || ctl.mode() != Mode::Stopped && !ctl.external_sync(),
                     None,
                     move || ctl.toggle_pause(),
                 ))
                 .child(button(
                     move || {
-                        if ctl.busy.get() {
+                        if ctl.external_sync() {
+                            "Syncing".to_owned()
+                        } else if ctl.busy.get() {
                             "Capturing".to_owned()
                         } else {
                             "Capture now".to_owned()
@@ -128,82 +134,19 @@ fn header(ctl: Controller, status: impl Fn() -> Status + Copy + 'static) -> impl
         )
 }
 
-fn facts(ctl: Controller, status: impl Fn() -> Status + Copy + 'static) -> impl IntoElement {
-    let held = move || status().held.is_some_and(|held| held > 0);
-    view()
-        .child(fact(true, "Archive", move || {
-            status().endpoint.unwrap_or_default()
-        }))
-        .child(fact(false, "Web app", move || {
-            ctl.web_app().unwrap_or_default()
-        }))
-        .child(fact_id("Machine", move || {
-            status().machine_id.unwrap_or_default()
-        }))
-        .child(fact(false, "Last capture", move || {
-            words::last_capture(status().last_sync_at.as_deref(), ctl.now.get())
-        }))
-        .child(fact(false, "Last upload", move || {
-            words::count(status().last_uploaded, "session")
-        }))
-        .child(fact(false, "Uploaded in all", move || {
-            words::count(status().uploaded_total, "artifact")
-        }))
-        .child(fact(false, "Waiting", move || {
-            let status = status();
-            words::waiting(status.queued, status.retrying)
-        }))
-        .child(sources(status))
-        .child(when(held, move || {
-            fact(false, "Held back", move || {
-                words::count(status().held, "artifact")
-            })
-        }))
-}
-
-/// The agents found on this machine, each with its mark.
-fn sources(status: impl Fn() -> Status + Copy + 'static) -> impl IntoElement {
-    row(false).child(label("Sources")).child(dynamic(move || {
-        let Status {
-            sources: names,
-            agents: counts,
-            ..
-        } = status();
-        if names.is_empty() {
-            return text(words::sources(&names))
-                .text_size(px(14.0))
-                .font_weight(FontWeight::MEDIUM)
-                .into_element();
+fn queue_notice(status: &Status) -> Option<String> {
+    let mut parts = Vec::new();
+    for (count, label) in [
+        (status.queued, "waiting to upload"),
+        (status.retrying, "to retry"),
+        (status.held, "held by capture rules"),
+    ] {
+        if let Some(n) = count.filter(|n| *n > 0) {
+            parts.push(format!("{n} {label}"));
         }
-        let mut found = view().flex_row().flex_wrap().gap_x(px(14.0)).gap_y(px(6.0));
-        for name in names {
-            // The sessions captured from it, when the queue has any.
-            let sessions = counts
-                .iter()
-                .find(|agent| agent.name == name)
-                .map(|agent| agent.sessions.to_string());
-            found = found.child(
-                view()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(7.0))
-                    .child(agents::mark(&name, 20.0))
-                    .child(
-                        text(name)
-                            .text_size(px(14.0))
-                            .font_weight(FontWeight::MEDIUM),
-                    )
-                    .child(
-                        text(sessions.unwrap_or_default())
-                            .text_size(px(SMALL))
-                            .text_color(look().text_2),
-                    ),
-            );
-        }
-        found.into_element()
-    }))
+    }
+    (!parts.is_empty()).then(|| parts.join(" · "))
 }
-
 /// Leaving the window: settings, the web app, or this machine's sign-in.
 fn footer(ctl: Controller) -> impl IntoElement {
     view()
@@ -216,14 +159,6 @@ fn footer(ctl: Controller) -> impl IntoElement {
             || true,
             None,
             move || ctl.open(Route::Menu),
-        ))
-        .child(button(
-            || "Chat accounts".to_owned(),
-            "chat-accounts",
-            || false,
-            || true,
-            None,
-            move || ctl.open(Route::ChatAccounts),
         ))
         .child(view().flex_1())
         .child(button(

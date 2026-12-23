@@ -128,3 +128,37 @@ fn holder(paths: &RuntimePaths, kind: &Kind) -> Option<Option<u32>> {
         Err(TryLockError::Error(_)) => None,
     }
 }
+
+/// A desktop window and tray share one lease. Closing the window keeps the
+/// tray running. Quitting or crashing releases the OS lock without cleanup.
+const DESKTOP: Kind = Kind {
+    stem: "desktop",
+    what: "Memoar Desktop",
+    hint: "Use the running Memoar window.",
+};
+
+pub struct DesktopLease {
+    _held: HeldLock,
+}
+
+/// Register the desktop scheduler for this profile.
+///
+/// # Errors
+/// Returns an error when another window already owns the scheduler.
+pub fn desktop_lease(paths: &RuntimePaths) -> Result<DesktopLease, AppError> {
+    acquire(paths, &DESKTOP).map(|held| DesktopLease { _held: held })
+}
+
+pub(crate) fn desktop_active(paths: &RuntimePaths) -> bool {
+    holder(paths, &DESKTOP).is_some()
+}
+
+pub(crate) fn capture_owner(paths: &RuntimePaths) -> Option<&'static str> {
+    let desktop = holder(paths, &DESKTOP);
+    match sync_holder(paths) {
+        Some(Some(pid)) if desktop == Some(Some(pid)) => Some("desktop"),
+        Some(_) => Some("cli"),
+        None if desktop.is_some() => Some("desktop"),
+        None => None,
+    }
+}

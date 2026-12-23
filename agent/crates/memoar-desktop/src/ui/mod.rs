@@ -8,6 +8,7 @@ mod chrome;
 mod controls;
 mod look;
 mod page;
+mod providers;
 mod settings;
 mod sign_in;
 mod sign_in_server;

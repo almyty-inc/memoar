@@ -138,13 +138,17 @@ impl OfflineQueue {
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 
-    /// One acknowledgement per local file, even after it was re-masked.
+    /// Only the latest queued revision counts, including while its upload is pending.
     pub fn uploaded_paths(
         &self,
         source: &str,
     ) -> Result<std::collections::HashSet<String>, DaemonError> {
         let mut query = self.connection.prepare(
-            "SELECT DISTINCT source_path FROM artifacts WHERE source = ?1 AND status = 'synced'",
+            "SELECT source_path FROM (
+               SELECT source_path, status, ROW_NUMBER() OVER (
+                 PARTITION BY source_path ORDER BY queued_at DESC, rowid DESC
+               ) AS revision FROM artifacts WHERE source = ?1
+             ) WHERE revision = 1 AND status = 'synced'",
         )?;
         let rows = query.query_map([source], |row| row.get::<_, String>(0))?;
         rows.collect::<Result<_, _>>().map_err(Into::into)

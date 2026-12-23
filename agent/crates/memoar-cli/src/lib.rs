@@ -6,6 +6,7 @@ mod capture_args;
 mod capture_policy;
 mod capture_state;
 mod capture_step;
+pub mod chats;
 mod config;
 mod convert;
 mod credential;
@@ -96,10 +97,13 @@ pub fn tui(json: bool, paths: &RuntimePaths) -> Result<(), AppError> {
     crate::tui::launch(json, paths)
 }
 
+pub use crate::lock::{DesktopLease, desktop_lease};
+
 pub fn execute(cli: &Cli, paths: &RuntimePaths) -> Result<CommandOutput, AppError> {
     match &cli.command {
         Command::Login(args) => login_and_follow_up(args, cli.json, paths),
         Command::Logout(args) => logout(args, paths),
+        Command::Chats { command } => chats::execute(command, paths),
         Command::Status => status(paths),
         Command::Service { command } => crate::service::service(command, paths, cli.json),
         Command::Sources { command } => sources(command, paths),

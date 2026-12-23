@@ -27,6 +27,12 @@ pub(super) fn page(ctl: Controller) -> impl IntoElement {
         .child(fact(false, "Address", endpoint))
         .child(fact(false, "Opens", move || {
             ctl.web_app().unwrap_or_default()
+        }))
+        .child(crate::ui::style::fact_id("Machine ID", move || {
+            ctl.status
+                .get()
+                .and_then(|status| status.machine_id)
+                .unwrap_or_default()
         }));
     let body = view()
         .child(current)

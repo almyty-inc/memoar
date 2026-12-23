@@ -19,8 +19,8 @@ function start() {
 type App = Awaited<ReturnType<typeof start>>;
 
 async function signedIn(app: App) {
-  await app.waitUntil(() => app.shows("text:This machine") || app.shows("text:Sign in to your archive"), SLOW);
-  if (app.shows("text:This machine")) {
+  await app.waitUntil(() => app.shows("text:Sync overview") || app.shows("text:Sign in to your archive"), SLOW);
+  if (app.shows("text:Sync overview")) {
     return;
   }
   if (!app.shows("id:endpoint")) {
@@ -34,7 +34,7 @@ async function signedIn(app: App) {
   await app.type("id:email", "person@example.com");
   await app.type("id:password", PASSWORD);
   await app.press("id:sign-in");
-  await app.waitFor("text:This machine", SLOW);
+  await app.waitFor("text:Sync overview", SLOW);
 }
 
 // From the status screen to one settings page.
@@ -56,7 +56,7 @@ test("settings list every page and Done returns", async () => {
     expect(texts).toContain(page);
   }
   await app.press("id:settings-done");
-  await app.waitFor("text:This machine");
+  await app.waitFor("text:Sync overview");
 });
 
 test("masking can be changed from the window", async () => {

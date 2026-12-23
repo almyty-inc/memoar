@@ -5,7 +5,7 @@ use serde::Serialize;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use crate::enqueue::{modified_instant, read_source, stat_within_limit};
+use crate::enqueue::{Prepared, modified_instant, read_source, stat_within_limit};
 use crate::error::DaemonError;
 use crate::held::PolicyApplied;
 use crate::policy::{CapturePolicy, Verdict};
@@ -82,6 +82,15 @@ pub(crate) struct FileCapture<'a> {
 }
 
 impl FileCapture<'_> {
+    pub(crate) fn file(&mut self, source: &str, path: &Path) -> Result<FileOutcome, DaemonError> {
+        let mut rows = Vec::new();
+        let outcome = self.prepare(source, path, &mut rows)?;
+        for row in rows {
+            self.queue.insert_prepared(&row)?;
+        }
+        Ok(outcome)
+    }
+
     /// Cheapest question first. A project the policy already left out answers
     /// without touching the file: one excluded Claude Code project held
     /// 243,000 transcripts on a real machine, and a `stat` and a queue lookup
@@ -89,7 +98,12 @@ impl FileCapture<'_> {
     /// excluded with no size, since learning the size is the cost. Then a
     /// `stat` answers whether the file is queued already and whether it is too
     /// old, and only then is the file read.
-    pub(crate) fn file(&mut self, source: &str, path: &Path) -> Result<FileOutcome, DaemonError> {
+    fn prepare(
+        &mut self,
+        source: &str,
+        path: &Path,
+        rows: &mut Vec<Prepared>,
+    ) -> Result<FileOutcome, DaemonError> {
         let excluded =
             |workspace: Option<&str>| self.policy.by_project(workspace) != Verdict::Capture;
         if self.resolver.excluded_directory(source, path, self.policy) {
@@ -120,14 +134,14 @@ impl FileCapture<'_> {
         if excluded(workspace.as_deref()) {
             return Ok(FileOutcome::Excluded(size));
         }
-        self.queue.enqueue_bytes(
+        rows.push(self.queue.prepare_bytes(
             source,
             path,
             &metadata,
             &bytes,
             self.redaction,
             workspace.as_deref(),
-        )?;
+        )?);
         Ok(FileOutcome::Captured)
     }
 }
@@ -200,19 +214,52 @@ pub fn capture_sources_with_policy(
         let files = files_for_source(spec, home, os)?;
         for chunk in files.chunks(CHUNK) {
             queue.ensure_space(0)?;
-            queue.batch(|| {
-                for path in chunk {
-                    match capture.file(spec.id, path) {
-                        Ok(outcome) => summary.record(outcome),
-                        // The file stays on your machine. One of those must
-                        // not cost you everything else.
-                        Err(error) if error.is_skippable() => summary.skipped.push(path.clone()),
-                        Err(other) => return Err(other),
-                    }
+            // A large transcript can take minutes to mask. Keep the writer
+            // available to chat imports until the batch is ready to commit.
+            let mut rows = Vec::new();
+            for path in chunk {
+                match capture.prepare(spec.id, path, &mut rows) {
+                    Ok(outcome) => summary.record(outcome),
+                    // The file stays on your machine. One of those must
+                    // not cost you everything else.
+                    Err(error) if error.is_skippable() => summary.skipped.push(path.clone()),
+                    Err(other) => return Err(other),
                 }
-                Ok(())
-            })?;
+            }
+            if !rows.is_empty() {
+                queue.batch(|| rows.iter().try_for_each(|row| queue.insert_prepared(row)))?;
+            }
         }
     }
     Ok(summary)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn chat_writer_can_commit_between_local_preparation_and_insert() {
+        let temp = tempfile::tempdir().unwrap();
+        let db = temp.path().join("queue.sqlite3");
+        let local = OfflineQueue::open(&db).unwrap();
+        let chat = OfflineQueue::open(&db).unwrap();
+        let path = temp.path().join("history.jsonl");
+        let conversation = temp.path().join("conversation.json");
+        std::fs::write(&path, "{}\n").unwrap();
+        std::fs::write(&conversation, "{}").unwrap();
+        let mut rows = Vec::new();
+        let mut resolver = WorkspaceResolver::new();
+        let mut capture = FileCapture {
+            queue: &local,
+            redaction: RedactionConfig::disabled(),
+            policy: &CapturePolicy::everything(),
+            resolver: &mut resolver,
+        };
+        capture.prepare("codex", &path, &mut rows).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(chat.counts().unwrap().pending, 0);
+        chat.enqueue("claude-web", &conversation).unwrap();
+        local.batch(|| local.insert_prepared(&rows[0])).unwrap();
+        assert_eq!(chat.counts().unwrap().pending, 2);
+    }
 }

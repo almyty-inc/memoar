@@ -22,6 +22,22 @@ use crate::redaction::RedactionConfig;
 use crate::transport::MAX_ARTIFACT_BYTES;
 use crate::workspace::WorkspaceResolver;
 
+/// Only metadata is held between preparing a file and committing its row.
+/// Masked bytes are already on disk, never accumulated for an entire batch.
+pub(crate) struct Prepared {
+    sha256: String,
+    source_path: String,
+    size: i64,
+    source: String,
+    local_path: String,
+    modified: String,
+    replacements: i64,
+    source_size: i64,
+    key: String,
+    workspace: Option<String>,
+    synced: bool,
+}
+
 impl OfflineQueue {
     pub fn enqueue(&self, source: &str, path: &Path) -> Result<QueuedArtifact, DaemonError> {
         self.enqueue_with_redaction(source, path, RedactionConfig::disabled())
@@ -36,18 +52,22 @@ impl OfflineQueue {
         let metadata = stat_within_limit(source, path)?;
         let bytes = read_source(source, path)?;
         let workspace = WorkspaceResolver::new().resolve(source, path, Some(&bytes));
-        self.enqueue_bytes(
+        let row = self.prepare_bytes(
             source,
             path,
             &metadata,
             &bytes,
             redaction,
             workspace.as_deref(),
-        )
+        )?;
+        self.insert_prepared(&row)?;
+        self.get(&row.sha256, &row.source_path)?.ok_or_else(|| {
+            DaemonError::Protocol("queued artifact disappeared after insert".to_owned())
+        })
     }
 
-    /// Queues a file whose bytes the caller has already read.
-    pub(crate) fn enqueue_bytes(
+    /// Read, redact and snapshot without holding the SQLite writer lock.
+    pub(crate) fn prepare_bytes(
         &self,
         source: &str,
         path: &Path,
@@ -55,7 +75,7 @@ impl OfflineQueue {
         source_bytes: &[u8],
         redaction: RedactionConfig,
         workspace: Option<&str>,
-    ) -> Result<QueuedArtifact, DaemonError> {
+    ) -> Result<Prepared, DaemonError> {
         let transformed = redact_artifact(path, source_bytes, redaction)?;
         let sha256 = sha256_bytes(&transformed.bytes);
         let source_path = path.to_string_lossy().into_owned();
@@ -75,6 +95,22 @@ impl OfflineQueue {
         } else {
             String::new()
         };
+        Ok(Prepared {
+            sha256,
+            source_path,
+            size: transformed.bytes.len() as i64,
+            source: source.to_owned(),
+            local_path,
+            modified: modified_at(metadata),
+            replacements: transformed.replacements as i64,
+            source_size: metadata.len() as i64,
+            key,
+            workspace: workspace.map(str::to_owned),
+            synced,
+        })
+    }
+
+    pub(crate) fn insert_prepared(&self, row: &Prepared) -> Result<(), DaemonError> {
         self.connection.execute(
             "INSERT INTO artifacts
                (sha256, source_path, size, source, local_path, modified_at, status, queued_at,
@@ -85,6 +121,9 @@ impl OfflineQueue {
                source = excluded.source,
                local_path = excluded.local_path,
                modified_at = excluded.modified_at,
+               queued_at = CASE WHEN artifacts.modified_at IS NOT excluded.modified_at
+                 OR artifacts.redaction_key IS NOT excluded.redaction_key
+                 THEN excluded.queued_at ELSE artifacts.queued_at END,
                status = CASE WHEN ?13 THEN 'synced' ELSE 'pending' END,
                attempts = CASE WHEN artifacts.redaction_key IS NOT excluded.redaction_key THEN 0 ELSE artifacts.attempts END,
                next_attempt_at = CASE WHEN artifacts.redaction_key IS NOT excluded.redaction_key THEN NULL ELSE artifacts.next_attempt_at END,
@@ -95,24 +134,12 @@ impl OfflineQueue {
                redaction_key = excluded.redaction_key,
                workspace = excluded.workspace",
             params![
-                sha256,
-                source_path,
-                transformed.bytes.len() as i64,
-                source,
-                local_path,
-                modified_at(metadata),
-                Utc::now().to_rfc3339(),
-                transformed.replacements > 0,
-                transformed.replacements,
-                metadata.len() as i64,
-                key,
-                workspace,
-                synced,
+                row.sha256, row.source_path, row.size, row.source, row.local_path,
+                row.modified, Utc::now().to_rfc3339(), row.replacements > 0,
+                row.replacements, row.source_size, row.key, row.workspace, row.synced,
             ],
         )?;
-        self.get(&sha256, &source_path)?.ok_or_else(|| {
-            DaemonError::Protocol("queued artifact disappeared after insert".to_owned())
-        })
+        Ok(())
     }
 
     /// Revisit a cached account download when its path mask changes. Only

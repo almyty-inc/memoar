@@ -17,15 +17,35 @@ pub(crate) fn status(paths: &RuntimePaths) -> Result<CommandOutput, AppError> {
     let counts = queue.counts().map_err(map_queue_error)?;
     let activity = queue.activity().map_err(map_queue_error)?;
     let (policy, origin) = effective_policy(&config, Some(&queue), None)?;
-    drop(queue);
+    let files = queue.files_by_source().map_err(map_queue_error)?;
+    let chats = crate::chats::summary(paths, &queue);
+
     let (health, service) = background_with(paths, &activity);
     let discovered = discover(&paths.home, OperatingSystem::current());
+    let mut providers = Vec::new();
+    for source in &discovered {
+        let saved = files
+            .iter()
+            .find(|(id, _)| id == source.id)
+            .map_or(0, |(_, n)| *n);
+        if !source.detected && saved == 0 {
+            continue;
+        }
+        let uploaded = queue
+            .uploaded_paths(source.id)
+            .map_err(map_queue_error)?
+            .len();
+        providers.push(json!({"id":source.id,"displayName":source.display_name,
+            "detected":source.detected,"enabled":!config.disabled_sources.contains(source.id),
+            "files":saved,"uploaded":uploaded}));
+    }
     Ok(CommandOutput {
         command: "status".to_owned(),
         data: json!({
             // Whether anything is capturing, first in the report: a queue
             // that looks ordinary says nothing about whether it still moves.
             "backgroundCapture": health,
+            "captureOwner": crate::lock::capture_owner(paths),
             "service": service,
             "initialized": true,
             "credentialsConfigured": !credential.secret().is_empty(),
@@ -39,6 +59,8 @@ pub(crate) fn status(paths: &RuntimePaths) -> Result<CommandOutput, AppError> {
             "capturePolicy": policy_value(&policy, origin),
             "redaction": config.redaction,
             "detectedSources": discovered.iter().filter(|source| source.detected).count(),
+            "providers":providers,
+            "chatAccounts":chats,
             "sourceCount": discovered.len(),
             // Detected and readable are not the same thing, and this used to
             // report only the first. See `skipped_symlinks`.

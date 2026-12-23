@@ -64,6 +64,14 @@ pub(crate) fn watch(
                 retry_or_give_up(&error, &mut backoff, &mut recorder)?;
             }
         }
+        // Finish the active pass first. Never interrupt an upload or keep
+        // the writer lock while a desktop controls this profile.
+        if crate::sync::coordinated_watch(args) && crate::lock::desktop_active(sweep.paths) {
+            return Ok(CommandOutput {
+                command: "sync".into(),
+                data: last,
+            });
+        }
         let sources = ScanSources {
             home: &sweep.paths.home,
             os: OperatingSystem::current(),

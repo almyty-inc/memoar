@@ -182,3 +182,68 @@ fn turning_a_source_off_works_offline_and_says_the_archive_was_not_told() {
     .unwrap_err();
     assert!(error.message.contains("claude-code"), "{}", error.message);
 }
+
+#[test]
+fn desktop_owns_scheduling_and_an_explicit_backfill_is_never_swallowed() {
+    let temp = tempfile::tempdir().unwrap();
+    let paths = configured_paths(&temp, "http://127.0.0.1:9/v1");
+    assert_eq!(crate::lock::capture_owner(&paths), None);
+    let desktop = crate::desktop_lease(&paths).unwrap();
+    let running = acquire_sync_lock(&paths).unwrap();
+    assert_eq!(crate::lock::capture_owner(&paths), Some("desktop"));
+    let report = sync(&one_shot(), true, &paths).unwrap();
+    assert_eq!(report.data["state"], "alreadyRunning");
+    let mut scoped = one_shot();
+    scoped.since = Some("all".to_owned());
+    assert_eq!(
+        sync(&scoped, true, &paths).unwrap_err().code,
+        "MEMOAR_LOCKED"
+    );
+    drop(desktop);
+    assert_eq!(crate::lock::capture_owner(&paths), Some("cli"));
+    drop(running);
+    assert_eq!(crate::lock::capture_owner(&paths), None);
+}
+
+#[test]
+fn watch_yields_to_desktop_then_reloads_the_profile_when_it_quits() {
+    use std::time::{Duration, Instant};
+    let temp = tempfile::tempdir().unwrap();
+    let (endpoint, _, _server) = spawn_mock_api(30, None);
+    let paths = configured_paths(&temp, &endpoint);
+    let other = paths.clone();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let task = std::thread::spawn(move || {
+        let result = sync(
+            &SyncArgs {
+                watch: true,
+                interval_seconds: 1,
+                ..Default::default()
+            },
+            false,
+            &other,
+        );
+        let _ = sender.send(result);
+    });
+    let wait_for = |running| {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while crate::lock::sync_holder(&paths).is_some() != running {
+            assert!(Instant::now() < deadline, "watch did not change owner");
+            std::thread::sleep(Duration::from_millis(40));
+        }
+    };
+    wait_for(true);
+    let desktop = crate::desktop_lease(&paths).unwrap();
+    wait_for(false);
+    assert!(!task.is_finished());
+    // Simulate signing out in Desktop. The watcher must reload the profile
+    // instead of using stale credentials from before the handoff.
+    std::fs::rename(paths.config_file(), temp.path().join("signed-out.json")).unwrap();
+    drop(desktop);
+    let err = receiver
+        .recv_timeout(Duration::from_secs(10))
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(err.exit_code, EXIT_NOT_INITIALIZED);
+    task.join().unwrap();
+}

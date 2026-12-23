@@ -31,6 +31,28 @@ pub(crate) fn sync(
     if args.watch && json_mode {
         return Err(AppError::usage("--watch cannot be combined with --json"));
     }
+    if !coordinated_watch(args) {
+        return run(args, json_mode, paths);
+    }
+    // A background watch hands scheduling to the running desktop. Waiting
+    // outside run drops the sync lock and reloads settings on takeover.
+    loop {
+        while crate::lock::desktop_active(paths) {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+        match run(args, json_mode, paths) {
+            Ok(_) => continue, // An unbounded watch only returns on handoff.
+            Err(e) if e.code == "MEMOAR_LOCKED" && crate::lock::desktop_active(paths) => continue,
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+pub(crate) fn coordinated_watch(args: &SyncArgs) -> bool {
+    args.watch && args.max_cycles == 0 && args.since.is_none() && !args.plan
+}
+
+fn run(args: &SyncArgs, json_mode: bool, paths: &RuntimePaths) -> Result<CommandOutput, AppError> {
     let config = load_config(paths)?;
     let mut enabled = enabled_sources(&config);
     let sessions_only = !args.session_sources.is_empty();
@@ -47,7 +69,21 @@ pub(crate) fn sync(
     }
     let credential = load_credential(paths)?;
     // Held until this function returns, a watch included.
-    let _lock = acquire_sync_lock(paths)?;
+    let _lock = match acquire_sync_lock(paths) {
+        Err(error)
+            if error.code == "MEMOAR_LOCKED"
+                && !args.watch
+                && !sessions_only
+                && args.since.is_none()
+                && crate::lock::capture_owner(paths) == Some("desktop") =>
+        {
+            return Ok(CommandOutput {
+                command: "sync".into(),
+                data: json!({"state":"alreadyRunning","captureOwner":"desktop"}),
+            });
+        }
+        result => result?,
+    };
     let floor = space_floor(&config);
     // Before anything is written: on a full disk a queue that does not exist
     // yet is not created. One that exists is opened, because uploading what
@@ -94,7 +130,8 @@ pub(crate) fn sync(
         // nothing — which, now that a watch survives its own failures, is every
         // instruction file on the machine re-uploaded every interval for as
         // long as the laptop is on.
-        memory: (!sessions_only).then(|| MemorySync::with_redaction(config.redaction)),
+        memory: (!sessions_only && config.capture.sync_instructions.unwrap_or(true))
+            .then(|| MemorySync::with_redaction(config.redaction)),
         policy,
         origin,
         workers: usize::from(args.workers),

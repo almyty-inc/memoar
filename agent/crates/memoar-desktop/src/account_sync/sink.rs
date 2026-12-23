@@ -65,22 +65,7 @@ impl QueueSink {
     }
 }
 
-/// A file name for a conversation id: the id itself when it is safe, which
-/// every service's ids so far are.
-#[must_use]
-pub fn file_name(id: &str) -> String {
-    let safe: String = id
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    format!("{safe}.json")
-}
+pub use memoar_cli::chats::file_name;
 
 /// The masks the CLI's configuration sets, read as capture reads them.
 #[must_use]
