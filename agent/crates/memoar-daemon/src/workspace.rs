@@ -1,11 +1,11 @@
 //! The workspace a session was recorded in, for the project rules of the policy.
 //!
 //! Session formats name it in a `cwd` field near the top of the file: Claude
-//! Code on each record, Codex in its `session_meta` line. Claude Code also
-//! keeps every session of one workspace in one directory, so the answer is
-//! read once per directory rather than once per file. That matters on a
-//! machine with a quarter of a million sessions.
+//! Code on each record, Codex in its session metadata. A directory can also
+//! hold subagents in separate worktrees. Never apply the first subagent's
+//! policy decision to every transcript in its parent directory.
 
+use crate::policy::{CapturePolicy, Verdict};
 use regex::Regex;
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
@@ -30,6 +30,61 @@ impl WorkspaceResolver {
     pub fn cached(&self, source: &str, path: &Path) -> Option<Option<String>> {
         let dir = claude_project_dir(source, path)?;
         self.by_project_dir.get(&dir).cloned()
+    }
+
+    /// Only skip an entire directory if its own path is also excluded.
+    pub(crate) fn excluded_directory(
+        &self,
+        source: &str,
+        path: &Path,
+        policy: &CapturePolicy,
+    ) -> bool {
+        self.cached(source, path)
+            .is_some_and(|known| policy.by_project(known.as_deref()) != Verdict::Capture)
+            && claude_project_dir(source, path)
+                .and_then(|dir| decode_project_dir(&dir))
+                .is_some_and(|name| policy.by_project(Some(&name)) == Verdict::Excluded)
+    }
+
+    /// Check a transcript's own workspace and its owning session separately.
+    /// A parent can exclude a child, but cannot override a child's exclusion.
+    pub(crate) fn for_policy(
+        &mut self,
+        source: &str,
+        path: &Path,
+        bytes: Option<&[u8]>,
+        policy: &CapturePolicy,
+    ) -> Option<String> {
+        if source != "claude-code" || !policy.has_project_rules() {
+            return self.resolve(source, path, bytes);
+        }
+        let own = match bytes {
+            Some(data) => cwd_in(&data[..data.len().min(HEAD_BYTES)]),
+            None => read_head(path).and_then(|head| cwd_in(&head)),
+        };
+        let Some(dir) = claude_project_dir(source, path) else {
+            return own;
+        };
+        let nested = path
+            .strip_prefix(&dir)
+            .ok()
+            .filter(|suffix| suffix.components().count() > 1);
+        let parent = nested.and_then(|suffix| {
+            let Component::Normal(id) = suffix.components().next()? else {
+                return None;
+            };
+            let mut filename = id.to_os_string();
+            filename.push(".jsonl");
+            read_head(&dir.join(filename)).and_then(|head| cwd_in(&head))
+        });
+        let result = if parent.is_some() && policy.by_project(parent.as_deref()) != Verdict::Capture
+        {
+            parent
+        } else {
+            own.or(parent).or_else(|| decode_project_dir(&dir))
+        };
+        self.by_project_dir.insert(dir, result.clone());
+        result
     }
 
     /// The workspace of `path`, reading its head unless `bytes` already holds
@@ -130,6 +185,36 @@ mod tests {
             Some(Some("/work/app".to_owned())),
             "a subagent belongs to the project directory it sits in"
         );
+    }
+
+    #[test]
+    fn a_worktree_never_decides_the_parent_or_a_sibling() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join(".claude/projects/-work-app");
+        fs::create_dir_all(dir.join("s/subagents")).unwrap();
+        let parent = dir.join("s.jsonl");
+        let child = dir.join("s/subagents/a.jsonl");
+        let sibling = dir.join("s/subagents/b.jsonl");
+        let root = r#"{"cwd":"/work/app"}"#;
+        let worktree = r#"{"cwd":"/work/app/.claude/worktrees/test"}"#;
+        fs::write(&parent, root).unwrap();
+        fs::write(&child, worktree).unwrap();
+        fs::write(&sibling, root).unwrap();
+        let mut policy = CapturePolicy::everything();
+        policy.exclude.push("**/.claude/worktrees/**".to_owned());
+        let mut resolver = WorkspaceResolver::new();
+        for (file, expected) in [
+            (&child, Verdict::Excluded),
+            (&parent, Verdict::Capture),
+            (&sibling, Verdict::Capture),
+            (&child, Verdict::Excluded),
+        ] {
+            let workspace = resolver.for_policy("claude-code", file, None, &policy);
+            assert_eq!(policy.by_project(workspace.as_deref()), expected);
+        }
+        fs::write(&parent, worktree).unwrap();
+        let workspace = resolver.for_policy("claude-code", &sibling, None, &policy);
+        assert_eq!(policy.by_project(workspace.as_deref()), Verdict::Excluded);
     }
 
     #[test]

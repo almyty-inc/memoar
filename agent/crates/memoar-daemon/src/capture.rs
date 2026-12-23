@@ -92,9 +92,7 @@ impl FileCapture<'_> {
     pub(crate) fn file(&mut self, source: &str, path: &Path) -> Result<FileOutcome, DaemonError> {
         let excluded =
             |workspace: Option<&str>| self.policy.by_project(workspace) != Verdict::Capture;
-        if let Some(known) = self.resolver.cached(source, path)
-            && excluded(known.as_deref())
-        {
+        if self.resolver.excluded_directory(source, path, self.policy) {
             return Ok(FileOutcome::Excluded(0));
         }
         let metadata = stat_within_limit(source, path)?;
@@ -105,8 +103,20 @@ impl FileCapture<'_> {
         if self.policy.by_age(modified_instant(&metadata)) != Verdict::Capture {
             return Ok(FileOutcome::TooOld(size));
         }
+        if source == "claude-code"
+            && self.policy.has_project_rules()
+            && excluded(
+                self.resolver
+                    .for_policy(source, path, None, self.policy)
+                    .as_deref(),
+            )
+        {
+            return Ok(FileOutcome::Excluded(size));
+        }
         let bytes = read_source(path)?;
-        let workspace = self.resolver.resolve(source, path, Some(&bytes));
+        let workspace = self
+            .resolver
+            .for_policy(source, path, Some(&bytes), self.policy);
         if excluded(workspace.as_deref()) {
             return Ok(FileOutcome::Excluded(size));
         }

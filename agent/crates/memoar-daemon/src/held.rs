@@ -69,7 +69,7 @@ impl OfflineQueue {
                 let workspace = match row.workspace {
                     Some(known) => Some(known),
                     None if policy.has_project_rules() => {
-                        let found = resolver.resolve(&row.source, Path::new(&row.source_path), None);
+                        let found = resolver.for_policy(&row.source, Path::new(&row.source_path), None, policy);
                         self.connection.execute(
                             "UPDATE artifacts SET workspace = ?3 WHERE sha256 = ?1 AND source_path = ?2",
                             params![row.sha256, row.source_path, found],
@@ -81,7 +81,8 @@ impl OfflineQueue {
                 let modified = DateTime::parse_from_rfc3339(&row.modified_at)
                     .map(|at| at.with_timezone(&Utc))
                     .unwrap_or_else(|_| Utc::now());
-                let hold = policy.judge(modified, workspace.as_deref()) != Verdict::Capture;
+                let hold = policy.judge(modified, workspace.as_deref()) != Verdict::Capture
+                    || (row.source == "claude-code" && policy.has_project_rules() && policy.by_project(resolver.for_policy(&row.source, Path::new(&row.source_path), None, policy).as_deref()) != Verdict::Capture);
                 if hold == row.held {
                     continue;
                 }

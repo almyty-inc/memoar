@@ -79,7 +79,7 @@ pub fn plan_capture(
         let mut counts = PlanCounts::default();
         let mut projects: BTreeMap<String, PlanCounts> = BTreeMap::new();
         for path in files_for_source(spec, home, os)? {
-            let workspace = resolver.resolve(spec.id, &path, None);
+            let workspace = resolver.for_policy(spec.id, &path, None, policy);
             let Some((bucket, size)) = classify(
                 queue,
                 spec.id,
