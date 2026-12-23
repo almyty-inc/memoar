@@ -157,7 +157,7 @@ fn read_verified(artifact: &QueuedArtifact) -> Result<Vec<u8>, Outcome> {
         }
         _ => {}
     }
-    match crate::source_bytes::read_source(path) {
+    match crate::enqueue::read_source(&artifact.source, path) {
         Ok(bytes) if sha256_bytes(&bytes) == artifact.sha256 => Ok(bytes),
         Ok(_) => Err(Outcome::Changed),
         Err(DaemonError::Io { source, .. }) if source.kind() == ErrorKind::NotFound => {

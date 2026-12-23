@@ -18,7 +18,6 @@ use std::io::{ErrorKind, Read};
 use std::path::Path;
 
 use crate::error::DaemonError;
-use crate::transport::MAX_ARTIFACT_BYTES;
 
 const ZSTD_SUFFIX: &str = ".zst";
 
@@ -34,7 +33,7 @@ pub(crate) fn logical_source_path(path: &str) -> &str {
 }
 
 /// The whole file, decompressed when it is stored compressed.
-pub(crate) fn read_source(path: &Path) -> Result<Vec<u8>, DaemonError> {
+pub(crate) fn read_source(path: &Path, limit: u64) -> Result<Vec<u8>, DaemonError> {
     if !is_compressed(path) {
         return fs::read(path).map_err(|source| DaemonError::Io {
             path: path.to_path_buf(),
@@ -45,7 +44,7 @@ pub(crate) fn read_source(path: &Path) -> Result<Vec<u8>, DaemonError> {
         path: path.to_path_buf(),
         source,
     })?;
-    decompress(path, file, MAX_ARTIFACT_BYTES)
+    decompress(path, file, limit)
 }
 
 /// At most `limit` bytes from the start of the plaintext, or `None`.
@@ -111,7 +110,12 @@ mod tests {
         let path = dir.path().join("rollout-1.jsonl.zst");
         std::fs::write(&path, compress_to_vec(ROLLOUT, CompressionLevel::Fastest)).expect("write");
         assert!(is_compressed(&path));
-        assert_eq!(read_source(&path).expect("decoded"), ROLLOUT);
+        let limit = ROLLOUT.len() as u64;
+        assert_eq!(read_source(&path, limit).expect("decoded"), ROLLOUT);
+        assert!(matches!(
+            read_source(&path, limit - 1),
+            Err(DaemonError::TooLarge { .. })
+        ));
         assert_eq!(read_head(&path, 8).expect("head"), &ROLLOUT[..8]);
     }
 
@@ -121,7 +125,7 @@ mod tests {
         let path = dir.path().join("rollout-1.jsonl");
         std::fs::write(&path, ROLLOUT).expect("write");
         assert!(!is_compressed(&path));
-        assert_eq!(read_source(&path).expect("read"), ROLLOUT);
+        assert_eq!(read_source(&path, 64).expect("read"), ROLLOUT);
     }
 
     #[test]

@@ -113,7 +113,7 @@ impl FileCapture<'_> {
         {
             return Ok(FileOutcome::Excluded(size));
         }
-        let bytes = read_source(path)?;
+        let bytes = read_source(source, path)?;
         let workspace = self
             .resolver
             .for_policy(source, path, Some(&bytes), self.policy);

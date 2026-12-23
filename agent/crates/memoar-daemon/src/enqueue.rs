@@ -34,7 +34,7 @@ impl OfflineQueue {
         redaction: RedactionConfig,
     ) -> Result<QueuedArtifact, DaemonError> {
         let metadata = stat_within_limit(source, path)?;
-        let bytes = read_source(path)?;
+        let bytes = read_source(source, path)?;
         let workspace = WorkspaceResolver::new().resolve(source, path, Some(&bytes));
         self.enqueue_bytes(
             source,
@@ -201,7 +201,7 @@ impl OfflineQueue {
 }
 
 // The maximum fits the existing 30 minute timeout at 256 KiB/s. Never
-// extend this to databases, archives or compressed rollouts.
+// extend the on-disk allowance to databases, archives or compressed rollouts.
 fn jsonl_limit(source: &str, path: &Path, setting: Option<&str>) -> u64 {
     if !matches!(source, "claude-code" | "codex") || path.extension().is_none_or(|e| e != "jsonl") {
         return MAX_ARTIFACT_BYTES;
@@ -256,8 +256,33 @@ pub(crate) fn stat_within_limit(source: &str, path: &Path) -> Result<Metadata, D
 }
 
 /// The bytes the parser reads: a compressed rollout comes back decompressed.
-pub(crate) fn read_source(path: &Path) -> Result<Vec<u8>, DaemonError> {
-    crate::source_bytes::read_source(path)
+pub(crate) fn read_source(source: &str, path: &Path) -> Result<Vec<u8>, DaemonError> {
+    let setting = std::env::var("MEMOAR_MAX_JSONL_BYTES").ok();
+    crate::source_bytes::read_source(path, decoded_limit(source, path, setting.as_deref()))
+}
+
+fn decoded_limit(source: &str, path: &Path, setting: Option<&str>) -> u64 {
+    if source == "codex" && crate::source_bytes::is_compressed(path) {
+        return jsonl_limit(source, &path.with_extension(""), setting);
+    }
+    MAX_ARTIFACT_BYTES
+}
+
+#[test]
+fn only_compressed_codex_jsonl_can_opt_into_a_higher_decode_limit() {
+    let path = Path::new("rollout-1.jsonl.zst");
+    let large = Some("469762048");
+    assert_eq!(jsonl_limit("codex", path, large), MAX_ARTIFACT_BYTES);
+    assert_eq!(decoded_limit("codex", path, None), MAX_ARTIFACT_BYTES);
+    assert_eq!(decoded_limit("codex", path, large), 448 * 1024 * 1024);
+    assert_eq!(
+        decoded_limit("claude-code", path, large),
+        MAX_ARTIFACT_BYTES
+    );
+    assert_eq!(
+        decoded_limit("codex", Path::new("a.db.zst"), large),
+        MAX_ARTIFACT_BYTES
+    );
 }
 
 /// A source file's modification time as the queue records it.
