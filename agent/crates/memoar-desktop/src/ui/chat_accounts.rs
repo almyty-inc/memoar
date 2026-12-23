@@ -32,8 +32,7 @@ fn id_for(what: &str, service: &str) -> &'static str {
     })
 }
 
-const INTRO: &str = "Sign in and complete any verification in the window that opens. \
-It closes automatically once connected. Memoar then imports your chats into your archive.";
+const INTRO: &str = "Connect an account to import your chats. Memoar checks your saved session first and opens a sign-in window only if needed.";
 const UNAVAILABLE: &str =
     "Signing in needs macOS 14 or later, WebView2 on Windows, or WebKitGTK 6 on Linux.";
 
@@ -92,6 +91,7 @@ fn entry(
 ) -> impl IntoElement {
     let l = look();
     let line = match service.activity {
+        Activity::CheckingSignIn => format!("Checking your {} session…", service.name),
         Activity::SigningIn => {
             format!("Finish signing in to {} in the other window.", service.name)
         }
@@ -121,14 +121,6 @@ fn entry(
                 .test_id(id_for("account-status", service.id))
                 .text_size(px(BASE))
                 .text_color(l.text_2),
-        )
-        .child(
-            text(format!(
-                "Syncs your own {} account. {}'s terms apply.",
-                service.name, service.name
-            ))
-            .text_size(px(SMALL))
-            .text_color(l.text_2),
         )
         .children(service.result.as_ref().map(|message| {
             text(message.clone())

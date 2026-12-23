@@ -4,8 +4,8 @@ Account sync brings conversations from a person's own chat accounts into memoar 
 
 ## How it works
 
-1. The person opens **Chat accounts** in the desktop app and presses **Connect ChatGPT** or **Connect Claude**. A small native window opens with the platform's own web view (WKWebView on macOS 14 and later, WebView2 on Windows, WebKitGTK 6 on Linux) on the service's sign-in page. They sign in there with their own account, including a work or school sign-in that redirects through Microsoft Entra or Google, with MFA. Popups the identity provider opens get windows of their own in the same session.
-2. Every few seconds the app asks the service, from a hidden web view in that same session, whether the person is signed in. Once they are, the sign-in window closes automatically. The Chat accounts page shows the import in progress. If a provider rejects the embedded browser, close the sign-in window and use another sign-in method supported by that account.
+1. The person opens **Chat accounts** and presses **Connect ChatGPT** or **Connect Claude**. Memoar first checks the saved session with that provider. A verified account goes straight to sync. If the person is signed out, a native sign-in window opens in WKWebView on macOS 14 and later, WebView2 on Windows or WebKitGTK 6 on Linux. Popups for Microsoft Entra, Google or MFA share the same session.
+2. While the sign-in window is open, a background worker checks the account every few seconds, even when Memoar’s main window is hidden. It closes the window once the provider confirms the account. Closing it yourself cancels verification. If the check fails, Memoar reports the problem and keeps the saved session for the next attempt.
 3. A pass asks the endpoints the site's own UI asks: the list of conversations, newest change first, then each conversation whose change stamp differs from the one kept. The request runs as `fetch` inside the service's own page, in an isolated script world, so it carries the session's cookies as the site does. A token the site keeps in the page (ChatGPT's access token) is read by a script in the page and never reaches the app.
 4. Each conversation is written as the service sent it, byte for byte, to `<data dir>/account-sync/<service>/conversations/<id>.json` and queued under the service's source id (`chatgpt-web`, `claude-web`). The next capture uploads it like any session file, with the masks the machine is set to.
 5. On the server, `chatgpt-web` and `claude-web` parsers turn each conversation into a canonical session. A shape they do not know is kept as raw bytes with a diagnostic, to be parsed again later.
@@ -31,7 +31,7 @@ Account sync brings conversations from a person's own chat accounts into memoar 
 
 No cookie, token or response body is logged, written to `state.json` or uploaded other than as the conversation itself. **Disconnect** deletes the service's web view store and its progress. Conversations already fetched stay queued and archived.
 
-Each service is opt-in, can be paused or disconnected on its own, and is labelled as syncing the person's own account, with a note that the service's terms apply.
+You can connect, pause or disconnect each service separately.
 
 ## Code
 

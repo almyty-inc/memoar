@@ -24,6 +24,7 @@ const SIGN_IN_POLL: Duration = Duration::from_secs(4);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Activity {
     Idle,
+    CheckingSignIn,
     SigningIn,
     Importing,
     Updating,
@@ -42,6 +43,7 @@ pub struct ServiceView {
 
 #[derive(Clone, Copy)]
 pub(crate) struct Accounts {
+    owner: nsh_core::ui::Owner,
     sync: Stored<Option<Arc<AccountSync>>>,
     pub views: Signal<Vec<ServiceView>>,
     pub notice: Signal<Option<String>>,
@@ -78,6 +80,7 @@ impl Accounts {
             .ok()
             .map(|paths| Arc::new(AccountSync::new(&paths, web::host())));
         Self {
+            owner: nsh_core::ui::Owner::current(),
             sync: stored(sync),
             views: signal(initial()),
             notice: signal(None),
@@ -131,18 +134,22 @@ impl Accounts {
             view.activity = activity;
             view.result = None;
         });
-        if activity == Activity::Importing {
-            self.track_progress(id, sync.clone());
-        }
-        spawn(async move {
-            match blocking(move || work(&sync)).await {
-                Ok(result) => done(result),
-                Err(error) => {
-                    self.update(id, |view| view.activity = Activity::Idle);
-                    self.notice
-                        .set(Some(format!("A background task failed: {error}")));
-                }
+        // The dynamic row is rebuilt as soon as its activity changes. Keep
+        // the completion and progress tasks alive with the account controller.
+        self.owner.run(|| {
+            if activity == Activity::Importing {
+                self.track_progress(id, sync.clone());
             }
+            spawn(async move {
+                match blocking(move || work(&sync)).await {
+                    Ok(result) => done(result),
+                    Err(error) => {
+                        self.update(id, |view| view.activity = Activity::Idle);
+                        self.notice
+                            .set(Some(format!("A background task failed: {error}")));
+                    }
+                }
+            });
         });
     }
 
@@ -303,17 +310,19 @@ impl Accounts {
         self.notice.set(None);
         self.run(
             id,
-            Activity::SigningIn,
+            Activity::CheckingSignIn,
             move |sync| sync.connect(id),
             move |result| match result {
-                Ok(state) => {
-                    self.update(id, |view| view.state = state);
-                    self.watch_sign_in(id, fetched);
+                Ok(state) if state.health == Health::NeedsSignIn => {
+                    self.set_state(id, state);
+                    self.run(
+                        id,
+                        Activity::SigningIn,
+                        move |sync| sync.wait_for_sign_in(id, SIGN_IN_POLL),
+                        move |result| self.finish_connect(id, result, fetched),
+                    );
                 }
-                Err(message) => {
-                    self.update(id, |view| view.activity = Activity::Idle);
-                    self.notice.set(Some(message));
-                }
+                other => self.finish_connect(id, other, fetched),
             },
         );
     }
@@ -327,36 +336,25 @@ impl Accounts {
         }
     }
 
-    /// Asks every few seconds whether the person signed in, until they did or
-    /// closed the window.
-    fn watch_sign_in(self, id: &'static str, fetched: Rc<dyn Fn()>) {
-        let Some(sync) = self.sync.get() else {
-            return;
-        };
-        spawn(async move {
-            loop {
-                timer(SIGN_IN_POLL).await;
-                let probe = sync.clone();
-                let Ok((state, open)) =
-                    blocking(move || (probe.check_window(id), probe.sign_in_open(id))).await
-                else {
-                    self.update(id, |view| view.activity = Activity::Idle);
-                    self.notice
-                        .set(Some("Could not check sign-in. Try again.".to_owned()));
-                    return;
-                };
-                if state.connected && state.health == Health::Ok {
-                    self.set_state(id, state);
+    fn finish_connect(
+        self,
+        id: &'static str,
+        result: Result<SyncState, String>,
+        fetched: Rc<dyn Fn()>,
+    ) {
+        match result {
+            Ok(state) => {
+                let ready = state.connected && state.health == Health::Ok;
+                self.set_state(id, state);
+                if ready {
                     self.sync_now(id, fetched);
-                    return;
-                }
-                if !open {
-                    self.set_state(id, state);
-                    self.notice.set(None);
-                    return;
                 }
             }
-        });
+            Err(message) => {
+                self.update(id, |view| view.activity = Activity::Idle);
+                self.notice.set(Some(message));
+            }
+        }
     }
 
     pub(crate) fn sync_now(self, id: &'static str, fetched: Rc<dyn Fn()>) {

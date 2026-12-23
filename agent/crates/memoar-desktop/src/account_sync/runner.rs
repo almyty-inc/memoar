@@ -25,6 +25,13 @@ pub struct AccountSync {
     one_at_a_time: Mutex<()>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Verification {
+    Startup,
+    Connect,
+    Window,
+}
+
 /// Whether a scheduled pass should run: due by its state, and the last pass
 /// at least [`PASS_INTERVAL`] ago.
 #[must_use]
@@ -115,15 +122,16 @@ impl AccountSync {
         })
     }
 
-    /// Opens sign-in without claiming that the account is connected.
+    /// Reuse a verified account before asking the person to sign in again.
     ///
     /// # Errors
-    /// When there is no web view or the service is unknown.
+    /// When the service could not be checked or its state could not be saved.
     pub fn connect(&self, id: &str) -> Result<SyncState, String> {
-        let service = by_id(id).ok_or("No such service")?;
-        let host = self.host()?;
-        host.open_sign_in(&self.site(service));
-        Ok(self.state(id))
+        let state = self.verify(id, Verification::Connect)?;
+        if state.health == Health::NeedsSignIn {
+            self.sign_in_window(id, true);
+        }
+        Ok(state)
     }
 
     pub(crate) fn sign_in_window(&self, id: &str, show: bool) {
@@ -149,22 +157,42 @@ impl AccountSync {
     /// Closes the sign-in window once it is.
     #[must_use]
     pub fn check(&self, id: &str) -> SyncState {
-        self.verify(id, false)
+        self.verify(id, Verification::Startup)
+            .unwrap_or_else(|_| self.state(id))
     }
 
-    pub(crate) fn check_window(&self, id: &str) -> SyncState {
-        self.verify(id, true)
+    fn check_window(&self, id: &str) -> Result<SyncState, String> {
+        self.verify(id, Verification::Window)
     }
 
-    fn verify(&self, id: &str, interactive: bool) -> SyncState {
-        let state = self.state(id);
-        let (Some(service), Ok(host)) = (by_id(id), self.host()) else {
-            return state;
-        };
+    /// Keep polling off the UI timer. The engine can stop drawing while the
+    /// separate provider window has focus or the tray app is hidden.
+    pub(crate) fn wait_for_sign_in(
+        &self,
+        id: &str,
+        interval: std::time::Duration,
+    ) -> Result<SyncState, String> {
+        loop {
+            std::thread::sleep(interval);
+            let state = self.check_window(id)?;
+            if (state.connected && state.health == Health::Ok)
+                || matches!(state.health, Health::Throttled { .. })
+                || !self.sign_in_open(id)
+            {
+                return Ok(state);
+            }
+        }
+    }
+
+    fn verify(&self, id: &str, mode: Verification) -> Result<SyncState, String> {
+        let service = by_id(id).ok_or("No such service")?;
+        let host = self.host()?;
+        let window = mode == Verification::Window;
+        let requested = mode != Verification::Startup;
         // A long import must not block closing another provider's sign-in.
-        let _turn = if interactive {
+        let _turn = if window {
             let Ok(turn) = self.one_at_a_time.try_lock() else {
-                return state;
+                return Ok(self.state(id));
             };
             turn
         } else {
@@ -175,42 +203,55 @@ impl AccountSync {
         // A sync may have entered a cooldown while we waited for the lock.
         let mut state = self.state(id);
         if matches!(state.health, Health::Throttled { until } if until > Utc::now()) {
-            return state;
+            return Ok(state);
         }
         let site = self.site(service);
-        if interactive && !host.sign_in_open(&site) {
-            return state;
+        if window && !host.sign_in_open(&site) {
+            return Ok(state);
         }
         let mut transport = WebTransport::new(host.clone(), site.clone());
         let account = service.account(&mut transport);
-        if interactive && !host.sign_in_open(&site) {
-            return state;
+        if window && !host.sign_in_open(&site) {
+            return Ok(state);
         }
         match account {
             Ok(_) => {
                 host.close_sign_in(&site);
-                if interactive {
+                if requested {
                     state.connected = true;
                     state.paused = false;
                 }
-                if interactive || state.health == Health::NeedsSignIn {
+                if requested || state.health == Health::NeedsSignIn {
                     state.health = Health::Ok;
                 }
             }
             Err(SyncError::Throttled { retry_after }) => {
                 state.health =
                     engine::throttle(&mut state, Utc::now(), Limits::default(), retry_after);
-                if interactive {
+                if window {
                     host.close_sign_in(&site);
                 }
             }
-            Err(SyncError::SignedOut) if !interactive => state.health = Health::NeedsSignIn,
-            Err(_) if interactive => return state,
-            // Not a verdict on the sign-in: leave what was known.
-            Err(_) => {}
+            Err(SyncError::SignedOut) if window => return Ok(state),
+            Err(SyncError::SignedOut) => state.health = Health::NeedsSignIn,
+            Err(error) => {
+                if window {
+                    host.close_sign_in(&site);
+                }
+                // Provider and WebKit errors do not establish that the account signed out.
+                let reason = match error {
+                    SyncError::Http(code) => format!("HTTP {code}"),
+                    SyncError::Shape(_) => "unexpected account response".to_owned(),
+                    _ => "connection interrupted".to_owned(),
+                };
+                return Err(format!(
+                    "Could not verify {} ({reason}). Try connecting again.",
+                    site.name
+                ));
+            }
         }
-        let _ = self.save(id, &state);
-        state
+        self.save(id, &state)?;
+        Ok(state)
     }
 
     /// Runs one pass now, unless the service is paused, disconnected or
@@ -342,11 +383,13 @@ mod tests {
             open: AtomicBool,
             signed_in: AtomicBool,
             throttled: AtomicBool,
+            opens: std::sync::atomic::AtomicUsize,
             requests: std::sync::atomic::AtomicUsize,
         }
 
         impl WebHost for Browser {
             fn open_sign_in(&self, _: &Site) {
+                self.opens.fetch_add(1, Ordering::SeqCst);
                 self.open.store(true, Ordering::SeqCst);
             }
             fn sign_in_open(&self, _: &Site) -> bool {
@@ -395,19 +438,32 @@ mod tests {
         .unwrap();
         assert!(!sync.connect(id).unwrap().connected);
         assert!(sync.sign_in_open(id));
-        assert!(!sync.check_window(id).connected);
+        assert!(!sync.check_window(id).unwrap().connected);
         sync.sign_in_window(id, false);
         host.signed_in.store(true, Ordering::SeqCst);
-        assert!(!sync.check_window(id).connected);
-        sync.connect(id).unwrap();
-        assert!(sync.check_window(id).connected);
+        assert!(!sync.check_window(id).unwrap().connected);
+
+        // A valid session must never reopen the provider's chat UI.
+        let opens = host.opens.load(Ordering::SeqCst);
+        assert!(sync.connect(id).unwrap().connected);
+        assert_eq!(host.opens.load(Ordering::SeqCst), opens);
         assert!(!sync.sign_in_open(id));
         assert!(sync.state(id).connected);
 
+        // A fresh login also completes without the main window driving a timer.
+        host.signed_in.store(false, Ordering::SeqCst);
+        assert_eq!(sync.connect(id).unwrap().health, Health::NeedsSignIn);
+        host.signed_in.store(true, Ordering::SeqCst);
+        let ready = sync
+            .wait_for_sign_in(id, std::time::Duration::ZERO)
+            .unwrap();
+        assert!(ready.connected);
+        assert_eq!(ready.health, Health::Ok);
+        assert!(!sync.sign_in_open(id));
+
         // A 429 while verifying another sign-in stops the polling loop.
         host.throttled.store(true, Ordering::SeqCst);
-        sync.connect(id).unwrap();
-        let limited = sync.check_window(id);
+        let limited = sync.connect(id).unwrap();
         assert!(matches!(limited.health, Health::Throttled { .. }));
         assert!(!sync.sign_in_open(id));
         let restarted = AccountSync::new(&paths, Some(host.clone()));

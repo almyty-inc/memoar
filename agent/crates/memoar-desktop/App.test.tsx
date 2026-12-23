@@ -171,7 +171,7 @@ const line = (app: Awaited<ReturnType<typeof start>>, words: string) =>
 const synced = (app: Awaited<ReturnType<typeof start>>) =>
   app.texts().some((text) => /^(synced .+ · 3 chats|3 chats saved · 0 uploaded\nsynced .+)$/.test(text));
 
-test("chat accounts lists each service, what it is doing, and whose account it reads", async () => {
+test("chat accounts lists each service and its sync status", async () => {
   const app = await start();
   await chatAccounts(app);
   await app.waitUntil(() => line(app, "3 chats"), SLOW);
@@ -182,8 +182,7 @@ test("chat accounts lists each service, what it is doing, and whose account it r
   // can read "1 minute ago" rather than "just now".
   expect(synced(app)).toBeTruthy();
   expect(texts).toContain("needs sign-in");
-  expect(texts).toContain("Syncs your own ChatGPT account. ChatGPT's terms apply.");
-  expect(texts).toContain("Syncs your own Claude account. Claude's terms apply.");
+  expect(texts.some((text) => /terms apply|syncs your own/i.test(text))).toBeFalsy();
   // Signed out, Claude offers to sign in again rather than to sync.
   expect(app.shows("id:sign-in-claude")).toBeTruthy();
   expect(app.shows("id:sync-claude")).toBeFalsy();
