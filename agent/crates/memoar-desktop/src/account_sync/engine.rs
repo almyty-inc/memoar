@@ -7,7 +7,7 @@
 
 use std::collections::HashSet;
 
-use super::pacing::{Clock, Jitter, Limits, Paced};
+use super::pacing::{Budget, Clock, Jitter, Limits, Paced};
 use super::service::{Service, ServiceInfo, Summary, SyncError, Transport};
 use super::state::{Health, SyncState};
 
@@ -51,34 +51,35 @@ pub fn run(
         state.day = Some(now.date_naive());
         state.fetched_today = 0;
     }
-    let mut paced = Paced::new(transport, clock, jitter, limits);
+    let budget = limits.budget(now, state);
     let mut outcome = Outcome::default();
-    let result = pass(service, &mut paced, state, sink, limits, &mut outcome);
+    if budget.count == 0 && state.fetched_today < limits.daily_cap {
+        return outcome;
+    }
+    let mut paced = Paced::new(transport, clock, jitter, limits.slowed(state.slowdown));
+    let result = pass(
+        service,
+        &mut paced,
+        state,
+        sink,
+        limits,
+        budget,
+        &mut outcome,
+    );
     outcome.requests = paced.sent;
     let now = clock.now();
     state.retry_at = None;
     state.health = match result {
-        Ok(false) => {
+        Ok(capped) => {
             state.strikes = 0;
+            if outcome.fetched > 0 {
+                state.slowdown = state.slowdown.saturating_sub(1);
+            }
             state.last_sync_at = Some(now);
-            Health::Ok
-        }
-        Ok(true) => {
-            state.strikes = 0;
-            state.last_sync_at = Some(now);
-            Health::Capped
+            if capped { Health::Capped } else { Health::Ok }
         }
         Err(SyncError::SignedOut) => Health::NeedsSignIn,
-        Err(SyncError::Throttled { retry_after }) => {
-            state.strikes += 1;
-            let wait = limits.wait_after(state.strikes, retry_after);
-            Health::Throttled {
-                until: chrono::Duration::from_std(wait)
-                    .ok()
-                    .and_then(|delay| now.checked_add_signed(delay))
-                    .unwrap_or(chrono::DateTime::<chrono::Utc>::MAX_UTC),
-            }
-        }
+        Err(SyncError::Throttled { retry_after }) => throttle(state, now, limits, retry_after),
         Err(error) => {
             state.retry_at = Some(now + chrono::Duration::minutes(5));
             Health::Failed {
@@ -90,6 +91,22 @@ pub fn run(
     outcome
 }
 
+pub(super) fn throttle(
+    state: &mut SyncState,
+    now: chrono::DateTime<chrono::Utc>,
+    limits: Limits,
+    retry_after: Option<std::time::Duration>,
+) -> Health {
+    state.strikes = state.strikes.saturating_add(1);
+    state.slowdown = state.slowdown.saturating_add(1).min(2);
+    let wait = limits.wait_after(state.strikes, retry_after);
+    Health::Throttled {
+        until: chrono::Duration::from_std(wait)
+            .ok()
+            .and_then(|delay| now.checked_add_signed(delay))
+            .unwrap_or(chrono::DateTime::<chrono::Utc>::MAX_UTC),
+    }
+}
 /// The pass itself. `Ok(true)` when it stopped at the daily allowance.
 fn pass(
     service: &dyn Service,
@@ -97,43 +114,46 @@ fn pass(
     state: &mut SyncState,
     sink: &mut dyn Sink,
     limits: Limits,
+    mut budget: Budget,
     outcome: &mut Outcome,
 ) -> Result<bool, SyncError> {
     if state.fetched_today >= limits.daily_cap {
         return Ok(true);
     }
     let account = service.account(transport)?;
-    let (changed, complete) = changes(service, transport, state, &account, limits)?;
+    let count = budget.count as usize;
+    let (changed, complete) = changes(service, transport, state, &account, limits, count)?;
     // Each fetch checkpoints a new stamp. Until all changes are stored, a
     // matching stamp on page one says nothing about the remaining pages.
     state.backfilled = false;
-    let mut capped = false;
+    let complete = complete && changed.len() <= count;
     let mut skipped = 0;
-    for summary in changed {
-        if state.fetched_today >= limits.daily_cap {
-            capped = true;
-            break;
-        }
+    for summary in changed.into_iter().take(count) {
+        // Charge attempts, including throttled or unreadable conversations.
+        budget.slot += budget.period;
+        state.next_slot = Some(budget.slot);
         let bytes = match service.fetch(transport, &account, &summary) {
             Ok(bytes) => bytes,
             // One conversation the code cannot read does not stop the rest.
-            // It is not marked as fetched, so the next pass tries it again.
+            // Defer this exact stamp behind untried conversations.
             Err(error) if error.skips_one() => {
                 skipped += 1;
+                state.deferred.insert(summary.id, summary.updated);
                 continue;
             }
             Err(error) => return Err(error),
         };
         sink.store(service.info(), &summary, &bytes)
             .map_err(SyncError::Store)?;
+        state.deferred.remove(&summary.id);
         state.known.insert(summary.id, summary.updated);
         state.fetched_today += 1;
         outcome.fetched += 1;
         sink.checkpoint(state);
     }
     state.skipped = skipped;
-    state.backfilled = complete && !capped && skipped == 0;
-    Ok(capped)
+    state.backfilled = complete && skipped == 0;
+    Ok(state.fetched_today >= limits.daily_cap)
 }
 
 /// The listed conversations whose stamp differs from the kept one, newest
@@ -141,15 +161,28 @@ fn pass(
 fn changes(
     service: &dyn Service,
     transport: &mut dyn Transport,
-    state: &SyncState,
+    state: &mut SyncState,
     account: &super::service::Account,
     limits: Limits,
+    budget: usize,
 ) -> Result<(Vec<Summary>, bool), SyncError> {
     let mut seen = HashSet::new();
     let mut changed = Vec::new();
+    let mut deferred = Vec::new();
     let mut cursor: Option<String> = None;
+    let resume = state.resume.take();
+    let mut head = None;
+    let mut jumped = false;
     for _ in 0..limits.page_cap {
         let page = service.list(transport, account, cursor.as_deref())?;
+        if cursor.is_none() {
+            head = page.items.first().map(|item| item.id.clone());
+        }
+        let first_change = if changed.is_empty() {
+            cursor.as_deref().and_then(|at| at.parse().ok())
+        } else {
+            None
+        };
         let mut new_here = 0;
         let mut reached_known = false;
         for item in page.items {
@@ -159,24 +192,48 @@ fn changes(
             new_here += 1;
             if state.known.get(&item.id) == Some(&item.updated) {
                 reached_known = true;
+            } else if state.deferred.get(&item.id) == Some(&item.updated) {
+                deferred.push(item);
             } else {
                 changed.push(item);
             }
         }
-        // A page with nothing not seen before means the service ignored the
-        // cursor and sent the same page again. Reading on would never end.
-        if new_here == 0 {
-            return Ok((changed, true));
+        if state.resume.is_none() && !changed.is_empty() {
+            state.resume = head.clone().zip(first_change);
         }
+
         // The list runs newest change first: past the first conversation
         // that has not changed, none has. Only after the first full backfill,
         // which this shortcut would otherwise cut short.
         if state.backfilled && reached_known {
             return Ok((changed, true));
         }
-        match page.next {
-            Some(next) => cursor = Some(next),
-            None => return Ok((changed, true)),
+        // A provider ignoring the cursor can repeat a page forever.
+        let Some(next) = page.next.filter(|_| new_here > 0) else {
+            // Confirm skipped pages once before declaring the history complete.
+            if changed.len() <= budget {
+                state.resume = None;
+            }
+            if !jumped {
+                state.deferred.clear();
+                changed.extend(deferred);
+            }
+            return Ok((changed, !jumped));
+        };
+        if changed.len() >= budget {
+            return Ok((changed, false));
+        }
+        // Only resume a stable, known prefix. A new head invalidates the offset.
+        if cursor.is_none()
+            && changed.is_empty()
+            && let Some((id, offset)) = &resume
+            && head.as_ref() == Some(id)
+            && next.parse::<usize>().is_ok_and(|at| *offset > at)
+        {
+            cursor = Some(offset.to_string());
+            jumped = true;
+        } else {
+            cursor = Some(next);
         }
     }
     Ok((changed, false))

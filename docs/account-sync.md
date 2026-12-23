@@ -12,11 +12,11 @@ Account sync brings conversations from a person's own chat accounts into memoar 
 
 ## Pacing
 
-- One request at a time across every service, with a pause of 1 to 3 seconds with jitter between requests.
-- At most 400 conversations per service per day. A first sync of a large account takes several days.
-- A connected service checks for changes every 30 minutes. After a successful pass it stops listing at the first page with an unchanged conversation. If a pass stops partway through fetching changes, the next pass checks all pages again and skips conversations already saved.
+- Memoar normally sends one request at a time with a randomized pause of 1 to 3 seconds. ChatGPT and Claude have separate budgets and waits.
+- Memoar allows up to 400 saved conversations per service per UTC day. Each fetch attempt uses one credit. One credit returns every 3 minutes and 36 seconds, up to 12. This allows about 8 or 9 more chats every 30 minutes during a large import. **Sync now** and restarting the app respect the same limits. The desktop shows local times.
+- Every 30 minutes Memoar checks the newest changes first. During a backfill it stops listing once it has enough work for this batch. If the newest chat is unchanged, it can resume at the last unfinished page. A final check from the top catches moved conversations before marking history complete. After that it can stop at the first page with an unchanged conversation.
 - On upgrade from 0.5.3, the first pass checks the list again to catch conversations missed by earlier syncs. Saved change stamps prevent duplicate downloads.
-- HTTP 429 or 403 stops the pass. Memoar honors `Retry-After` and waits at least 15 minutes after repeated throttles. Without that header the wait starts at 15 minutes and doubles up to a day. Connection failures retry after five minutes. Saved and uploaded counts stay visible during the wait.
+- A 429 or a throttling 403 stops the pass. Memoar honors `Retry-After` in seconds or as an HTTP date. Without a usable header the wait starts at 15 minutes. Consecutive throttles impose a minimum of 30 minutes, then an hour, doubling up to a day. Longer provider waits always win. This also applies to sign-in checks. Each throttle halves the batch and doubles the request delay, down to 3 chats at 4 to 12 seconds apart. Each successful batch restores one step. Connection failures retry after five minutes.
 - HTTP 401 (403 for claude.ai's organization list) marks the service **needs sign-in** and nothing runs until the person signs in again.
 - A conversation in a shape the code does not read is skipped and tried again on the next pass. A list in an unknown shape fails the pass with the name of the missing field.
 

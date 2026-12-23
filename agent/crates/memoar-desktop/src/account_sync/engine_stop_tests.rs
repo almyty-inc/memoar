@@ -125,13 +125,18 @@ fn a_service_that_ignores_the_cursor_does_not_loop() {
             &json!(fifty),
         );
     }
-    for n in 0..50 {
+    for n in 47..50 {
         fake.json(
             &format!("https://claude.ai/api/organizations/org/chat_conversations/u{n}?tree=True&rendering_mode=messages&render_all_tools=true"),
             &json!({"uuid": format!("u{n}"), "chat_messages": []}),
         );
     }
     let mut state = connected();
+    for n in 0..47 {
+        state
+            .known
+            .insert(format!("u{n}"), "2026-12-01T00:00:00Z".to_owned());
+    }
     let mut kept = Kept::default();
 
     let outcome = run(
@@ -144,7 +149,7 @@ fn a_service_that_ignores_the_cursor_does_not_loop() {
         &mut Jitter::seeded(1),
     );
 
-    assert_eq!(outcome.fetched, 50);
+    assert_eq!(outcome.fetched, 3);
     let pages = fake
         .asked
         .iter()

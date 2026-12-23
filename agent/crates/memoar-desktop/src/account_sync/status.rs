@@ -6,9 +6,22 @@ use chrono::{DateTime, Utc};
 use super::state::{Health, SyncState};
 use crate::schedule::ago;
 
+fn local_time(at: DateTime<Utc>, now: DateTime<Utc>) -> String {
+    let local = at.with_timezone(&chrono::Local);
+    let same_day = local.date_naive() == now.with_timezone(&chrono::Local).date_naive();
+    local
+        .format(if same_day { "%H:%M" } else { "%b %-d at %H:%M" })
+        .to_string()
+}
 /// What a service is doing, in a few words.
 #[must_use]
 pub fn phrase(state: &SyncState, now: DateTime<Utc>) -> String {
+    if let Health::Throttled { until } = state.health
+        && until > now
+        && !state.paused
+    {
+        return format!("Rate limited · retry after {}", local_time(until, now));
+    }
     if !state.connected {
         return "not connected".to_owned();
     }
@@ -17,13 +30,19 @@ pub fn phrase(state: &SyncState, now: DateTime<Utc>) -> String {
     }
     match &state.health {
         Health::NeedsSignIn => "needs sign-in".to_owned(),
-        Health::Throttled { until } if *until > now => {
-            format!(
-                "Rate limited · retry after {}",
-                until.with_timezone(&chrono::Local).format("%H:%M")
-            )
-        }
-        Health::Capped => "daily limit reached, continues tomorrow".to_owned(),
+        Health::Capped => state
+            .day
+            .and_then(|day| day.succ_opt()?.and_hms_opt(0, 0, 0))
+            .map(|midnight| {
+                midnight
+                    .and_utc()
+                    .max(state.next_slot.unwrap_or(midnight.and_utc()))
+            })
+            .filter(|at| *at > now)
+            .map_or_else(
+                || "Sync due".to_owned(),
+                |at| format!("Memoar daily limit · resumes {}", local_time(at, now)),
+            ),
         Health::Failed { .. } => match state.retry_at {
             Some(at) if at > now => format!(
                 "Sync interrupted · retry at {}",
@@ -32,6 +51,18 @@ pub fn phrase(state: &SyncState, now: DateTime<Utc>) -> String {
             _ => "sync failed, retrying later".to_owned(),
         },
         Health::Ok | Health::Throttled { .. } => match state.last_sync_at {
+            Some(at) if !state.backfilled => {
+                let next =
+                    at + chrono::Duration::from_std(super::PASS_INTERVAL).unwrap_or_default();
+                if next > now {
+                    format!("Importing history · next check {}", local_time(next, now))
+                } else {
+                    "Import due".to_owned()
+                }
+            }
+            Some(_) if state.next_slot.is_some_and(|at| at > now) => {
+                "Sync will resume shortly".to_owned()
+            }
             Some(at) => format!("synced {}", ago(&at.to_rfc3339(), now)),
             None if state.known.is_empty() => "Starting import…".to_owned(),
             None => "Import will resume automatically".to_owned(),
@@ -85,6 +116,7 @@ mod tests {
     fn synced(count: usize) -> SyncState {
         let mut state = SyncState {
             connected: true,
+            backfilled: true,
             last_sync_at: Some(now() - chrono::Duration::minutes(5)),
             ..SyncState::default()
         };
@@ -116,10 +148,11 @@ mod tests {
         };
         assert!(phrase(&state, now()).starts_with("Rate limited · retry after "));
         state.health = Health::Capped;
-        assert_eq!(
-            phrase(&state, now()),
-            "daily limit reached, continues tomorrow"
-        );
+        state.day = Some(now().date_naive());
+        assert!(phrase(&state, now()).starts_with("Memoar daily limit · resumes "));
+        state.health = Health::Ok;
+        state.backfilled = false;
+        assert!(phrase(&state, now()).starts_with("Importing history · next check "));
         state.health = Health::Failed {
             message: "x".to_owned(),
         };

@@ -2,7 +2,7 @@
   "name": "Memoar",
   "id": "dev.memoar.desktop",
   "version": "0.5.4",
-  "build": 8,
+  "build": 9,
   "rust": ".",
   "root": "App"
 }

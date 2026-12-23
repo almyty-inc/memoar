@@ -52,10 +52,11 @@ pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
                 let mut list = view();
                 for (index, service) in accounts.views.get().into_iter().enumerate() {
                     if service.activity == Activity::Idle
-                        && matches!(
-                            service.state.health,
-                            Health::Throttled { .. } | Health::Capped | Health::Failed { .. }
-                        )
+                        && (service.state.next_slot.is_some()
+                            || matches!(
+                                service.state.health,
+                                Health::Throttled { .. } | Health::Capped | Health::Failed { .. }
+                            ))
                     {
                         // Refresh the action when the wait expires, even if no pass has run.
                         let _ = ctl.now.get();
@@ -181,12 +182,13 @@ fn actions(accounts: Accounts, service: &ServiceView, fetched: Rc<dyn Fn()>) -> 
             ));
     }
     if !service.state.connected {
+        let throttled = matches!(service.state.health, Health::Throttled { until } if until > chrono::Utc::now());
         let label = format!("Connect {}", service.name);
         return buttons.child(button(
             leak_label(label),
             id_for("connect", id),
             || true,
-            move || idle && available,
+            move || idle && available && !throttled,
             None,
             move || accounts.connect(id, fetched.clone()),
         ));

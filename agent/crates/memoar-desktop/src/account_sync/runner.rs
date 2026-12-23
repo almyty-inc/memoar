@@ -35,7 +35,7 @@ pub fn scheduled(state: &SyncState, now: DateTime<Utc>) -> bool {
     }
     match state.health {
         Health::Failed { .. } => state.retry_at.is_none_or(|at| now >= at),
-        Health::Throttled { .. } => true,
+        Health::Throttled { .. } | Health::Capped => true,
         _ => state.last_sync_at.is_none_or(|at| now - at >= interval),
     }
 }
@@ -157,7 +157,7 @@ impl AccountSync {
     }
 
     fn verify(&self, id: &str, interactive: bool) -> SyncState {
-        let mut state = self.state(id);
+        let state = self.state(id);
         let (Some(service), Ok(host)) = (by_id(id), self.host()) else {
             return state;
         };
@@ -172,6 +172,11 @@ impl AccountSync {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
         };
+        // A sync may have entered a cooldown while we waited for the lock.
+        let mut state = self.state(id);
+        if matches!(state.health, Health::Throttled { until } if until > Utc::now()) {
+            return state;
+        }
         let site = self.site(service);
         if interactive && !host.sign_in_open(&site) {
             return state;
@@ -190,6 +195,13 @@ impl AccountSync {
                 }
                 if interactive || state.health == Health::NeedsSignIn {
                     state.health = Health::Ok;
+                }
+            }
+            Err(SyncError::Throttled { retry_after }) => {
+                state.health =
+                    engine::throttle(&mut state, Utc::now(), Limits::default(), retry_after);
+                if interactive {
+                    host.close_sign_in(&site);
                 }
             }
             Err(SyncError::SignedOut) if !interactive => state.health = Health::NeedsSignIn,
@@ -329,6 +341,8 @@ mod tests {
         struct Browser {
             open: AtomicBool,
             signed_in: AtomicBool,
+            throttled: AtomicBool,
+            requests: std::sync::atomic::AtomicUsize,
         }
 
         impl WebHost for Browser {
@@ -342,8 +356,11 @@ mod tests {
                 self.open.store(false, Ordering::SeqCst);
             }
             fn send(&self, _: &Site, _: &Request) -> Result<Response, TransportError> {
+                self.requests.fetch_add(1, Ordering::SeqCst);
                 Ok(Response {
-                    status: if self.signed_in.load(Ordering::SeqCst) {
+                    status: if self.throttled.load(Ordering::SeqCst) {
+                        429
+                    } else if self.signed_in.load(Ordering::SeqCst) {
                         200
                     } else {
                         403
@@ -386,6 +403,18 @@ mod tests {
         assert!(sync.check_window(id).connected);
         assert!(!sync.sign_in_open(id));
         assert!(sync.state(id).connected);
+
+        // A 429 while verifying another sign-in stops the polling loop.
+        host.throttled.store(true, Ordering::SeqCst);
+        sync.connect(id).unwrap();
+        let limited = sync.check_window(id);
+        assert!(matches!(limited.health, Health::Throttled { .. }));
+        assert!(!sync.sign_in_open(id));
+        let restarted = AccountSync::new(&paths, Some(host.clone()));
+        let requests = host.requests.load(Ordering::SeqCst);
+        assert_eq!(restarted.check(id), limited);
+        assert_eq!(restarted.sync(id).1, Outcome::default());
+        assert_eq!(host.requests.load(Ordering::SeqCst), requests);
     }
 
     #[test]

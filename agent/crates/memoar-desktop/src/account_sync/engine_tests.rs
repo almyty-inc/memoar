@@ -13,6 +13,8 @@ use crate::account_sync::chatgpt::Chatgpt;
 use crate::account_sync::claude::Claude;
 use crate::account_sync::service::{Request, Response, TransportError};
 
+#[path = "pacing_tests.rs"]
+mod pacing_tests;
 #[path = "engine_stop_tests.rs"]
 mod stop;
 

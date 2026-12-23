@@ -23,9 +23,17 @@ pub fn body(request: &Request) -> String {
     format!(
         r#"try {{
   const extra = await (async () => {{ {headers} }})();
+  function retryAfter(response) {{
+    const raw = response.headers.get("retry-after")?.trim();
+    if (!raw) return null;
+    const seconds = Number(raw);
+    if (Number.isFinite(seconds)) return seconds > 0 ? Math.ceil(seconds) : null;
+    const date = Date.parse(response.headers.get("date") || "");
+    const wait = Math.ceil((Date.parse(raw) - (Number.isFinite(date) ? date : Date.now())) / 1000);
+    return Number.isFinite(wait) && wait > 0 ? wait : null;
+  }}
   if (extra instanceof Response) {{
-    const retry = Number(extra.headers.get("retry-after"));
-    return JSON.stringify({{ status: extra.status, body: "", retryAfter: Number.isFinite(retry) && retry > 0 ? retry : null }});
+    return JSON.stringify({{ status: extra.status, body: "", retryAfter: retryAfter(extra) }});
   }}
   if (extra === null) return JSON.stringify({{ status: 401, body: "", retryAfter: null }});
   const init = {{ method: "{method}", credentials: "include", headers: Object.assign({{ Accept: "application/json" }}, extra) }};
@@ -33,8 +41,7 @@ pub fn body(request: &Request) -> String {
   if (payload !== null) {{ init.body = payload; init.headers["Content-Type"] = {content_type}; }}
   const response = await fetch({url}, init);
   const text = await response.text();
-  const retry = Number(response.headers.get("retry-after"));
-  return JSON.stringify({{ status: response.status, body: text, retryAfter: Number.isFinite(retry) && retry > 0 ? retry : null }});
+  return JSON.stringify({{ status: response.status, body: text, retryAfter: retryAfter(response) }});
 }} catch (error) {{
   return JSON.stringify({{ status: 0, body: "", retryAfter: null }});
 }}"#,

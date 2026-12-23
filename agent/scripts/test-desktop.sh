@@ -48,7 +48,7 @@ printf '{"type":"user","message":{"role":"user","content":"desktop test"}}\n' \
 # opens a sign-in window or reaches a real service.
 accounts="$scratch/data/account-sync"
 mkdir -p "$accounts/chatgpt" "$accounts/claude"
-printf '{"connected":true,"known":{"c1":"1","c2":"1","c3":"1"},"backfilled":true,"lastSyncAt":"%s","health":{"kind":"ok"}}\n' \
+printf '{"connected":true,"known":{"c1":"1","c2":"1","c3":"1"},"listingComplete":true,"lastSyncAt":"%s","health":{"kind":"ok"}}\n' \
   "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$accounts/chatgpt/state.json"
 # A returning account with an expired session, distinct from an unfinished first login.
 printf '{"connected":true,"lastSyncAt":"2026-01-01T00:00:00Z","health":{"kind":"needsSignIn"}}\n' >"$accounts/claude/state.json"

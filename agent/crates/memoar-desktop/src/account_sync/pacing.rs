@@ -11,6 +11,7 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 
 use super::service::{Request, Response, Transport, TransportError};
+use super::state::SyncState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
@@ -38,7 +39,40 @@ impl Default for Limits {
     }
 }
 
+pub(super) struct Budget {
+    pub slot: DateTime<Utc>,
+    pub period: chrono::Duration,
+    pub count: u32,
+}
 impl Limits {
+    /// Spread the daily allowance across the day. Carry at most 12 credits
+    /// through idle time so waking the machine cannot unleash a full backlog.
+    pub(super) fn budget(&self, now: DateTime<Utc>, state: &SyncState) -> Budget {
+        let period =
+            chrono::Duration::seconds(i64::from(86400_u32.div_ceil(self.daily_cap.max(1))));
+        let oldest = now - period * 11;
+        let slot = state.next_slot.unwrap_or(oldest).max(oldest);
+        let available = if slot > now {
+            0
+        } else {
+            u32::try_from(1 + (now - slot).num_seconds() / period.num_seconds()).unwrap_or(0)
+        };
+        let count = available
+            .min(12 >> state.slowdown.min(2))
+            .min(self.daily_cap.saturating_sub(state.fetched_today));
+        Budget {
+            slot,
+            period,
+            count,
+        }
+    }
+
+    pub(super) fn slowed(mut self, pressure: u32) -> Self {
+        let factor = 1 << pressure.min(2);
+        self.min_delay = self.min_delay.saturating_mul(factor);
+        self.max_delay = self.max_delay.saturating_mul(factor);
+        self
+    }
     /// How long to wait after the `strikes`-th throttle in a row, or what the
     /// service requested when that wait is longer than our minimum.
     #[must_use]
@@ -49,7 +83,7 @@ impl Limits {
         // A short Retry-After on every pass can cause a large history to
         // be listed again every minute. Give repeated throttles a full rest.
         match asked {
-            Some(wait) if strikes > 1 => wait.max(self.backoff),
+            Some(wait) if strikes > 1 => wait.max(doubled.min(self.max_backoff)),
             Some(wait) => wait,
             None => doubled.min(self.max_backoff),
         }
@@ -184,7 +218,7 @@ mod tests {
         );
         assert_eq!(
             limits.wait_after(2, Some(Duration::from_secs(2))),
-            limits.backoff
+            limits.backoff * 2
         );
     }
 }

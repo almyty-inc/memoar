@@ -52,6 +52,14 @@ pub struct SyncState {
     pub day: Option<NaiveDate>,
     /// Conversations fetched on `day`.
     pub fetched_today: u32,
+    /// Unreadable stamps retry after fresh work, so they cannot fill every batch.
+    pub deferred: BTreeMap<String, String>,
+    /// Virtual time of the next conversation credit. Past slots can accumulate.
+    pub next_slot: Option<DateTime<Utc>>,
+    /// Slow recovery after a provider throttle, independent of consecutive errors.
+    pub slowdown: u32,
+    /// First id in the listing and the first offset still needing a fetch.
+    pub resume: Option<(String, usize)>,
     /// Conversations skipped in the last pass because their shape was unknown.
     pub skipped: u32,
 }
@@ -60,7 +68,7 @@ impl SyncState {
     /// Whether a scheduled pass should run now.
     #[must_use]
     pub fn due(&self, now: DateTime<Utc>) -> bool {
-        if !self.connected || self.paused {
+        if !self.connected || self.paused || self.next_slot.is_some_and(|at| at > now) {
             return false;
         }
         match &self.health {
