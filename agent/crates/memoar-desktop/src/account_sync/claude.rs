@@ -52,6 +52,9 @@ fn listed(body: &Value) -> Result<&Vec<Value>, SyncError> {
 }
 
 impl Service for Claude {
+    fn inventory_first(&self) -> bool {
+        true
+    }
     fn info(&self) -> &'static ServiceInfo {
         &INFO
     }
@@ -92,6 +95,7 @@ impl Service for Claude {
                     SyncError::Shape("a listed conversation has no `updated_at`".to_owned())
                 })?;
             page.items.push(Summary {
+                created: stamp(item.get("created_at")),
                 id: id.to_owned(),
                 updated,
             });

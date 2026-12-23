@@ -21,7 +21,7 @@ pub(crate) fn patch_machine_state(
             (
                 source.id.to_owned(),
                 json!({
-                    "enabled": !config.disabled_sources.contains(source.id),
+                    "enabled": config.enabled(source.id),
                     "detected": source.detected,
                     "tier": source.tier,
                     "stability": source.stability,

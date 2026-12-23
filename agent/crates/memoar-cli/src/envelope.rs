@@ -40,7 +40,9 @@ pub fn capabilities_value() -> Value {
         "opaqueRedaction": "fail-closed",
         "bundleIntegrity": ["bundle-sha256", "file-sha256", "size"],
         "noClobber": true,
-        "sources": SOURCES.iter().map(|source| source.id).collect::<Vec<_>>(),
+        // The wire capabilities list names native upload formats. Optional
+        // readers use canonical-bundle and are listed by "sources list".
+        "sources": SOURCES.iter().filter(|s|!memoar_connectors::local_profile(s.id)).map(|source| source.id).collect::<Vec<_>>(),
         "materializationTargets": ["claude-code", "codex", "antigravity-cli"],
         // `memoar mcp` serves the archive's MCP tools over stdio.
         "mcpStdio": true,

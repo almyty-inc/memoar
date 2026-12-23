@@ -122,6 +122,7 @@ mod tests {
             sign_in: "https://chatgpt.com/",
         };
         let summary = Summary {
+            created: None,
             id: "c1".to_owned(),
             updated: "1".to_owned(),
         };

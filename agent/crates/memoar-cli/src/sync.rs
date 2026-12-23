@@ -180,11 +180,16 @@ pub(crate) struct Sweep<'a> {
 }
 
 fn enabled_sources(config: &Config) -> HashSet<String> {
-    SOURCES
+    let mut enabled: HashSet<String> = SOURCES
         .iter()
-        .filter(|source| !config.disabled_sources.contains(source.id))
+        .filter(|source| config.enabled(source.id))
         .map(|source| source.id.to_owned())
-        .collect()
+        .collect();
+    // An empty filter in the daemon means all legacy sources.
+    if enabled.is_empty() {
+        enabled.insert(String::new());
+    }
+    enabled
 }
 
 pub(crate) fn sync_pending(sweep: &mut Sweep, captured: CaptureSummary) -> Result<Value, AppError> {

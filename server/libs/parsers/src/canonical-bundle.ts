@@ -1,5 +1,5 @@
 import type { Session } from "../../canonical/src/generated.js";
-import { isRecord, isUuid } from "./common.js";
+import { derivedUuid, isRecord, isUuid } from "./common.js";
 import type { ParseRequest, ParseResult, VersionedParser } from "./types.js";
 
 /**
@@ -44,6 +44,28 @@ export class CanonicalBundleParser implements VersionedParser {
       const offending = firstUnstorableId(sessions);
       if (offending) {
         return { kind: "unknown", diagnostic: `canonical-bundle contains an id that is not a uuid: ${offending}`, raw: request.raw };
+      }
+      // Local readers cannot know the account owner. Bind the imported
+      // conversation to the authenticated seed, including on reprocessing.
+      // An exported bundle without the transport marker round-trips unchanged.
+      if (input.localCapture === 1) {
+        if (sessions.length === 0) return { kind: "empty", parser: "canonical-bundle:v1:0.2.0", diagnostic: "Empty local session" };
+        const identities = new Set<string>();
+        for (const session of sessions) {
+          const native = session.source.nativeSessionId;
+          if (!native || identities.has(native)) throw new Error("Missing or repeated local identity");
+          identities.add(native);
+          session.source.machineId = request.seed.source.machineId;
+          session.visibility = request.seed.visibility;
+          session.provenance = request.seed.provenance;
+          session.id = derivedUuid(JSON.stringify([session.visibility.ownerId, session.source.tool, native]));
+          const ids = new Map(session.turns.map((t) => [t.id, derivedUuid(session.id + t.id)]));
+          for (const turn of session.turns) {
+            turn.id = ids.get(turn.id)!;
+            turn.parentId = turn.parentId ? ids.get(turn.parentId) ?? null : null;
+            for (const block of turn.blocks) block.id = derivedUuid(session.id + block.id);
+          }
+        }
       }
       return {
         kind: "parsed",

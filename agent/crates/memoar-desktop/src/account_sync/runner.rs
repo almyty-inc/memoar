@@ -9,13 +9,13 @@ use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Utc};
 
+use super::by_id;
 use super::engine::{self, Outcome};
 use super::pacing::{Jitter, Limits, SystemClock};
 use super::service::{Service, SyncError};
 use super::sink::{QueueSink, configured_redaction};
 use super::state::{Health, ServiceDir, SyncState};
 use super::web::{Site, WebHost, WebTransport};
-use super::{PASS_INTERVAL, by_id};
 use crate::paths::Paths;
 
 pub struct AccountSync {
@@ -33,10 +33,10 @@ enum Verification {
 }
 
 /// Whether a scheduled pass should run: due by its state, and the last pass
-/// at least [`PASS_INTERVAL`] ago.
+/// far enough behind to have earned more credits.
 #[must_use]
 pub fn scheduled(state: &SyncState, now: DateTime<Utc>) -> bool {
-    let interval = chrono::Duration::from_std(PASS_INTERVAL).unwrap_or(chrono::Duration::MAX);
+    let interval = state.interval();
     if !state.due(now) {
         return false;
     }

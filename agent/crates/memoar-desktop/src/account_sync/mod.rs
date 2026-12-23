@@ -22,6 +22,7 @@ pub mod chatgpt;
 pub mod claude;
 pub(crate) mod control;
 pub mod engine;
+mod inventory;
 pub mod pacing;
 pub mod runner;
 pub mod service;

@@ -22,7 +22,9 @@ describe("what each source is called", () => {
     const captured = [...connectors.matchAll(/id: "([a-z0-9-]+)",\s*\n\s*display_name: "([^"]+)"/gu)];
     expect(captured.length, "no capture sources were found; has the table moved?").toBeGreaterThan(5);
 
-    const disagreements = captured
+    const localReaders = [...connectors.matchAll(/\blocal\(\s*"([a-z0-9-]+)",\s*"([^"]+)"/gu)];
+    expect(localReaders.length).toBeGreaterThan(0);
+    const disagreements = [...captured, ...localReaders]
       .map(([, id, name]) => ({ id: id!, agent: name!, server: sourceLabel(id!) }))
       .filter((entry) => entry.agent !== entry.server);
     expect(disagreements, "the agent and the archive call these different things").toEqual([]);

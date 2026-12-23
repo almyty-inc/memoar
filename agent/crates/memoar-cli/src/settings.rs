@@ -17,11 +17,7 @@ pub(crate) fn sources(
     match command {
         SourcesCommand::List => {
             let config = load_config_optional(paths)?;
-            let disabled = config
-                .as_ref()
-                .map(|config| &config.disabled_sources)
-                .cloned()
-                .unwrap_or_default();
+
             let items: Vec<_> = discover(&paths.home, OperatingSystem::current())
                 .into_iter()
                 .map(|source| {
@@ -33,7 +29,7 @@ pub(crate) fn sources(
                         "stability": source.stability,
                         "paths": source.paths,
                         "detected": source.detected,
-                        "enabled": !disabled.contains(source.id)
+                        "enabled": config.as_ref().map_or_else(|| !memoar_connectors::local_profile(source.id),|cfg|cfg.enabled(source.id))
                     })
                 })
                 .collect();
@@ -61,6 +57,13 @@ fn update_source(
     }
     let mut config = load_config(paths)?;
     let token = load_credential(paths)?;
+    if memoar_connectors::local_profile(source) {
+        if enabled {
+            config.capture.local_imports.insert(source.to_owned());
+        } else {
+            config.capture.local_imports.remove(source);
+        }
+    }
     if enabled {
         config.disabled_sources.remove(source);
     } else {

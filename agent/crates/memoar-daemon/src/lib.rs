@@ -10,6 +10,7 @@ mod capture;
 mod declare;
 mod enqueue;
 mod error;
+mod etl;
 mod header_path;
 mod held;
 mod manifest;

@@ -31,7 +31,7 @@ pub(crate) fn declare<T: SyncTransport>(
             .map(|artifact| ManifestArtifact {
                 sha256: artifact.sha256.clone(),
                 size: artifact.size,
-                source: artifact.source.clone(),
+                source: memoar_connectors::wire_source(&artifact.source).to_owned(),
                 source_path: artifact.upload_path(),
                 modified_at: artifact.modified_at.clone(),
             })

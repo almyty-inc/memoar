@@ -131,6 +131,9 @@ where
         .collect();
     files.sort();
     files.dedup();
+    if spec.id == "deepseek-harness" {
+        crate::profiles::latest(&mut files);
+    }
     Ok(files)
 }
 

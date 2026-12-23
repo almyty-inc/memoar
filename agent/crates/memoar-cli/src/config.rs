@@ -52,6 +52,9 @@ pub(crate) struct Config {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CaptureSettings {
+    /// Local readers are opt-in, including for installations made before they existed.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(crate) local_imports: BTreeSet<String>,
     /// `all`, a date, an instant, or a duration such as `90d`. Unset means
     /// the default first-run window. See `capture_policy`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -68,6 +71,12 @@ pub(crate) struct CaptureSettings {
     pub(crate) sync_instructions: Option<bool>,
 }
 
+impl Config {
+    pub(crate) fn enabled(&self, id: &str) -> bool {
+        !self.disabled_sources.contains(id)
+            && (!memoar_connectors::local_profile(id) || self.capture.local_imports.contains(id))
+    }
+}
 impl CaptureSettings {
     fn is_default(&self) -> bool {
         self == &Self::default()

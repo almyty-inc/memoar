@@ -126,8 +126,10 @@ impl From<TransportError> for SyncError {
 }
 
 /// One conversation as the list names it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Summary {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created: Option<String>,
     pub id: String,
     /// The service's own last-change stamp, compared as text. A conversation
     /// whose stamp differs from the one kept is fetched again.
@@ -152,6 +154,10 @@ pub struct Account {
 /// One chat service.
 pub trait Service: Send + Sync {
     fn info(&self) -> &'static ServiceInfo;
+    /// Services with a stable full history listing can inventory before fetching.
+    fn inventory_first(&self) -> bool {
+        false
+    }
 
     /// Whether the session is signed in, and to what.
     ///

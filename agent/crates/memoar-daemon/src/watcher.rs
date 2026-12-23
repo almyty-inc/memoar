@@ -131,7 +131,7 @@ impl PollingCapture {
             resolver: &mut self.resolver,
         };
         for spec in SOURCES {
-            if !sources.enabled.is_empty() && !sources.enabled.contains(spec.id) {
+            if !crate::etl::selected(sources.enabled, spec.id) {
                 continue;
             }
             for path in files_for_source(spec, sources.home, sources.os)? {

@@ -213,7 +213,10 @@ impl SyncTransport for HttpTransport {
                 "{}/ingest/artifacts/{}",
                 self.endpoint, artifact.sha256
             )))?
-            .header("x-memoar-source", &artifact.source)
+            .header(
+                "x-memoar-source",
+                memoar_connectors::wire_source(&artifact.source),
+            )
             .header(
                 "x-memoar-source-path",
                 encode_source_path(&artifact.upload_path()),

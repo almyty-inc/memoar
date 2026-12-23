@@ -5,6 +5,8 @@ pub mod memory;
 
 mod discovery;
 mod glob;
+mod profiles;
+pub use profiles::{local_profile, wire_source};
 mod sources;
 mod sources_editors;
 mod spec;

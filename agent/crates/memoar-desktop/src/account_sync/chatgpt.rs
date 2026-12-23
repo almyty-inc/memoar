@@ -99,6 +99,7 @@ impl Service for Chatgpt {
                     SyncError::Shape("a listed conversation has no `update_time`".to_owned())
                 })?;
             page.items.push(super::service::Summary {
+                created: stamp(item.get("create_time")),
                 id: id.to_owned(),
                 updated,
             });

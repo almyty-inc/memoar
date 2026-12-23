@@ -73,7 +73,7 @@ pub fn plan_capture(
     let mut totals = PlanCounts::default();
     let mut sources = Vec::new();
     for spec in SOURCES {
-        if !enabled_sources.is_empty() && !enabled_sources.contains(spec.id) {
+        if !crate::etl::selected(enabled_sources, spec.id) {
             continue;
         }
         let mut counts = PlanCounts::default();

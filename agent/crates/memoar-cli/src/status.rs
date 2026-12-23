@@ -36,7 +36,7 @@ pub(crate) fn status(paths: &RuntimePaths) -> Result<CommandOutput, AppError> {
             .map_err(map_queue_error)?
             .len();
         providers.push(json!({"id":source.id,"displayName":source.display_name,
-            "detected":source.detected,"enabled":!config.disabled_sources.contains(source.id),
+            "detected":source.detected,"enabled":config.enabled(source.id),
             "files":saved,"uploaded":uploaded}));
     }
     Ok(CommandOutput {

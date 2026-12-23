@@ -153,6 +153,9 @@ fn pass(
     }
     state.skipped = skipped;
     state.backfilled = complete && skipped == 0;
+    if state.backfilled {
+        state.inventory = None;
+    }
     Ok(state.fetched_today >= limits.daily_cap)
 }
 
@@ -166,6 +169,9 @@ fn changes(
     limits: Limits,
     budget: usize,
 ) -> Result<(Vec<Summary>, bool), SyncError> {
+    if service.inventory_first() && !state.backfilled {
+        return super::inventory::changes(service, transport, state, account, limits);
+    }
     let mut seen = HashSet::new();
     let mut changed = Vec::new();
     let mut deferred = Vec::new();
@@ -209,7 +215,10 @@ fn changes(
             return Ok((changed, true));
         }
         // A provider ignoring the cursor can repeat a page forever.
-        let Some(next) = page.next.filter(|_| new_here > 0) else {
+        if new_here == 0 && page.next.is_some() {
+            return Ok((changed, false));
+        }
+        let Some(next) = page.next else {
             // Confirm skipped pages once before declaring the history complete.
             if changed.len() <= budget {
                 state.resume = None;

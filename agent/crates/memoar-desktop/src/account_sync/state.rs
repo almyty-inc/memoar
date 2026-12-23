@@ -62,9 +62,19 @@ pub struct SyncState {
     pub resume: Option<(String, usize)>,
     /// Conversations skipped in the last pass because their shape was unknown.
     pub skipped: u32,
+    /// Only ids and timestamps. Never store messages in the listing cache.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inventory: Option<super::inventory::Inventory>,
 }
 
 impl SyncState {
+    pub(super) fn interval(&self) -> chrono::Duration {
+        if !self.backfilled && self.next_slot.is_some() && self.slowdown == 0 && self.skipped == 0 {
+            chrono::Duration::minutes(15)
+        } else {
+            chrono::Duration::from_std(super::PASS_INTERVAL).unwrap_or(chrono::Duration::MAX)
+        }
+    }
     /// Whether a scheduled pass should run now.
     #[must_use]
     pub fn due(&self, now: DateTime<Utc>) -> bool {

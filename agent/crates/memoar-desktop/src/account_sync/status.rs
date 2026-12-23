@@ -52,10 +52,21 @@ pub fn phrase(state: &SyncState, now: DateTime<Utc>) -> String {
         },
         Health::Ok | Health::Throttled { .. } => match state.last_sync_at {
             Some(at) if !state.backfilled => {
-                let next =
-                    at + chrono::Duration::from_std(super::PASS_INTERVAL).unwrap_or_default();
+                let next = (at + state.interval()).max(state.next_slot.unwrap_or(at));
                 if next > now {
-                    format!("Importing history · next check {}", local_time(next, now))
+                    if let Some(inv) = &state.inventory {
+                        let remaining = inv
+                            .items
+                            .iter()
+                            .filter(|item| state.known.get(&item.id) != Some(&item.updated))
+                            .count();
+                        format!(
+                            "{remaining} remaining · next check {}",
+                            local_time(next, now)
+                        )
+                    } else {
+                        format!("Importing history · next check {}", local_time(next, now))
+                    }
                 } else {
                     "Import due".to_owned()
                 }

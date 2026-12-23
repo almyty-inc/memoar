@@ -76,7 +76,19 @@ impl OfflineQueue {
         redaction: RedactionConfig,
         workspace: Option<&str>,
     ) -> Result<Prepared, DaemonError> {
-        let transformed = redact_artifact(path, source_bytes, redaction)?;
+        let bundle = if memoar_connectors::local_profile(source) {
+            Some(crate::etl::bundle(
+                source,
+                path,
+                source_bytes,
+                workspace,
+                &modified_at(metadata),
+            )?)
+        } else {
+            None
+        };
+        let transformed =
+            redact_artifact(path, bundle.as_deref().unwrap_or(source_bytes), redaction)?;
         let sha256 = sha256_bytes(&transformed.bytes);
         let source_path = path.to_string_lossy().into_owned();
         // The bytes can be identical even when the path on the wire changed.
@@ -86,7 +98,7 @@ impl OfflineQueue {
         // The source stands in for the upload when it holds exactly the bytes
         // to send and will still hold them later. Nothing is kept for a row
         // the archive already has.
-        let needs_copy = transformed.replacements > 0 || must_snapshot(path);
+        let needs_copy = bundle.is_some() || transformed.replacements > 0 || must_snapshot(path);
         let local_path = if needs_copy && !synced {
             let blob = self.blob_dir.join(&sha256);
             self.ensure_space(transformed.bytes.len() as u64)?;
@@ -290,6 +302,11 @@ pub(crate) fn stat_within_limit(source: &str, path: &Path) -> Result<Metadata, D
 
 /// The bytes the parser reads: a compressed rollout comes back decompressed.
 pub(crate) fn read_source(source: &str, path: &Path) -> Result<Vec<u8>, DaemonError> {
+    // The local reader opens this database read-only and selects chat keys.
+    // Never hand the raw workspace database to a generic upload path.
+    if source == "trae" {
+        return Ok(Vec::new());
+    }
     let setting = std::env::var("MEMOAR_MAX_JSONL_BYTES").ok();
     crate::source_bytes::read_source(path, decoded_limit(source, path, setting.as_deref()))
 }

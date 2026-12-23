@@ -93,6 +93,14 @@ impl WorkspaceResolver {
         if let Some(known) = self.cached(source, path) {
             return known;
         }
+        if memoar_connectors::local_profile(source)
+            && let Some(root) = crate::etl::workspace(source, path)
+        {
+            return Some(root);
+        }
+        if source == "trae" {
+            return None;
+        }
         let found = match bytes {
             Some(bytes) => cwd_in(&bytes[..bytes.len().min(HEAD_BYTES)]),
             None => read_head(path).and_then(|head| cwd_in(&head)),

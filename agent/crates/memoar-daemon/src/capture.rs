@@ -208,7 +208,7 @@ pub fn capture_sources_with_policy(
         resolver: &mut resolver,
     };
     for spec in SOURCES {
-        if !enabled_sources.is_empty() && !enabled_sources.contains(spec.id) {
+        if !crate::etl::selected(enabled_sources, spec.id) {
             continue;
         }
         let files = files_for_source(spec, home, os)?;

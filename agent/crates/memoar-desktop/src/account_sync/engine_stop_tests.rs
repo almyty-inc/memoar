@@ -156,7 +156,7 @@ fn a_service_that_ignores_the_cursor_does_not_loop() {
         .filter(|url| url.contains("chat_conversations?"))
         .count();
     assert_eq!(pages, 2);
-    assert!(state.backfilled);
+    assert!(!state.backfilled);
 }
 
 #[test]
@@ -245,4 +245,56 @@ fn old_backfill_flags_require_one_full_listing_but_keep_the_stamps() {
     .unwrap();
     assert!(!state.backfilled);
     assert_eq!(state.known["c2"], "2");
+}
+
+#[test]
+fn oldest_creation_is_checked_first_and_inventory_survives_restart() {
+    let mut fake = Fake::default();
+    let base = "https://claude.ai/api/organizations";
+    fake.json(base, &json!([{"uuid":"org"}]));
+    let chats = format!("{base}/org/chat_conversations");
+    let first: Vec<_> = (0..50)
+        .map(
+            |i| json!({"uuid":format!("u{i}"),"updated_at":"2026-10-10","created_at":"2026-01-01"}),
+        )
+        .collect();
+    fake.json(&format!("{chats}?limit=50&offset=0"), &json!(first));
+    fake.json(
+        &format!("{chats}?limit=50&offset=50"),
+        &json!([{"uuid":"old","created_at":"2024-09-21","updated_at":"2026-10-01"}]),
+    );
+    for id in ["old", "u0"] {
+        fake.json(
+            &format!("{chats}/{id}?tree=True&rendering_mode=messages&render_all_tools=true"),
+            &json!({"uuid":id,"chat_messages":[]}),
+        );
+    }
+    let mut state = connected();
+    let mut kept = Kept::default();
+    for day in [5, 6] {
+        let result = run(
+            &Claude,
+            &mut fake,
+            &mut state,
+            &mut kept,
+            &FakeClock::at(day),
+            Limits {
+                daily_cap: 1,
+                ..Limits::default()
+            },
+            &mut Jitter::seeded(2),
+        );
+        assert_eq!(result.fetched, 1);
+        state = serde_json::from_slice(&serde_json::to_vec(&state).unwrap()).unwrap();
+    }
+    assert_eq!(kept.stored[0].0, "old");
+    assert_eq!(kept.stored[1].0, "u0");
+    assert_eq!(
+        fake.asked
+            .iter()
+            .filter(|url| url.ends_with("offset=50"))
+            .count(),
+        1
+    );
+    assert!(!state.backfilled);
 }
