@@ -116,12 +116,17 @@ export interface TransferRecord {
 /** Validate a client path mask against the stored path. A manifest can
  * hide the parent directory, never rename the file or reveal a prior mask. */
 export function verifiedPathMask(stored: string | null, offered: ReadonlySet<string> | undefined): string | null {
-  if (!stored || !offered || stored.startsWith("/home/[REDACTED_USER]/")) return null;
+  if (!stored || !offered) return null;
+  const masked = maskedSourcePath(stored);
+  return masked && offered.has(masked) ? masked : null;
+}
+
+export function maskedSourcePath(stored: string): string | null {
+  if (stored.startsWith("/home/[REDACTED_USER]/")) return null;
   const slash = Math.max(stored.lastIndexOf("/"), stored.lastIndexOf("\\"));
   if (slash < 0) return null;
   const directory = createHash("sha256").update(stored.slice(0, slash)).digest("hex");
-  const masked = `/home/[REDACTED_USER]/${directory}/${stored.slice(slash + 1)}`;
-  return offered.has(masked) ? masked : null;
+  return `/home/[REDACTED_USER]/${directory}/${stored.slice(slash + 1)}`;
 }
 
 export interface RawArtifactRecord {

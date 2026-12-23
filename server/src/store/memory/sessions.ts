@@ -2,7 +2,7 @@
 import type { Visibility } from "../../../libs/canonical/src/generated.js";
 import type { ArchivedSession, SessionFacetCounts, SessionFilter, SessionHeader, SessionHeaderPage, SessionPage, SessionTurnPage, TenantContext } from "../context.js";
 import type { SessionParse, SessionStore } from "../interfaces.js";
-import { firstUnheld } from "../identity-proposal.js";
+import { firstUnheld, pathIdentity } from "../identity-proposal.js";
 import { withoutNulBytes } from "../nul-bytes.js";
 import { scopeCollidingIds, separateRepeatedIds } from "../turn-identity.js";
 import { copy, key, type MemoryTables } from "./tables.js";
@@ -43,6 +43,21 @@ export class MemorySessionStore implements SessionStore {
     const identityKey = key(context.tenantId, `${identity.sourceTool}:${identity.nativeSessionId}`);
     const existing = this.tables.sessionIdentities.get(identityKey);
     if (existing) return existing;
+    const path = pathIdentity(identity.nativeSessionId);
+    if (path) {
+      const prefix = key(context.tenantId, identity.sourceTool + ":");
+      const masked = this.tables.sessionIdentities.get(prefix + path.masked);
+      if (masked) return masked;
+      if (path.masked === identity.nativeSessionId) {
+        for (const [other, sessionId] of this.tables.sessionIdentities) {
+          if (other.startsWith(prefix + path.prefix) && pathIdentity(other.slice(prefix.length))?.masked === path.masked) {
+            this.tables.sessionIdentities.delete(other);
+            this.tables.sessionIdentities.set(identityKey, sessionId);
+            return sessionId;
+          }
+        }
+      }
+    }
     const held = new Set<string>();
     for (const [entryKey, sessionId] of this.tables.sessionIdentities) {
       if (entryKey.startsWith(key(context.tenantId, ""))) held.add(sessionId);

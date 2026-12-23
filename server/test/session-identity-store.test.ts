@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { DataSource } from "typeorm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ArchiveStore, RawArtifactRecord, TenantContext } from "../src/archive-store.js";
@@ -46,6 +47,23 @@ for (const implementation of implementations) {
   }
 
   suite(`session identity: ${implementation.name}`, () => {
+    it("retains a machine-scoped session when its folder mask changes in either direction", async () => {
+      const store = implementation.create();
+      const resolve = (machine: string, path: string, proposal: string) => store.resolveSessionIdentity(context, {
+        sourceTool: "antigravity-cli", sourceVersion: "v1", nativeSessionId: "path:" + machine + ":" + path,
+      }, proposal);
+      const parent = "/scratch/history/example";
+      const file = "/transcript.jsonl";
+      const hidden = "/home/[REDACTED_USER]/" + createHash("sha256").update(parent).digest("hex") + file;
+      const original = await resolve(id("100"), parent + file, id("101"));
+      expect(await resolve(id("100"), hidden, id("102"))).toBe(original);
+      expect(await resolve(id("100"), parent + file, id("103"))).toBe(original);
+      expect(await resolve(id("100"), parent + "-other" + file, id("104"))).not.toBe(original);
+      const second = await resolve(id("200"), hidden, id("201"));
+      expect(second).not.toBe(original);
+      expect(await resolve(id("200"), parent + file, id("202"))).toBe(second);
+    });
+
     it("never hands a new identity a session another identity holds", async () => {
       const store = implementation.create();
       const parent = { sourceTool: "claude-code", sourceVersion: "v1", nativeSessionId: `parent-${implementation.name}` };

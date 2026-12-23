@@ -1,10 +1,10 @@
-import { In, type EntityManager } from "typeorm";
+import { In, Like, type EntityManager } from "typeorm";
 import type { Visibility } from "../../../libs/canonical/src/generated.js";
 import { ContentBlockEntity, SessionEntity, SessionIdentityEntity, TurnEntity } from "../../entities.js";
 import { uuidV7 } from "../../ids.js";
 import type { ArchivedSession, SessionFacetCounts, SessionFilter, SessionHeader, SessionHeaderPage, SessionPage, SessionTurnPage, TenantContext } from "../context.js";
 import type { SessionParse, SessionStore } from "../interfaces.js";
-import { firstUnheld, proposalList } from "../identity-proposal.js";
+import { firstUnheld, pathIdentity, proposalList } from "../identity-proposal.js";
 import { withoutNulBytes } from "../nul-bytes.js";
 import { scopeCollidingIds, separateRepeatedIds } from "../turn-identity.js";
 import { assembleSession } from "./assemble.js";
@@ -100,7 +100,27 @@ export class PostgresSessionStore implements SessionStore {
         sourceTool: identity.sourceTool,
         nativeSessionId: identity.nativeSessionId,
       };
-      const existing = await repository.findOneBy(lookup);
+      const path = pathIdentity(identity.nativeSessionId);
+      if (path) {
+        // Serialize a simultaneous masked and unmasked first import under one key.
+        await manager.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+          [JSON.stringify([context.tenantId, identity.sourceTool, path.masked])]);
+      }
+      let existing = await repository.findOneBy(lookup);
+      if (!existing && path) {
+        if (path.masked !== identity.nativeSessionId) {
+          existing = await repository.findOneBy({ ...lookup, nativeSessionId: path.masked });
+        } else {
+          // A mask cannot be reversed. Only inspect fallback keys from this
+          // machine and tool, and require the complete verified path.
+          const prior = await repository.find({
+            select: { id: true, sessionId: true, nativeSessionId: true, sourceVersion: true },
+            where: { ...lookup, nativeSessionId: Like(path.prefix + "%") },
+          });
+          existing = prior.find((row) => pathIdentity(row.nativeSessionId)?.masked === path.masked) ?? null;
+          if (existing) await repository.update({ id: existing.id }, { nativeSessionId: path.masked });
+        }
+      }
       if (existing) {
         if (existing.sourceVersion !== identity.sourceVersion) {
           await repository.update({ id: existing.id }, { sourceVersion: identity.sourceVersion });

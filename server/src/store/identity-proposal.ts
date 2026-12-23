@@ -1,3 +1,4 @@
+import { maskedSourcePath } from "./records.js";
 import { uuidV7 } from "../ids.js";
 
 /** The proposals in the order they were offered, a single one included. */
@@ -19,4 +20,16 @@ export function proposalList(proposed: string | readonly string[]): readonly str
  */
 export function firstUnheld(proposed: string | readonly string[], held: ReadonlySet<string>): string {
   return proposalList(proposed).find((sessionId) => !held.has(sessionId)) ?? uuidV7();
+}
+
+/** Only machine-scoped fallback identities can use the path mask. A provider's
+ * opaque native id and a file uploaded without a machine stay untouched. */
+export function pathIdentity(native: string): { prefix: string; masked: string } | null {
+  const match = /^(path:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}:)(.+)$/iu.exec(native);
+  if (!match) return null;
+  const [, prefix, path] = match;
+  if (!prefix || !path) return null;
+  if (/^\/home\/\[REDACTED_USER\]\/[a-f0-9]{64}\/[^/]+$/u.test(path)) return { prefix, masked: native };
+  const mask = maskedSourcePath(path);
+  return mask ? { prefix, masked: prefix + mask } : null;
 }
