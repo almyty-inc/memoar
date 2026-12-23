@@ -1,3 +1,4 @@
+import { SettingsService } from "../src/settings.js";
 import { createHash, randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import type { DataSource } from "typeorm";
@@ -164,6 +165,7 @@ suite("ingest", () => {
   }, 120_000);
 
   it("does not spend a round trip per redaction finding", async () => {
+    await new SettingsService(store).update(CONTEXT, { redaction: { secretScan: true } });
     // Every finding was written with its own insert, so an artifact holding a
     // credential on many lines cost one round trip each — a shape that scales
     // with how leaky a transcript is rather than with how large it is.

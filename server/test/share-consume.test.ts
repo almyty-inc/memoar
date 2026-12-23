@@ -1,3 +1,4 @@
+import { SettingsService } from "../src/settings.js";
 import { describe, expect, it } from "vitest";
 import type { TenantContext } from "../src/archive-store.js";
 import { SharingService } from "../src/curation.js";
@@ -17,6 +18,7 @@ const consumer: TenantContext = {
 const SECRET = LIVE_KEY_FIXTURE;
 
 async function sharedLink(store: DevArchiveStore, permission: "viewer" | "importer"): Promise<{ sharing: SharingService; token: string }> {
+  await new SettingsService(store).update(TEST_CONTEXT, { redaction: { secretScan: true } });
   const session = structuredClone(TEST_SESSION);
   session.turns[0]!.blocks[0]!.text = `deploy with ${SECRET} now`;
   await store.saveSession(TEST_CONTEXT, session);

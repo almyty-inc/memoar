@@ -50,14 +50,14 @@ export function ShareReviewModal({ open, approved, error, sessionId, onApprove, 
   return (
     <Modal
       open={open}
-      title={approved ? 'Share this session' : checking ? 'Checking for secrets' : 'Check before sharing'}
-      {...(approved || checking ? {} : { description: 'These are masked for anyone you share with. They see [REDACTED] in their place.' })}
+      title={approved ? 'Share this session' : checking ? 'Loading findings' : 'Check before sharing'}
+      {...(approved || checking ? {} : { description: 'Review these matches and check your masking rules before sharing.' })}
       onClose={onClose}
     >
       {!approved ? (
         <>
           <div className="modal-body">
-            {checking ? <p className="meta" aria-live="polite">Reading what the secret scan found</p> : null}
+            {checking ? <p className="meta" aria-live="polite">Loading saved findings</p> : null}
             {findings && findings.length > 0 ? (
               <>
                 <p><strong>{plural(findings.length, 'finding')} in this session</strong></p>
@@ -83,7 +83,7 @@ export function ShareReviewModal({ open, approved, error, sessionId, onApprove, 
       ) : (
         <>
           <div className="modal-body">
-            {clean ? <p className="meta">Nothing sensitive found.</p> : null}
+            {clean ? <p className="meta">No findings recorded. Check for private details before sharing.</p> : null}
             {error ? <p role="alert" className="error-note">{error}</p> : null}
             <div className="choice-list" role="radiogroup" aria-label="Who can see it">
               <label className="choice">

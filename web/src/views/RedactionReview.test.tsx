@@ -130,7 +130,7 @@ describe('redaction review before sharing', () => {
     renderDetail();
     await userEvent.click(screen.getByRole('button', { name: /Share/ }));
 
-    expect(await screen.findByText('Nothing sensitive found.')).toBeInTheDocument();
+    expect(await screen.findByText('No findings recorded. Check for private details before sharing.')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Share this session' })).toBeInTheDocument();
     expect(screen.queryByText(/Approve/u)).not.toBeInTheDocument();
     expect(review).toHaveBeenCalledWith(SESSION_ID);

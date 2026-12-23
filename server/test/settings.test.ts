@@ -21,19 +21,22 @@ describe("tenant settings", () => {
 
     const defaults = await service.get(TEST_CONTEXT);
     expect(defaults).toMatchObject({
-      redaction: { secretScan: true, pathScan: false, emailScan: false, customPatterns: [] },
+      redaction: { secretScan: false, pathScan: false, emailScan: false, customPatterns: [] },
       retention: { policy: "indefinite", exemptCollected: true },
       updatedAt: null,
     });
 
     const updated = await service.update(TEST_CONTEXT, { retention: { policy: "days", days: 30 } });
     expect(updated.retention).toEqual({ policy: "days", days: 30, exemptCollected: true });
-    expect(updated.redaction.secretScan).toBe(true);
+    expect(updated.redaction.secretScan).toBe(false);
+    const optedIn = await service.update(TEST_CONTEXT, { redaction: { secretScan: true } });
+    expect(optedIn.redaction).toEqual({ ...defaults.redaction, secretScan: true });
     expect(updated.updatedAt).not.toBeNull();
     expect((await service.get(TEST_CONTEXT)).retention.days).toBe(30);
 
     const patterns = await service.update(TEST_CONTEXT, { redaction: { customPatterns: ["ACME_[A-Z0-9]{24}"] } });
     expect(patterns.redaction.customPatterns).toEqual(["ACME_[A-Z0-9]{24}"]);
+    expect(patterns.redaction.secretScan).toBe(true);
     expect(patterns.retention.days).toBe(30);
 
     await expect(service.update(TEST_CONTEXT, { retention: { policy: "days", days: 0 } })).rejects.toMatchObject({ response: { code: "invalid_settings" } });

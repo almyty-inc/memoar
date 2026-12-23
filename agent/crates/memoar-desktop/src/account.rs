@@ -56,18 +56,8 @@ pub fn validate(endpoint: &str, credentials: &Credentials) -> Result<(), Failure
 
 /// What a first-time sign-in from the window asks for.
 ///
-/// Secret masking is on. This is the path somebody who does not use a terminal
-/// takes, and redaction cannot be applied backwards: whatever goes up unmasked
-/// is in the archive, and turning the setting on afterwards does nothing for it.
-/// A stray `[REDACTED]` in an archived transcript costs a little legibility, a
-/// leaked key costs a rotation at best, so the default is the one whose mistake
-/// is cheap.
-///
-/// Email addresses and home paths stay off. Those are ordinarily part of what
-/// makes a transcript readable later.
-///
-/// This is a default, not a decision: the toggles are in the window, and
-/// `set_redaction` writes whatever the reader chooses.
+/// A new profile starts with all masks off. The CLI preserves existing
+/// choices on subsequent sign-ins.
 pub(crate) fn login_args(endpoint: &str, credentials: &Credentials) -> LoginArgs {
     let (email, password, token) = match credentials {
         Credentials::Password { email, password } => {
@@ -90,7 +80,7 @@ pub(crate) fn login_args(endpoint: &str, credentials: &Credentials) -> LoginArgs
         password,
         token,
         machine_id: None,
-        redact_secrets: true,
+        redact_secrets: false,
         redact_email_addresses: false,
         redact_home_paths: false,
         // The app captures on its own schedule, so it never installs the CLI's

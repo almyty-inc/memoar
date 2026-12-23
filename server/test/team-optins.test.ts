@@ -1,3 +1,4 @@
+import { SettingsService } from "../src/settings.js";
 import { ConflictException } from "@nestjs/common";
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
@@ -104,6 +105,7 @@ describe("standing consent to share into a team", () => {
   it("never auto-widens a capture the secret scanner found something in", async () => {
     const fix = await fixture();
     await fix.workspace.enrol(alice, fix.teamId, {});
+    await new SettingsService(fix.store).update(alice, { redaction: { secretScan: true } });
     const leaky = await fix.capture(alice, `here is the key ${LIVE_KEY} sorry`, "s-findings");
     const session = (await fix.store.getSession(alice, leaky))!;
 

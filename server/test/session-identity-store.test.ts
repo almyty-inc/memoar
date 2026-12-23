@@ -64,6 +64,22 @@ for (const implementation of implementations) {
       expect(await resolve(id("200"), parent + file, id("202"))).toBe(second);
     });
 
+    it("reads a retained owner link with the surviving session's turns and tenant scope", async () => {
+      const store = implementation.create();
+      const session = { ...structuredClone(TEST_SESSION), id: id("321") };
+      await store.saveSession(context, session);
+      const old = id("322");
+      await store.resolveSessionIdentity(context, {
+        sourceTool: "memoar-session-link", sourceVersion: "v1", nativeSessionId: old,
+      }, session.id);
+      const page = await store.getSessionPage(context, old, 0, 25);
+      expect(page?.header.id).toBe(session.id);
+      expect(page?.turns.length).toBe(session.turns.length);
+      expect(await store.getSessionPage({ ...context, tenantId: id("323") }, old, 0, 25)).toBeNull();
+      expect(await store.deleteSession(context, old)).toBe(false);
+      expect(await store.getSession(context, session.id)).not.toBeNull();
+    });
+
     it("never hands a new identity a session another identity holds", async () => {
       const store = implementation.create();
       const parent = { sourceTool: "claude-code", sourceVersion: "v1", nativeSessionId: `parent-${implementation.name}` };

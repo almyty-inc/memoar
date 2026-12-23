@@ -345,7 +345,7 @@ test.describe('Memoar live Compose browser acceptance', () => {
     expect((await findingsRead).ok()).toBeTruthy();
     expect((await firstReview).ok()).toBeTruthy();
     const dialog = page.getByRole('dialog', { name: 'Share this session' });
-    await expect(dialog).toContainText('Nothing sensitive found.');
+    await expect(dialog).toContainText('No findings recorded. Check for private details before sharing.');
     const audience = dialog.getByRole('radiogroup', { name: 'Who can see it' });
     await expect(audience.getByRole('radio', { name: /Anyone with the link/ })).toBeChecked();
     await expect(audience.getByRole('radio', { name: /Only people I invite/ })).toBeVisible();

@@ -380,3 +380,31 @@ fn stronger_path_mask_redeclares_unchanged_files_once_and_never_weakens_masks() 
     fs::write(&file, "changed on disk").unwrap();
     assert!(!queue.refresh_masked_file("fixture", &file, masks).unwrap());
 }
+
+#[test]
+fn turning_off_path_masking_only_affects_future_captures() {
+    let dir = tempfile::tempdir().unwrap();
+    let queue = OfflineQueue::open(&dir.path().join("queue.sqlite3")).unwrap();
+    let path = dir.path().join("session.jsonl");
+    fs::write(&path, "{}\n").unwrap();
+    let before = RedactionConfig {
+        home_paths: true,
+        ..Default::default()
+    };
+    let after = RedactionConfig::disabled();
+    let row = queue
+        .enqueue_with_redaction("codex", &path, before)
+        .unwrap();
+    queue.mark_synced(&row.sha256, &row.source_path).unwrap();
+    assert!(
+        queue
+            .already_queued(&path, &fs::metadata(&path).unwrap(), after)
+            .unwrap()
+    );
+    fs::write(&path, "{}\n{}\n").unwrap();
+    assert!(
+        !queue
+            .already_queued(&path, &fs::metadata(&path).unwrap(), after)
+            .unwrap()
+    );
+}

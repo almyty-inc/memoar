@@ -1,3 +1,4 @@
+import { SettingsService } from "../src/settings.js";
 import type { HttpException } from "@nestjs/common";
 import { beforeEach, describe, expect, it } from "vitest";
 import { DevArchiveStore } from "../src/dev-archive-store.js";
@@ -14,6 +15,7 @@ let conversions: MemoryConversionService;
 
 beforeEach(async () => {
   store = new DevArchiveStore();
+  await new SettingsService(store).update(TEST_CONTEXT, { redaction: { secretScan: true } });
   memory = new MemoryService(store);
   conversions = new MemoryConversionService(store);
   await seedMachine(store, TEST_CONTEXT, MACHINE, "conversion-suite");

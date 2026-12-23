@@ -195,14 +195,16 @@ export function projectOf(workspace: string): Project {
 /** The project's name with its context, for one line: "memoar", "memoar / web". */
 export function projectName(workspace: string): string {
   const project = projectOf(workspace);
-  return project.context ? `${project.name} / ${project.context}` : project.name;
+  return displayFolder(project.context ? `${project.name} / ${project.context}` : project.name);
 }
 
 /** A previously masked home still has its original relative folder names.
  * Keep raw paths as keys for filtering, routing and edits. */
 export function displayFolder(path: string): string {
   return path.replaceAll(/\/(?:home|Users)\/\[REDACTED_USER\](?=\/|\)|$)/gu, '~')
-    .replaceAll(/(?:[A-Za-z]:)?\\Users\\\[REDACTED_USER\](?=\\|\)|$)/gu, '~');
+    .replaceAll(/(?:[A-Za-z]:)?\\Users\\\[REDACTED_USER\](?=\\|\)|$)/gu, '~')
+    .replaceAll(/\[REDACTED_USER\]/gu, '~')
+    .replaceAll(/\[REDACTED_(?:PROJECT|FOLDER)\]/gu, '…');
 }
 
 /** The full path for a tooltip, or "No project" in place of the placeholder. */

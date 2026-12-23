@@ -9,19 +9,15 @@ fn password() -> Credentials {
     }
 }
 
-/// A first sign-in from the window used to ask for no masking at all, and
-/// redaction does not reach backwards. This asserts the arguments the app
-/// builds, so the default cannot be flipped back by an edit that leaves the
-/// window looking the same.
 #[test]
-fn a_first_sign_in_masks_secrets_and_nothing_else() {
+fn first_sign_in_matches_the_cli_with_all_masks_off() {
     let args = login_args(" https://archive.example/v1 ", &password());
 
     assert_eq!(args.endpoint.as_deref(), Some("https://archive.example/v1"));
     assert_eq!(args.email.as_deref(), Some("person@example.com"));
     assert_eq!(args.password.as_deref(), Some("hunter2"));
     assert!(args.token.is_none());
-    assert!(args.redact_secrets);
+    assert!(!args.redact_secrets);
     assert!(!args.redact_email_addresses);
     assert!(!args.redact_home_paths);
 }
@@ -35,7 +31,7 @@ fn an_api_key_signs_in_as_login_token_does() {
 
     assert_eq!(args.token.as_deref(), Some("memoar_key"));
     assert!(args.email.is_none() && args.password.is_none());
-    assert!(args.redact_secrets);
+    assert!(!args.redact_secrets);
 }
 
 #[test]
@@ -47,7 +43,7 @@ fn the_browser_signs_in_as_login_web_does() {
 
     assert!(args.web && !args.no_browser);
     assert!(args.email.is_none() && args.password.is_none() && args.token.is_none());
-    assert!(args.redact_secrets);
+    assert!(!args.redact_secrets);
     assert!(
         validate(
             "https://archive.example/v1",

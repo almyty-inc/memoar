@@ -33,3 +33,7 @@ export function pathIdentity(native: string): { prefix: string; masked: string }
   const mask = maskedSourcePath(path);
   return mask ? { prefix, masked: prefix + mask } : null;
 }
+
+/** Reserved for old owner links retained after an explicitly verified merge.
+ * These rows never represent an uploaded provider. Follow once on reads only. */
+export const SESSION_LINK = "memoar-session-link";

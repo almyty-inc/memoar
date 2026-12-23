@@ -1,4 +1,4 @@
-import { NO_PROJECT_KEY, projectOf, readableFolder } from './projects';
+import { displayFolder, NO_PROJECT_KEY, projectOf, readableFolder } from './projects';
 
 /** One folder's sessions, as the archive counts them. */
 export interface ProjectPathStats {
@@ -114,7 +114,7 @@ export function projectOptions(projects: readonly Pick<ProjectSummary, 'key' | '
     .map((project) => {
       const parent = project.key.split('/').filter(Boolean).at(-2);
       const label = (seen.get(project.name) ?? 0) > 1 && parent ? `${project.name} (${parent})` : project.name;
-      return { value: project.key, label, ...(counted ? { count: project.sessions } : {}) };
+      return { value: project.key, label: displayFolder(label), ...(counted ? { count: project.sessions } : {}) };
     })
     .sort((left, right) => left.label.localeCompare(right.label, undefined, { sensitivity: 'base' }));
 }

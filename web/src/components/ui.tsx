@@ -54,10 +54,10 @@ export function Badge({ className, ...props }: HTMLAttributes<HTMLSpanElement>) 
  * the title says what follows from it.
  */
 const REDACTION: Record<RedactionStatus, { label: string; title: string; tone?: string }> = {
-  clear: { label: 'Scan clear', title: 'The secret scan matched nothing.' },
+  clear: { label: 'No findings', title: 'No findings recorded. Scanning may be off.' },
   findings: {
     label: 'Possible secrets',
-    title: 'The secret scan matched something. It is masked in anything you share, and you confirm the mask before sharing.',
+    title: 'Review the recorded matches and your masking rules before sharing.',
     tone: 'text-warning',
   },
   reviewed: { label: 'Mask reviewed', title: 'Someone confirmed the redaction mask.' },

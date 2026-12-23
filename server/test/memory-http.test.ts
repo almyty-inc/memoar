@@ -139,6 +139,7 @@ describe("memory documents over HTTP", () => {
     performable, be about one version of the file, and refuse everything else.
   */
   it("lets a person review what the scanner found, for the version they read", async () => {
+    expect((await api.request("PUT", "/settings", { body: { redaction: { secretScan: true } } })).status).toBe(200);
     const path = "/workspace/memoar/SECRETS.md";
     const leaky = "The staging key is sk_live_0123456789abcdefghij.";
     const created = await api.request("POST", "/memory", { body: capture(leaky, { path }) });

@@ -45,6 +45,7 @@ describe("public session pages", () => {
 
   beforeAll(async () => {
     api = await startTestApi();
+    expect((await api.request("PUT", "/settings", { body: { redaction: { secretScan: true } } })).status).toBe(200);
     await api.app.get<ArchiveStore>(ARCHIVE_STORE).saveSession(api.context, session(api.context.userId));
   });
   afterAll(async () => { await api.close(); });

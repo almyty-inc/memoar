@@ -440,7 +440,8 @@ The plan reads file metadata and the first few kilobytes of a file where it
 needs the workspace. It queues nothing, uploads nothing and writes nothing to
 the data directory.
 
-For a one-time backfill of just Claude Code and Codex, choose the masks in
+New profiles start with all three masks off. A later sign-in keeps your choices.
+Before uploading transcripts that may contain credentials, choose the masks in
 **Settings → Privacy** or use the CLI. Each switch accepts `true` or `false`
 independently. The same settings apply to local sessions and connected chat
 accounts. Home path masking replaces the parent directory in upload headers

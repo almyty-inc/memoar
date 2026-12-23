@@ -1,3 +1,4 @@
+import { SettingsService } from "../src/settings.js";
 import { describe, expect, it } from "vitest";
 import type { TenantContext } from "../src/archive-store.js";
 import { SharingService } from "../src/curation.js";
@@ -65,6 +66,7 @@ describe("direct transfer", () => {
 
   it("snapshots resolved masks on review completion and strips secrets plus raw tool payloads from the copy", async () => {
     const store = new DevArchiveStore();
+    await new SettingsService(store).update(sender, { redaction: { secretScan: true } });
     const secret = LIVE_KEY_FIXTURE;
     const session = structuredClone(TEST_SESSION);
     session.id = "0191cafe-0000-7000-8000-0000000000d1";

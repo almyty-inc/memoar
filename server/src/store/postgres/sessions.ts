@@ -4,7 +4,7 @@ import { ContentBlockEntity, SessionEntity, SessionIdentityEntity, TurnEntity } 
 import { uuidV7 } from "../../ids.js";
 import type { ArchivedSession, SessionFacetCounts, SessionFilter, SessionHeader, SessionHeaderPage, SessionPage, SessionTurnPage, TenantContext } from "../context.js";
 import type { SessionParse, SessionStore } from "../interfaces.js";
-import { firstUnheld, pathIdentity, proposalList } from "../identity-proposal.js";
+import { firstUnheld, pathIdentity, proposalList, SESSION_LINK } from "../identity-proposal.js";
 import { withoutNulBytes } from "../nul-bytes.js";
 import { scopeCollidingIds, separateRepeatedIds } from "../turn-identity.js";
 import { assembleSession } from "./assemble.js";
@@ -193,17 +193,25 @@ export class PostgresSessionStore implements SessionStore {
 
   async getSessionPage(context: TenantContext, sessionId: string, offset: number, limit: number): Promise<SessionTurnPage | null> {
     return this.runner.inTenant(context, async (manager) => {
-      const row = await manager.getRepository(SessionEntity).findOneBy({ id: sessionId, tenantId: context.tenantId });
-      if (!row) return null;
+      const sessions = manager.getRepository(SessionEntity);
+      let row = await sessions.findOneBy({ id: sessionId, tenantId: context.tenantId });
+      if (!row) {
+        const link = await manager.getRepository(SessionIdentityEntity).findOneBy({
+          tenantId: context.tenantId, sourceTool: SESSION_LINK, nativeSessionId: sessionId,
+        });
+        if (!link) return null;
+        row = await sessions.findOneBy({ id: link.sessionId, tenantId: context.tenantId });
+        if (!row) return null;
+      }
       const [header] = await sessionHeaders(manager, context, [row]);
       const turns = await manager.getRepository(TurnEntity).find({
-        where: { tenantId: context.tenantId, sessionId },
+        where: { tenantId: context.tenantId, sessionId: row.id },
         order: { ordinal: "ASC" },
         skip: offset,
         take: limit,
       });
       const blocks = turns.length === 0 ? [] : await manager.getRepository(ContentBlockEntity).find({
-        where: { tenantId: context.tenantId, sessionId, turnId: In(turns.map((turn) => turn.id)) },
+        where: { tenantId: context.tenantId, sessionId: row.id, turnId: In(turns.map((turn) => turn.id)) },
         order: { ordinal: "ASC" },
       });
       const blocksByTurn = new Map<string, typeof blocks>();

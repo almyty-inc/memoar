@@ -187,7 +187,9 @@ impl OfflineQueue {
     }
 
     /// Whether this file, at this size and modification time, was already
-    /// queued under the same redaction settings. Answered from a `stat`, so an
+    /// queued with these settings. Turning off path masking applies to new
+    /// captures. Avoid resending previously acknowledged history just to
+    /// expose paths. Answered from a `stat`, so an
     /// unchanged store is not read and hashed again on every sync.
     pub(crate) fn already_queued(
         &self,
@@ -200,13 +202,17 @@ impl OfflineQueue {
             .query_row(
                 "SELECT 1 FROM artifacts
                  WHERE source_path = ?1 AND modified_at = ?2 AND source_size = ?3
-                   AND redaction_key = ?4
+                   AND (redaction_key = ?4 OR (status = 'synced' AND redaction_key = ?5))
                  LIMIT 1",
                 params![
                     path.to_string_lossy(),
                     modified_at(metadata),
                     metadata.len() as i64,
-                    redaction_key(redaction)
+                    redaction_key(redaction),
+                    redaction_key(RedactionConfig {
+                        home_paths: true,
+                        ..redaction
+                    })
                 ],
                 |row| row.get(0),
             )

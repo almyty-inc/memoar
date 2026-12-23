@@ -199,10 +199,19 @@ fn desktop_owns_scheduling_and_an_explicit_backfill_is_never_swallowed() {
         sync(&scoped, true, &paths).unwrap_err().code,
         "MEMOAR_LOCKED"
     );
+    // Concurrent tests may fork between drop and exec. Their inherited
+    // descriptors keep a released lock alive briefly on macOS.
+    let wait_for_owner = |owner| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while crate::lock::capture_owner(&paths) != owner {
+            assert!(std::time::Instant::now() < deadline, "owner did not change");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    };
     drop(desktop);
-    assert_eq!(crate::lock::capture_owner(&paths), Some("cli"));
+    wait_for_owner(Some("cli"));
     drop(running);
-    assert_eq!(crate::lock::capture_owner(&paths), None);
+    wait_for_owner(None);
 }
 
 #[test]

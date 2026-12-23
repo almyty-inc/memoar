@@ -13,7 +13,7 @@ export function RedactionTab({ settings, settingsError, saving, newPattern, setN
   return (
     <section className="settings-section">
       <header>
-        <div><h2>Redaction rules</h2><p>Review archived content before sharing. To keep your own folders visible on new uploads, turn off Home directory paths in the desktop app under Settings → Privacy.</p></div>
+        <div><h2>Redaction rules</h2><p>New accounts start with all rules off. Choose what to flag in the archive and mask when sharing. For masking before upload, use Desktop → Settings → Privacy or the CLI.</p></div>
         <Badge>{settings ? `${settings.redaction.customPatterns.length} custom ${settings.redaction.customPatterns.length === 1 ? 'pattern' : 'patterns'}` : ''}</Badge>
       </header>
       {settingsError ? <p role="alert" className="error-note">{settingsError}</p> : null}

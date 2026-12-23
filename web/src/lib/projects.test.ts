@@ -18,6 +18,14 @@ describe('the dev archive’s folders', () => {
     expect(projectPath('/Users/example/workspace/demo')).toBe('/Users/example/workspace/demo');
   });
 
+  it('keeps masked labels out of the project picker without rewriting its values', () => {
+    const key = '/home/[REDACTED_USER]/workspace/demo';
+    const [option] = projectOptions([{ key, name: 'demo (' + key + ')', hidden: false, sessions: 1 }], false);
+    expect(option?.value).toBe(key);
+    expect(option?.label).toBe('demo (~/workspace/demo)');
+    expect(projectName('/work/[REDACTED_FOLDER]')).not.toContain('REDACTED');
+  });
+
   it('names a plain folder after itself', () => {
     expect(projectOf('/workspace/session-1')).toMatchObject({ key: '/workspace/session-1', name: 'session-1' });
     expect(projectOf('/workspace/session-1').context).toBeUndefined();

@@ -1,7 +1,6 @@
 //! Privacy: what is masked before upload, as `memoar redaction` sets it.
 //!
-//! A first sign-in masks secrets only, and nobody should have to edit
-//! `config.json` to choose otherwise.
+//! Each mask is opt-in. The CLI and the window read the same profile.
 
 use nsh_core::ui::FontWeight;
 use nsh_core::ui::prelude::*;
@@ -16,7 +15,7 @@ pub(super) fn page(ctl: Controller) -> impl IntoElement {
     frame(
         ctl,
         "Privacy",
-        "Masks apply to new captures, including chat imports and uploaded file paths. Local originals stay on this computer. Changing a mask does not erase older uploads.",
+        "Choose what to hide before upload. All three are off on new profiles. Changes apply to future captures.",
         view().child(masks(ctl)).child(maybe(12.0, move || {
             ctl.notice.get().map(|notice| note(move || notice.clone()))
         })),

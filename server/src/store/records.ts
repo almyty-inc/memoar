@@ -237,7 +237,7 @@ export interface TenantSettingsRecord {
 }
 
 export const DEFAULT_TENANT_SETTINGS: TenantSettingsRecord = {
-  redaction: { secretScan: true, pathScan: false, emailScan: false, customPatterns: [] },
+  redaction: { secretScan: false, pathScan: false, emailScan: false, customPatterns: [] },
   retention: { policy: "indefinite", exemptCollected: true },
   updatedAt: null,
 };

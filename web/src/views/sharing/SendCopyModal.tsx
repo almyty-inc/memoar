@@ -31,7 +31,7 @@ export function SendCopyModal({ open, sessions, busy, onClose, onSubmit }: {
           </select>
         </label>
         <p className="meta">
-          {findings === null ? 'Checking the session for secrets' : findings.length ? `${plural(findings.length, 'finding')} will be masked in their copy.` : 'Nothing sensitive found.'}
+          {findings === null ? 'Loading findings' : findings.length ? `${plural(findings.length, 'finding')} will be masked in their copy.` : 'No findings recorded. Check for private details before sharing.'}
         </p>
         <label className="field-label">Their memoar email
           <input type="email" value={recipientEmail} placeholder="teammate@example.com" onChange={(event) => setRecipientEmail(event.target.value)} />

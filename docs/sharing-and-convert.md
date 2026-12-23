@@ -4,6 +4,8 @@ Sharing changes visibility. Conversion changes representation. Neither operation
 
 ## Share a session
 
+New accounts start with automatic masking off. Enable credentials, email addresses, local paths or custom patterns in the web settings before sharing. A session with no findings can still contain private information. Check the preview. Desktop and CLI privacy settings separately control what leaves your computer at capture time.
+
 1. Open the session and start a redaction review.
 2. Inspect every finding and the exact content that will leave the private scope.
 3. Select anything else that must not leave, which stores a `redaction_mask` annotation naming the block and the range within its text.

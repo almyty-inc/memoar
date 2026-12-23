@@ -2,7 +2,7 @@
 import type { Visibility } from "../../../libs/canonical/src/generated.js";
 import type { ArchivedSession, SessionFacetCounts, SessionFilter, SessionHeader, SessionHeaderPage, SessionPage, SessionTurnPage, TenantContext } from "../context.js";
 import type { SessionParse, SessionStore } from "../interfaces.js";
-import { firstUnheld, pathIdentity } from "../identity-proposal.js";
+import { firstUnheld, pathIdentity, SESSION_LINK } from "../identity-proposal.js";
 import { withoutNulBytes } from "../nul-bytes.js";
 import { scopeCollidingIds, separateRepeatedIds } from "../turn-identity.js";
 import { copy, key, type MemoryTables } from "./tables.js";
@@ -147,7 +147,8 @@ export class MemorySessionStore implements SessionStore {
   }
 
   async getSessionPage(context: TenantContext, sessionId: string, offset: number, limit: number): Promise<SessionTurnPage | null> {
-    const session = await this.getSession(context, sessionId);
+    const linked = this.tables.sessionIdentities.get(key(context.tenantId, SESSION_LINK + ":" + sessionId));
+    const session = await this.getSession(context, sessionId) ?? (linked ? await this.getSession(context, linked) : null);
     return session ? { header: headerOf(session), turns: session.turns.slice(offset, offset + limit) } : null;
   }
 
