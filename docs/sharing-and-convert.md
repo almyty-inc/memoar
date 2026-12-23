@@ -30,6 +30,8 @@ A direct transfer names a recipient account. The recipient must accept it. Accep
 
 Memoar writes native bundles for Claude Code, Codex, and Antigravity CLI. The conversion report lists every exact mapping, degraded block, and unavailable artifact. The local capture agent materializes the bundle into the target store and prints its resume command.
 
+Under **Open on**, select the destination computer. If the original folder was masked or the session came from a web chat, enter the absolute project folder on that computer. The archive receives this path to prepare the session. Choose **Start native conversion** and keep the session open until delivery is queued. Enable **Continue here** in the desktop app or run `memoar listen` on that computer. Once it receives the session, use the displayed command from the project folder.
+
 For OpenCode 2, select OpenCode under **New chat in** and choose **Download OpenCode JSON**. Run `opencode session import ~/Downloads/memoar-opencode.json` in the destination project, adjusting the filename if necessary. The file carries visible chat messages. The destination chooses its own model. Files, tool calls and private reasoning stay out of the import.
 
 ## Carry messages into a new chat
@@ -37,3 +39,7 @@ For OpenCode 2, select OpenCode under **New chat in** and choose **Download Open
 In **Continue in another agent**, choose the destination under **New chat in**. Copy the messages or download Markdown. Review the text before pasting it into a new conversation. The export includes user and assistant messages and omits tool output, private reasoning and file contents. A long conversation may exceed the destination's context limit.
 
 The links to ChatGPT, Claude, Grok and Mistral open the site without sending it your conversation. Chat account sync is available for ChatGPT and Claude only.
+
+## Find attachments
+
+Open **Files** above the transcript to see attachments in the loaded messages. When the source includes document text, preview it or save a plain-text extract. An extract can differ from the original because of masking or formatting. When the archive has only a reference, use **Open original chat** if available. A reference cannot restore a missing file.

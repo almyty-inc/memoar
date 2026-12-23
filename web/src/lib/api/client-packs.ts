@@ -20,16 +20,23 @@ export class PacksApi extends SessionsApi {
     });
   }
 
-  requestConversion(sessionId: string, target: ConversionJob['target']): Promise<ConversionJob> {
+  requestConversion(sessionId: string, target: ConversionJob['target'], workspacePath?: string): Promise<ConversionJob> {
     return this.request<ConversionJob>('/convert', {
       method: 'POST',
-      body: JSON.stringify({ sessionId, target, fallback: 'injection' }),
+      body: JSON.stringify({ sessionId, target, fallback: 'fail', workspacePath }),
     });
   }
 
   /** A conversion is queued, not performed, when the request returns. */
   getConversion(jobId: string): Promise<ConversionJob> {
     return this.request<ConversionJob>(`/convert/${jobId}`);
+  }
+
+  async materializeConversion(jobId: string, machineId: string): Promise<void> {
+    await this.request<unknown>(`/convert/${encodeURIComponent(jobId)}/materialize`, {
+      method: 'POST',
+      body: JSON.stringify({ machineId }),
+    });
   }
 
   async importArtifact(file: File, source: ImportSource, machineId: string, onProgress: (progress: ImportProgress) => void): Promise<SessionSummary> {

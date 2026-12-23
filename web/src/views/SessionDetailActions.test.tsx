@@ -3,7 +3,10 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { memoarApi } from '../lib/api';
 import type { SessionDetailData } from '../lib/types';
+import { mapSessionDetail } from '../lib/api/mappers';
+import { SessionFiles } from './session-detail/SessionFiles';
 import { SessionDetailView } from './SessionDetail';
+import { SessionPane } from './SessionPane';
 
 function detail(): SessionDetailData {
   return {
@@ -23,10 +26,10 @@ function detail(): SessionDetailData {
   };
 }
 
-function view() {
+function view(data = detail()) {
   return (
     <SessionDetailView
-      detail={detail()}
+      detail={data}
       collections={[]}
       machines={[]}
       onBack={vi.fn()}
@@ -91,5 +94,124 @@ describe('a hidden thinking block', () => {
     await user.click(screen.getByRole('button', { name: /Thinking hidden/u }));
 
     expect(screen.getByText('Weighing two parsers')).toBeInTheDocument();
+  });
+});
+
+describe('files in an archived session', () => {
+  it('distinguishes plain extracted text from references and limits original links to the provider', async () => {
+    const { session } = detail();
+    const chat = '00000000-0000-4000-8000-000000000001';
+    const mapped = mapSessionDetail(session, [{
+      session, nextCursor: 'later', turns: [{
+        id: 'one', parentId: null, role: 'user', ordinal: 1, createdAt: session.updatedAt,
+        blocks: [
+          { id: 'a', kind: 'attachment', name: '../page.html', mimeType: 'text/html', text: '<em>Document</em>' },
+          { id: 'b', kind: 'attachment', name: 'Paste.txt', data: { referenceOnly: true, chatgptConversationId: chat, size: 11977 } },
+          { id: 'c', kind: 'attachment', name: 'Link.txt', text: 'hidden', data: { referenceOnly: true, chatgptConversationId: 'https://example.invalid' } },
+        ],
+      }],
+    }]);
+    const user = userEvent.setup();
+    render(<SessionFiles turns={mapped.turns} more={mapped.nextCursor !== null} />);
+    await user.click(screen.getByText('Files (3)'));
+    expect(screen.getByText(/Loaded messages only/u)).toBeInTheDocument();
+    expect(screen.getAllByText('Only the file reference was archived.')).toHaveLength(2);
+    expect(screen.getByText(/11,977 bytes/u)).toBeInTheDocument();
+    expect(screen.getByRole('link')).toHaveAttribute('href', 'https://chatgpt.com/c/' + chat);
+    expect(screen.queryByText('<em>Document</em>')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Preview text' }));
+    expect(screen.getByText('<em>Document</em>')).toBeInTheDocument();
+    expect(screen.queryByText('hidden')).toBeNull();
+    const save = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    const blob = vi.fn(() => 'blob:local');
+    const original = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+    URL.createObjectURL = blob;
+    try {
+      await user.click(screen.getByRole('button', { name: 'Download extracted text' }));
+      expect(blob).toHaveBeenCalledWith(expect.objectContaining({ type: 'text/plain;charset=utf-8' }));
+      expect(save.mock.instances[0]).toHaveProperty('download', '_page.html.extracted.txt');
+    } finally {
+      if (original) Object.defineProperty(URL, 'createObjectURL', original);
+      else Reflect.deleteProperty(URL, 'createObjectURL');
+    }
+  });
+});
+
+describe('web chat handoff', () => {
+  it.each([
+    ['chatgpt-web', 'Claude', 'https://claude.ai/new'],
+    ['claude-web', 'ChatGPT', 'https://chatgpt.com/'],
+  ])('keeps the destination available after copying from %s', async (source, destination, url) => {
+    const data = detail();
+    data.session.source = source;
+    vi.spyOn(memoarApi, 'listAnnotations').mockResolvedValue({ items: [] });
+    const body = JSON.stringify({ sessions: [{ id: data.session.id, turns: [
+      { role: 'user', blocks: [{ kind: 'text', text: 'Check the backup' }] },
+      { role: 'assistant', blocks: [{ kind: 'text', text: 'Restored' }, { kind: 'thinking', text: 'hidden' }] },
+    ] }] });
+    const exported = vi.spyOn(memoarApi, 'exportSession').mockResolvedValue({ body, contentType: 'application/json', filename: 'test.json' });
+    const user = userEvent.setup();
+    render(view(data));
+    await user.click(screen.getByRole('button', { name: /Continue in/u }));
+    expect(screen.getByRole('link', { name: 'Open ' + destination })).toHaveAttribute('href', url);
+    await user.click(screen.getByRole('button', { name: 'Review messages' }));
+    const preview = await screen.findByRole('textbox', { name: /Messages to transfer/u });
+    expect((preview as HTMLTextAreaElement).value).toContain('Restored');
+    await user.click(screen.getByRole('button', { name: 'Copy messages' }));
+    const text = await navigator.clipboard.readText();
+    expect(text).toContain('Check the backup');
+    expect(text).not.toContain('hidden');
+    expect(exported).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('link', { name: 'Open ' + destination })).toHaveAttribute('href', url);
+    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('blocked'));
+    await user.click(screen.getByRole('button', { name: 'Copy messages' }));
+    expect(await screen.findByText(/copy it manually/u)).toBeInTheDocument();
+    expect(preview).toHaveValue(text);
+  });
+});
+describe('native delivery', () => {
+  it.each(['queued', 'ready', 'failed', 'mismatch', 'refused'] as const)('handles a %s job on the chosen computer', async (state) => {
+    const data = detail();
+    data.session.workspace = '/home/[REDACTED_USER]/project';
+    const machines = ['one', 'two'].map((id) => ({
+      id, name: id, platform: 'darwin', status: 'online' as const, lastSeenAt: null, agentVersion: '1', sources: [],
+    }));
+    const ready = {
+      id: 'job', sessionId: data.session.id, target: 'codex' as const, status: 'ready' as const,
+      report: {}, createdAt: data.session.updatedAt, resumeCommand: 'codex resume example',
+    };
+    vi.spyOn(memoarApi, 'listAnnotations').mockResolvedValue({ items: [] });
+    const create = vi.spyOn(memoarApi, 'requestConversion').mockResolvedValue({
+      ...ready, status: state === 'queued' || state === 'failed' ? state : 'ready',
+      sessionId: state === 'mismatch' ? 'different' : ready.sessionId,
+    });
+    const poll = vi.spyOn(memoarApi, 'getConversion').mockResolvedValue(ready);
+    const send = vi.spyOn(memoarApi, 'materializeConversion').mockResolvedValue(undefined);
+    if (state === 'refused') send.mockRejectedValue(new Error('Machine unavailable'));
+    const user = userEvent.setup();
+    render(<SessionPane detail={data} machines={machines} collections={[]} onChanged={vi.fn()} onDeleted={vi.fn()} onBack={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: /Continue in/u }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Open on' }), 'two');
+    await user.click(screen.getByRole('radio', { name: /Codex/u }));
+    const start = screen.getByRole('button', { name: 'Start native conversion' });
+    expect(start).toBeDisabled();
+    await user.type(screen.getByLabelText('Project folder on two'), '/work/demo');
+    await user.click(start);
+    expect(create).toHaveBeenCalledWith(data.session.id, 'codex', '/work/demo');
+    if (state === 'queued') {
+      expect(send).not.toHaveBeenCalled();
+      expect(start).toBeDisabled();
+    }
+    if (state === 'failed' || state === 'mismatch' || state === 'refused') {
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
+      expect(send).toHaveBeenCalledTimes(state === 'refused' ? 1 : 0);
+      expect(screen.queryByText(ready.resumeCommand)).toBeNull();
+      return;
+    }
+    expect(await screen.findByText(/Queued for two/u, {}, { timeout: 5000 })).toBeVisible();
+    expect(poll).toHaveBeenCalledTimes(state === 'queued' ? 1 : 0);
+    expect(send).toHaveBeenCalledExactlyOnceWith('job', 'two');
+    expect(screen.getByText(ready.resumeCommand)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Delivery queued' })).toBeDisabled();
   });
 });

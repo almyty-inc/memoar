@@ -22,7 +22,7 @@ export function SessionPane({ detail, collections, machines, onBack, onChanged, 
       onArchiveChanged={onChanged}
       onBack={onBack}
       onBuildPack={(query, budget, freshness) => memoarApi.buildPack(query, budget, freshness)}
-      onConvert={(target) => memoarApi.requestConversion(detail.session.id, target)}
+      onConvert={(target, workspacePath) => memoarApi.requestConversion(detail.session.id, target, workspacePath)}
       onConversionStatus={(jobId) => memoarApi.getConversion(jobId)}
       onDeleted={onDeleted}
       onLoadMore={onLoadMore}

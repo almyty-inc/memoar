@@ -3,6 +3,7 @@ import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markd
 import { cn } from '../../components/ui';
 import type { ContentBlock } from '../../lib/types';
 import { CodeBlock, DiffView } from './CodeBlock';
+import { SessionFile } from './SessionFiles';
 import { OrphanResult, ToolBlock } from './ToolBlock';
 import type { ToolResult } from './transcript-model';
 
@@ -44,17 +45,6 @@ export function BlockView({ block, results, showThinking, onShowThinking }: {
   if (block.kind === 'tool_call') return <ToolBlock call={block} result={results.get(block.callId)} />;
   if (block.kind === 'tool_result') return <OrphanResult result={block} />;
   if (block.kind === 'diff') return <DiffView path={block.path} oldText={block.oldText} newText={block.newText} />;
-  if (block.kind === 'artifact') {
-    return (
-      <div className="artifact-block">
-        <span className="mono">{block.name}</span>
-        <span className="meta">
-          {block.mediaType}{block.bytes !== undefined ? ` · ${block.bytes.toLocaleString('en')} bytes` : ''}
-          {block.referenceOnly ? ' · File contents were not archived.' : ''}
-        </span>
-        {block.originalChat ? <a href={block.originalChat} target="_blank" rel="noreferrer noopener">Open original chat</a> : null}
-      </div>
-    );
-  }
+  if (block.kind === 'artifact') return <SessionFile block={block} />;
   return <div className={cn('system-block', block.kind === 'error' && 'system-error')}>{block.text}</div>;
 }

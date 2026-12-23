@@ -10,6 +10,7 @@ import { ConvertModal } from './session-detail/ConvertModal';
 import { DeleteSessionModal } from './session-detail/DeleteSessionModal';
 import { PackModal } from './session-detail/PackModal';
 import { isWritable, resumeTargets } from '../lib/resume-targets';
+import { SessionFiles } from './session-detail/SessionFiles';
 import { SaveToMemoryModal } from './session-detail/SaveToMemoryModal';
 import { SelectionToMemory } from './session-detail/SelectionToMemory';
 import { NotesPanel } from './session-detail/NotesPanel';
@@ -33,7 +34,7 @@ export function SessionDetailView({ detail, collections, machines, onBack, onBui
   machines: Machine[];
   onBack: () => void;
   onBuildPack: (query: string, budget: number, freshness: 'strict' | 'mixed') => Promise<PackResponse>;
-  onConvert: (target: ConversionJob['target']) => Promise<ConversionJob>;
+  onConvert: (target: ConversionJob['target'], workspacePath?: string) => Promise<ConversionJob>;
   onConversionStatus: (jobId: string) => Promise<ConversionJob>;
   onDeleted: () => void;
   /** Something durable changed; the dashboard's copy is now stale. */
@@ -74,18 +75,13 @@ export function SessionDetailView({ detail, collections, machines, onBack, onBui
   const machineName = machines.find((machine) => machine.id === session.machineId)?.name ?? null;
   const { pinId, tags, notes, loadFailed, reload: reloadNotes, togglePin } = useSessionAnnotations(session.id, setBusyAction, setActionError);
 
-  const exportSession = async (mode: 'archive' | 'copy' | 'download' | 'opencode' = 'archive') => {
+  const exportSession = async (mode: 'archive' | 'copy' | 'review' | 'download' | 'opencode' = 'archive') => {
     setBusyAction('export');
     setActionError(null);
     try {
       const exported = await memoarApi.exportSession(session.id);
       const body = mode === 'archive' ? exported.body : mode === 'opencode' ? openCodeFile(exported.body, session.id) : handoffText(exported.body, session.id);
-      if (mode === 'copy') {
-        await navigator.clipboard.writeText(body);
-        setNotice('Messages copied. Paste them into a new chat.');
-        setConvertOpen(false);
-        return;
-      }
+      if (mode === 'review' || mode === 'copy') return body;
       const url = URL.createObjectURL(new Blob([body], { type: mode === 'archive' ? exported.contentType : mode === 'opencode' ? 'application/json' : 'text/markdown;charset=utf-8' }));
       const anchor = document.createElement('a');
       anchor.href = url;
@@ -130,27 +126,48 @@ export function SessionDetailView({ detail, collections, machines, onBack, onBui
     }
   };
 
-  const queueConversion = async () => {
+  // Pin the destination at click time. A refreshed machine list must never
+  // redirect a pending write to a different computer.
+  const [deliveredTo, setDeliveredTo] = useState<Machine | null>(null);
+  const pendingWrite = useRef<AbortController | null>(null);
+  useEffect(() => () => pendingWrite.current?.abort(), []);
+  const queueConversion = async (machine: Machine, workspacePath?: string) => {
+    if (pendingWrite.current) return;
+    const controller = new AbortController();
+    pendingWrite.current = controller;
+    setBusyAction('convert');
+    setMachineId(machine.id);
+    setConversion(null);
+    setDeliveredTo(null);
     setActionError(null);
     try {
-      setConversion(await onConvert(target));
+      let job = await onConvert(target, workspacePath);
+      const jobId = job.id;
+      const deadline = Date.now() + 180_000;
+      while (!controller.signal.aborted) {
+        if (job.id !== jobId || job.sessionId !== session.id || job.target !== target) {
+          throw new Error('The conversion did not match this session and agent.');
+        }
+        setConversion(job);
+        if (job.status === 'failed') throw new Error('Conversion failed. No session was sent.');
+        if (job.status === 'ready') {
+          await memoarApi.materializeConversion(jobId, machine.id);
+          setDeliveredTo(machine);
+          return;
+        }
+        if (Date.now() >= deadline) throw new Error('Conversion timed out. No session was sent.');
+        await new Promise((resolve) => window.setTimeout(resolve, 1200));
+        if (controller.signal.aborted) return;
+        job = await onConversionStatus(jobId);
+      }
     } catch (error) {
+      setConversion(null);
       setActionError(error instanceof Error ? error.message : 'Conversion request failed');
+    } finally {
+      pendingWrite.current = null;
+      setBusyAction(null);
     }
   };
-
-  // The worker converts, so the request returns a queued job. Follow it until
-  // it settles.
-  useEffect(() => {
-    if (!conversion || (conversion.status !== 'queued' && conversion.status !== 'running')) return;
-    let cancelled = false;
-    const timer = setTimeout(() => {
-      void onConversionStatus(conversion.id)
-        .then((next) => { if (!cancelled) setConversion(next); })
-        .catch((error: unknown) => { if (!cancelled) setActionError(error instanceof Error ? error.message : 'Conversion status failed'); });
-    }, 700);
-    return () => { cancelled = true; clearTimeout(timer); };
-  }, [conversion, onConversionStatus]);
 
   // Single keys act on the open session, and the command palette sends the
   // same actions as an event. Both are ignored while a dialog is up.
@@ -222,6 +239,7 @@ export function SessionDetailView({ detail, collections, machines, onBack, onBui
         <SessionStatsStrip stats={stats} session={session} loadedTurns={detail.turns.length} />
         {onOpenSession ? <SessionRelations session={session} load={loadRelated} onOpen={onOpenSession} /> : null}
         <SessionDetails detail={detail} tags={tags} />
+        <SessionFiles turns={detail.turns} more={detail.nextCursor !== null} />
         {loadFailed && !shareOpen ? (
           <div className="notice notice-error" role="alert">
             <p>Notes, tags and pins could not be loaded.</p>
@@ -255,7 +273,7 @@ export function SessionDetailView({ detail, collections, machines, onBack, onBui
           onClose={() => { setShareOpen(false); setReviewId(null); }}
         />
       ) : null}
-      <ConvertModal busy={busyAction !== null} onHandoff={exportSession} convertOpen={convertOpen} setConvertOpen={setConvertOpen} target={target} setTarget={setTarget} machines={machines} machineId={machineId} setMachineId={setMachineId} conversion={conversion} actionError={actionError} queueConversion={queueConversion} />
+      {convertOpen ? <ConvertModal key={session.id} source={session.source} workspace={session.workspace} deliveredTo={deliveredTo} busy={busyAction !== null} onHandoff={exportSession} convertOpen={convertOpen} setConvertOpen={setConvertOpen} target={target} setTarget={setTarget} machines={machines} machineId={machineId} setMachineId={setMachineId} conversion={conversion} actionError={actionError} queueConversion={queueConversion} /> : null}
       <PackModal packOpen={packOpen} setPackOpen={setPackOpen} setConvertOpen={setConvertOpen} packBudget={packBudget} setPackBudget={setPackBudget} packFreshness={packFreshness} setPackFreshness={setPackFreshness} packLoading={packLoading} openPack={openPack} pack={pack} actionError={actionError} />
       <CollectionModal collectionOpen={collectionOpen} setCollectionOpen={setCollectionOpen} collections={collections} busyAction={busyAction} addToCollection={addToCollection} actionError={actionError} />
       <SaveToMemoryModal

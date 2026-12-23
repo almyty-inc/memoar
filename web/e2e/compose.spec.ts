@@ -456,10 +456,16 @@ test.describe('Memoar live Compose browser acceptance', () => {
 
     await page.getByRole('button', { name: 'Continue in…', exact: true }).click();
     await page.getByRole('radio', { name: /Codex/ }).click();
+    const destination = await page.getByRole('combobox', { name: 'Open on' }).inputValue();
+    await page.getByLabel(/Project folder on/u).fill('/workspace/demo');
+    const deliveryResponse = page.waitForResponse((response) => response.url().endsWith('/materialize') && response.request().method() === 'POST');
     const conversionResponse = page.waitForResponse((response) => response.url().endsWith('/v1/convert') && response.request().method() === 'POST');
     await page.getByRole('button', { name: 'Start native conversion', exact: true }).click();
     expect((await conversionResponse).status()).toBe(202);
-    await expect(page.getByRole('dialog', { name: 'Continue in another agent' })).toContainText(/Ready\.|Waiting for the archive\.|Writing the session\./);
+    const delivery = await deliveryResponse;
+    expect(delivery.status()).toBe(202);
+    expect(delivery.request().postDataJSON()).toEqual({ machineId: destination });
+    await expect(page.getByRole('dialog', { name: 'Continue in another agent' })).toContainText('Queued for ');
   });
 
   test('shows registered machines, source state, API keys, and the live MCP endpoint', async ({ page }) => {
