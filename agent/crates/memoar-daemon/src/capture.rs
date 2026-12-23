@@ -97,7 +97,7 @@ impl FileCapture<'_> {
         {
             return Ok(FileOutcome::Excluded(0));
         }
-        let metadata = stat_within_limit(path)?;
+        let metadata = stat_within_limit(source, path)?;
         if self.queue.already_queued(path, &metadata, self.redaction)? {
             return Ok(FileOutcome::Unchanged);
         }

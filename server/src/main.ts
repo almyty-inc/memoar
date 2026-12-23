@@ -1,9 +1,10 @@
 import "reflect-metadata";
 import { RequestMethod, ValidationPipe, type INestApplication } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
-import { json, raw, type Express } from "express";
+import { json, type Express } from "express";
 import type { ServerResponse } from "node:http";
 import { DataSource, IsNull } from "typeorm";
+import { artifactBody } from "./ingest/artifact-body.js";
 import { AppModule } from "./app.module.js";
 import { AuthIdentityEntity } from "./entities.js";
 import { errorAggregator, persistErrors } from "./errors/error-aggregator.js";
@@ -43,22 +44,10 @@ export function configureApp(app: INestApplication): void {
   // Express falls back to the socket address when the hop count is 0, so an
   // untrusted deployment ignores the header entirely.
   (app.getHttpAdapter().getInstance() as Express).set("trust proxy", trustedProxyHops());
-  /*
-    256 MiB, which is what the capture agent already believes: its
-    MAX_ARTIFACT_BYTES is 256 MiB and it refuses anything larger before it ever
-    sends. The default here was 64 MiB, so an artifact between the two was one
-    the agent queued, uploaded and had refused — with, until the problem
-    document was fixed, an "internal_error" body that gave it nothing to act on.
-    Two ceilings means one of them rejects what the other would take.
-
-    The ingress in front of this has a third, and it is not in this repository:
-    it must be at least this value or it refuses the upload before the API ever
-    sees it. .env.example says so next to the variable.
-  */
-  app.use("/v1/ingest/artifacts", raw({
-    type: "application/octet-stream",
-    limit: Number(process.env.MEMOAR_MAX_ARTIFACT_BYTES ?? MAX_ARTIFACT_BYTES),
-  }));
+  app.use("/v1/ingest/artifacts", artifactBody(
+    Number(process.env.MEMOAR_MAX_ARTIFACT_BYTES ?? MAX_ARTIFACT_BYTES),
+    Number(process.env.MEMOAR_MAX_JSONL_BYTES ?? 0),
+  ));
   /*
     A manifest is metadata, not payload, but a batch of 256 artifacts with real
     capture paths in it is larger than body-parser's 100kb default — and the

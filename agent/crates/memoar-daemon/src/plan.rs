@@ -80,8 +80,14 @@ pub fn plan_capture(
         let mut projects: BTreeMap<String, PlanCounts> = BTreeMap::new();
         for path in files_for_source(spec, home, os)? {
             let workspace = resolver.resolve(spec.id, &path, None);
-            let Some((bucket, size)) =
-                classify(queue, &path, redaction, policy, workspace.as_deref())?
+            let Some((bucket, size)) = classify(
+                queue,
+                spec.id,
+                &path,
+                redaction,
+                policy,
+                workspace.as_deref(),
+            )?
             else {
                 continue;
             };
@@ -141,12 +147,13 @@ impl Bucket {
 /// vanished between listing and `stat`.
 fn classify(
     queue: Option<&OfflineQueue>,
+    source: &str,
     path: &Path,
     redaction: RedactionConfig,
     policy: &CapturePolicy,
     workspace: Option<&str>,
 ) -> Result<Option<(Bucket, u64)>, DaemonError> {
-    let metadata = match stat_within_limit(path) {
+    let metadata = match stat_within_limit(source, path) {
         Ok(metadata) => metadata,
         Err(DaemonError::TooLarge { size, .. }) => return Ok(Some((Bucket::TooLarge, size))),
         Err(_) => return Ok(None),

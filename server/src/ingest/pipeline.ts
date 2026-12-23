@@ -157,7 +157,10 @@ export class IngestPipeline {
     // The tenant's own patterns, not the four built-in ones: emailScan and the
     // custom patterns were settings nothing ever read.
     const settings = await this.store.getTenantSettings(context);
-    const findings = this.scanner.scan(bytes, redactionPatterns(settings.redaction));
+    const patterns = redactionPatterns(settings.redaction);
+    const findings = format.source === "codex" || format.source === "claude-code"
+      ? this.scanner.scanJsonLines(bytes, patterns)
+      : this.scanner.scan(bytes, patterns);
     // Standing team consent, resolved once per artifact and applied per session.
     const teamStamp = new IngestTeamStamp(this.store, context);
     let superseded = false;

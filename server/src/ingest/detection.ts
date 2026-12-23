@@ -58,6 +58,41 @@ export class SecretScanner {
   }
 
   /**
+   * Break only between complete JSON objects. Even a multiline PEM cannot
+   * cross a closing and opening brace. Custom expressions may span records
+   * and must always see the whole input, or fail before any data is saved.
+   * Offsets are UTF-16 indices, not byte offsets.
+   */
+  scanJsonLines(bytes: Uint8Array, patterns: readonly SecretPattern[]): SecretFinding[] {
+    const step = 2 * 1024 * 1024;
+    if (bytes.length <= step || patterns.some((pattern) => pattern.kind === "custom")) {
+      if (bytes.length > 256 * 1024 * 1024) throw new Error("large_jsonl_requires_bounded_patterns");
+      return this.scan(bytes, patterns);
+    }
+    const view = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const findings: SecretFinding[] = [];
+    let offset = 0;
+    for (let start = 0; start < view.length;) {
+      const window = view.subarray(start, start + 32 * 1024 * 1024);
+      const boundary = window.indexOf("}\n{", step);
+      const crlf = boundary < 0 ? window.indexOf("}\r\n{", step) : -1;
+      const end = boundary >= 0 ? start + boundary + 2 : crlf >= 0 ? start + crlf + 3 : view.length;
+      if (end - start > window.length) {
+        if (bytes.length > 256 * 1024 * 1024) throw new Error("large_jsonl_record_too_long");
+        return this.scan(bytes, patterns);
+      }
+      const text = view.toString("utf8", start, end);
+      for (const hit of this.scanText(text, patterns)) {
+        findings.push({ ...hit, start: offset + hit.start, end: offset + hit.end });
+        if (findings.length >= MAX_SECRET_FINDINGS) return findings;
+      }
+      offset += text.length;
+      start = end;
+    }
+    return findings;
+  }
+
+  /**
    * Walked, not spread, and bounded.
    *
    * This was `[...text.matchAll(expression)]`. Spreading an iterator into an

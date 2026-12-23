@@ -33,7 +33,7 @@ impl OfflineQueue {
         path: &Path,
         redaction: RedactionConfig,
     ) -> Result<QueuedArtifact, DaemonError> {
-        let metadata = stat_within_limit(path)?;
+        let metadata = stat_within_limit(source, path)?;
         let bytes = read_source(path)?;
         let workspace = WorkspaceResolver::new().resolve(source, path, Some(&bytes));
         self.enqueue_bytes(
@@ -200,20 +200,56 @@ impl OfflineQueue {
     }
 }
 
+// The maximum fits the existing 30 minute timeout at 256 KiB/s. Never
+// extend this to databases, archives or compressed rollouts.
+fn jsonl_limit(source: &str, path: &Path, setting: Option<&str>) -> u64 {
+    if !matches!(source, "claude-code" | "codex") || path.extension().is_none_or(|e| e != "jsonl") {
+        return MAX_ARTIFACT_BYTES;
+    }
+    setting
+        .and_then(|value| value.parse::<u64>().ok())
+        .unwrap_or(MAX_ARTIFACT_BYTES)
+        .clamp(MAX_ARTIFACT_BYTES, 448 * 1024 * 1024)
+}
+
+#[test]
+fn large_jsonl_requires_an_explicit_supported_source_and_budget() {
+    let path = Path::new("log.jsonl");
+    let large = Some("900000000");
+    assert_eq!(jsonl_limit("codex", path, None), MAX_ARTIFACT_BYTES);
+    assert_eq!(jsonl_limit("opencode", path, large), MAX_ARTIFACT_BYTES);
+    assert_eq!(
+        jsonl_limit("codex", Path::new("a.db"), large),
+        MAX_ARTIFACT_BYTES
+    );
+    let limit = jsonl_limit("claude-code", path, large);
+    assert_eq!(limit, 448 * 1024 * 1024);
+    assert!(
+        limit
+            <= crate::transport::UPLOAD_TIMEOUT.as_secs()
+                * crate::transport::SLOWEST_TOLERATED_UPLOAD_BYTES_PER_SEC
+    );
+}
+
 /// Stat first, and refuse the file before reading a byte of it.
 ///
 /// `MAX_ARTIFACT_BYTES` was declared and never consulted: a 500 MB stray file
 /// cost half a gigabyte of memory and of disk to learn what `metadata` knew.
-pub(crate) fn stat_within_limit(path: &Path) -> Result<Metadata, DaemonError> {
+pub(crate) fn stat_within_limit(source: &str, path: &Path) -> Result<Metadata, DaemonError> {
     let metadata = fs::metadata(path).map_err(|source| DaemonError::Io {
         path: path.to_path_buf(),
         source,
     })?;
-    if metadata.len() > MAX_ARTIFACT_BYTES {
+    let limit = jsonl_limit(
+        source,
+        path,
+        std::env::var("MEMOAR_MAX_JSONL_BYTES").ok().as_deref(),
+    );
+    if metadata.len() > limit {
         return Err(DaemonError::TooLarge {
             path: path.to_path_buf(),
             size: metadata.len(),
-            limit: MAX_ARTIFACT_BYTES,
+            limit,
         });
     }
     Ok(metadata)
