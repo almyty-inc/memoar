@@ -51,6 +51,7 @@ const CHANGED_PASSES: usize = 3;
 pub struct SyncEngine<T> {
     transport: T,
     batch_limit: usize,
+    batch_bytes: u64,
     workers: usize,
     pacer: Option<Pacer>,
     requeue: Option<RedactionConfig>,
@@ -61,11 +62,17 @@ impl<T: SyncTransport + Sync> SyncEngine<T> {
     pub fn new(transport: T) -> Self {
         Self {
             transport,
-            batch_limit: 256,
+            batch_limit: 32,
+            batch_bytes: 64 * 1024 * 1024,
             workers: 1,
             pacer: None,
             requeue: None,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_batch_bytes(&mut self, bytes: u64) {
+        self.batch_bytes = bytes;
     }
 
     #[cfg(test)]
@@ -105,6 +112,23 @@ impl<T: SyncTransport + Sync> SyncEngine<T> {
         self.drain_with_progress(queue, machine_id, &mut |_| {})
     }
 
+    // A manifest is acknowledged as a unit. Bound the work that an outage
+    // can leave unconfirmed, even for large, growing transcripts. Always
+    // admit the first file so a single large upload can make progress.
+    fn next_batch(&self, queue: &OfflineQueue) -> Result<(Vec<QueuedArtifact>, bool), DaemonError> {
+        let mut batch = queue.pending(self.batch_limit)?;
+        let mut remaining = self.batch_bytes;
+        for (index, artifact) in batch.iter().enumerate() {
+            if index > 0 && artifact.size > remaining {
+                batch.truncate(index);
+                return Ok((batch, true));
+            }
+            remaining = remaining.saturating_sub(artifact.size);
+        }
+        let full = batch.len() == self.batch_limit;
+        Ok((batch, full))
+    }
+
     /// Passes until the queue has nothing left that is due, then deletes the
     /// copies nothing waiting needs.
     ///
@@ -124,11 +148,12 @@ impl<T: SyncTransport + Sync> SyncEngine<T> {
         let mut total = SyncReport::default();
         let mut changed_passes = 0;
         // A ceiling as well, so a queue that misbehaves cannot spin a sync
-        // for ever: 4,096 passes is a million artifacts.
+        // for ever.
         for _ in 0..4096 {
-            let last = self.pass(queue, machine_id, &mut tracker)?;
+            let (batch, more) = self.next_batch(queue)?;
+            let last = self.pass(queue, machine_id, &mut tracker, &batch)?;
             total.absorb(&last);
-            if last.considered >= self.batch_limit {
+            if more {
                 continue;
             }
             if last.changed > 0 && changed_passes < CHANGED_PASSES {
@@ -153,7 +178,13 @@ impl<T: SyncTransport + Sync> SyncEngine<T> {
 
     pub fn sync(&self, queue: &OfflineQueue, machine_id: &str) -> Result<SyncReport, DaemonError> {
         let mut quiet = |_: &Progress| {};
-        self.pass(queue, machine_id, &mut Tracker::new(0, 0, &mut quiet))
+        let (batch, _) = self.next_batch(queue)?;
+        self.pass(
+            queue,
+            machine_id,
+            &mut Tracker::new(0, 0, &mut quiet),
+            &batch,
+        )
     }
 
     fn pass(
@@ -161,8 +192,8 @@ impl<T: SyncTransport + Sync> SyncEngine<T> {
         queue: &OfflineQueue,
         machine_id: &str,
         tracker: &mut Tracker<'_>,
+        artifacts: &[QueuedArtifact],
     ) -> Result<SyncReport, DaemonError> {
-        let artifacts = queue.pending(self.batch_limit)?;
         if artifacts.is_empty() {
             return Ok(SyncReport::default());
         }
@@ -173,7 +204,7 @@ impl<T: SyncTransport + Sync> SyncEngine<T> {
         let missing = match self.transport.missing(machine_id, &hashes) {
             Ok(missing) => missing,
             Err(error) => {
-                record_failure(queue, &artifacts, &error)?;
+                record_failure(queue, artifacts, &error)?;
                 return Err(error);
             }
         };
@@ -190,7 +221,7 @@ impl<T: SyncTransport + Sync> SyncEngine<T> {
         tracker.duplicates(report.duplicates as u64);
         let outcomes = upload_all(
             &self.transport,
-            &artifacts,
+            artifacts,
             &jobs,
             self.workers,
             self.pacer.as_ref(),
@@ -259,7 +290,7 @@ impl<T: SyncTransport + Sync> SyncEngine<T> {
             &self.transport,
             queue,
             machine_id,
-            &artifacts,
+            artifacts,
             &absent,
             report,
         )

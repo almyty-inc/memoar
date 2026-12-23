@@ -173,3 +173,30 @@ fn a_drain_keeps_passing_until_the_queue_is_empty() {
     assert_eq!(report.uploaded, 7);
     assert!(queue.pending_at(10, Utc::now()).unwrap().is_empty());
 }
+
+#[test]
+fn an_outage_preserves_confirmed_batches_and_a_large_file_can_resume() {
+    let temp = tempfile::tempdir().unwrap();
+    let queue = queue_with(&temp, 5);
+    let mut engine = SyncEngine::new(OutageTransport {
+        succeed: 3,
+        uploads: Mutex::new(0),
+        refuse_delta: None,
+    });
+    // Each file is nine bytes. Confirm two, fail midway through the next two.
+    engine.set_batch_bytes(18);
+    assert!(engine.drain(&queue, "machine").unwrap_err().is_pass_wide());
+    let left = queue.pending(10).unwrap();
+    assert_eq!(left.len(), 3);
+    assert!(left.iter().all(|artifact| artifact.attempts == 0));
+
+    let mut recovery = SyncEngine::new(OutageTransport {
+        succeed: usize::MAX,
+        uploads: Mutex::new(0),
+        refuse_delta: None,
+    });
+    recovery.set_batch_bytes(4);
+    assert_eq!(recovery.sync(&queue, "machine").unwrap().uploaded, 1);
+    assert_eq!(recovery.drain(&queue, "machine").unwrap().uploaded, 2);
+    assert!(queue.pending(10).unwrap().is_empty());
+}
