@@ -113,6 +113,14 @@ impl FileCapture<'_> {
         if self.queue.already_queued(path, &metadata, self.redaction)? {
             return Ok(FileOutcome::Unchanged);
         }
+        // A large file already in the archive waits while it keeps changing
+        // and is picked up by a later sync (resend.rs).
+        if self
+            .queue
+            .resend_deferred(path, &metadata, std::time::SystemTime::now())?
+        {
+            return Ok(FileOutcome::Unchanged);
+        }
         let size = metadata.len();
         if self.policy.by_age(modified_instant(&metadata)) != Verdict::Capture {
             return Ok(FileOutcome::TooOld(size));

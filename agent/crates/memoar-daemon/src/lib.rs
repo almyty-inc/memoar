@@ -20,6 +20,7 @@ mod policy;
 mod progress;
 mod queue;
 mod redaction;
+mod resend;
 mod secret_catalogue;
 mod secret_url;
 mod secret_value;
