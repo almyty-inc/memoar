@@ -143,6 +143,16 @@ printf '%s' "$login" | jq -e '.ok == true and .data.initialized == true' >/dev/n
 machine_id=$(printf '%s' "$login" | jq -r '.data.machineId // empty')
 [ -n "$machine_id" ] \
   || fail "\`memoar login\` reported no machine id" "$login"
+api_key=$(jq -r '.apiKey // empty' "$config_dir/credentials.json")
+[ -n "$api_key" ] \
+  || fail "\`memoar login\` stored no API key in $config_dir/credentials.json"
+# The secret scan is opt-in per account. The planted memory file has to come
+# back flagged, so this account opts in before the one sync captures it.
+scan_status=$(curl -sS -o "$scratch/http-body" -w '%{http_code}' -X PUT \
+  -H "x-memoar-key: $api_key" -H 'content-type: application/json' \
+  --data '{"redaction":{"secretScan":true}}' "$endpoint/settings")
+[ "$scan_status" = "200" ] \
+  || fail "PUT /settings to turn the secret scan on answered HTTP $scan_status" "$(cat "$scratch/http-body")"
 sync_result=$(memoar sync)
 printf '%s' "$sync_result" | jq -e '.ok == true and .data.sync.considered >= 1' >/dev/null
 printf '%s' "$sync_result" | jq -e '.data.memory.found >= 1 and .data.memory.uploaded >= 1' >/dev/null \
@@ -184,9 +194,6 @@ memoar doctor | jq -e '.ok == true
 # flagged must not become a second copy of somebody's key on another machine,
 # and a flow that only ever walks the happy path would stay green with the gate
 # deleted.
-api_key=$(jq -r '.apiKey // empty' "$config_dir/credentials.json")
-[ -n "$api_key" ] \
-  || fail "\`memoar login\` stored no API key in $config_dir/credentials.json"
 
 # The document id and the content hash come from the archive's own listing,
 # which is where the web client gets them too: a review is of one version of

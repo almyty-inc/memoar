@@ -284,8 +284,10 @@ mod tests {
     fn chat_status_omits_transcripts_ids_and_failure_details() {
         let tmp = tempfile::tempdir().unwrap();
         let paths = configured_paths(&tmp, "http://127.0.0.1:1");
-        let dir = paths.data_dir.join("account-sync/claude");
-        let chat = dir.join("conversations/private-id.json");
+        // Joined one segment at a time, as `summary` does: "a/b" stays a
+        // literal slash on Windows and never matches the path it builds.
+        let dir = paths.data_dir.join("account-sync").join("claude");
+        let chat = dir.join("conversations").join("private-id.json");
         atomic_replace(&chat, b"{}", 0o600).unwrap();
         atomic_replace(&dir.join("state.json"),br#"{"connected":true,"known":{"private-id":"stamp"},"health":{"kind":"failed","message":"private-error"}}"#,0o600).unwrap();
         let queue = OfflineQueue::open(&paths.queue_file()).unwrap();
