@@ -110,7 +110,9 @@ async function connectorSources() {
  * went red saying only "have its guards changed?", which is a true statement
  * that tells you nothing about what to do.
  */
-const JSON_LINE_READERS = /\b(?:parse|read|mostly)JsonLines\(/u;
+// `buildFromLines` is the streamed reader large Claude Code and Codex
+// transcripts go through: it reads JSON lines, one at a time.
+const JSON_LINE_READERS = /\b(?:(?:parse|read|mostly)JsonLines|buildFromLines)\(/u;
 const WHOLE_JSON_READER = /JSON\.parse\(Buffer\.from\(request\.raw\)/u;
 
 function acceptedShapes(text) {
