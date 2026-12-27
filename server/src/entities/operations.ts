@@ -107,7 +107,7 @@ export class RawArtifactEntity extends TenantEntity {
   objectKey!: string;
 
   @Column("text")
-  status!: "stored" | "queued" | "parsed" | "unknown_format" | "failed";
+  status!: "stored" | "queued" | "parsed" | "unknown_format" | "failed" | "stored_attachment";
 
   @Column("text")
   source!: string;
@@ -120,6 +120,14 @@ export class RawArtifactEntity extends TenantEntity {
 
   @Column("text", { nullable: true })
   diagnostic!: string | null;
+
+  /** An attachment file's media type, as the service gave it. */
+  @Column("text", { nullable: true })
+  contentType!: string | null;
+
+  /** An attachment file's name, decoded from `x-memoar-file-name`. */
+  @Column("text", { nullable: true })
+  fileName!: string | null;
 }
 
 /** Authoritative artifact-to-session join: one raw artifact can yield zero-to-many canonical sessions. */

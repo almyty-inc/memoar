@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Headers, HttpCode, Inject, Param, Post, Put, Res } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Get, Headers, HttpCode, Inject, Param, Post, Put, Query, Res } from "@nestjs/common";
 import type { Response } from "express";
 
 import type { TenantContext } from "../archive-store.js";
@@ -6,6 +6,7 @@ import { Tenant } from "../auth.js";
 import { DeltaDto, ManifestDto } from "./ingest.dto.js";
 import { IngestService } from "./ingest.service.js";
 import { decodeSourcePathHeader } from "./source-path.js";
+import { uploadOptions } from "./upload-options.js";
 
 const SHA256 = /^[a-f0-9]{64}$/;
 
@@ -39,18 +40,24 @@ export class IngestController {
   constructor(@Inject(IngestService) private readonly ingest: IngestService) {}
 
   @Put("artifacts/:sha256")
+  @Put("artifacts/:sha256")
   async put(
     @Tenant() context: TenantContext,
     @Param("sha256") sha256: string,
     @Headers("x-memoar-source") source: string,
     @Headers("x-memoar-source-path") sourcePath: string,
+    @Headers("x-memoar-content-type") contentType: string | undefined,
+    @Headers("x-memoar-file-name") fileName: string | undefined,
+    @Query("base") base: string | undefined,
+    @Query("offset") offset: string | undefined,
     @Body() body: Buffer,
     @Res({ passthrough: true }) response: Response,
   ): Promise<Record<string, unknown>> {
     if (!Buffer.isBuffer(body)) throw new BadRequestException("application/octet-stream body is required");
     if (!SHA256.test(sha256)) throw new BadRequestException("sha256 must be a 64 character lowercase hex digest");
     const headers = ingestHeaders(source, sourcePath);
-    const result = await this.ingest.putRaw(context, sha256, headers.source, headers.sourcePath, body);
+    const options = uploadOptions({ source: headers.source, base, offset, contentType, fileName });
+    const result = await this.ingest.putRaw(context, sha256, headers.source, headers.sourcePath, body, options);
     response.status(result.created ? 201 : 208);
     return { id: result.artifact.id, status: result.created ? "stored" : "duplicate" };
   }

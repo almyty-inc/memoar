@@ -4,9 +4,13 @@ import type { ArtifactStore, RawArtifactRecord, TenantContext } from "../archive
 import { uuidV7 } from "../ids.js";
 import { artifactsIngested, ingestBytes } from "../metrics/metrics.registry.js";
 import { ARCHIVE_STORE, JOB_QUEUE, OBJECT_STORAGE } from "../tokens.js";
+import { appendToBase, baseMismatch } from "./append-upload.js";
+import { isAttachmentSource } from "./attachment-source.js";
+import { maxArtifactBytes } from "./limits.js";
 import { type JobQueue } from "./queues.js";
 import { parseJobData, parseJobId, SETTLE_JOB, settleDelayMs, settleJobId } from "./settle.js";
 import type { ObjectStorage } from "./object-storage.js";
+import type { UploadOptions } from "./upload-options.js";
 
 @Injectable()
 export class IngestService {
@@ -37,16 +41,33 @@ export class IngestService {
     };
   }
 
-  async putRaw(context: TenantContext, sha256: string, source: string, sourcePath: string, bytes: Uint8Array): Promise<{ created: boolean; artifact: RawArtifactRecord }> {
+  /**
+   * Stores one artifact under its digest.
+   *
+   * An append upload is rebuilt from its base first, so the digest, the size
+   * and the stored bytes are always those of the whole file. A `<service>-file`
+   * upload is kept as `stored_attachment` and never queued for parsing.
+   */
+  async putRaw(
+    context: TenantContext, sha256: string, source: string, sourcePath: string, body: Uint8Array, options: UploadOptions = {},
+  ): Promise<{ created: boolean; artifact: RawArtifactRecord }> {
+    const bytes = options.append
+      ? await appendToBase(this.store, this.objects, context, sourcePath, options.append, body, maxArtifactBytes())
+      : body;
     const actual = createHash("sha256").update(bytes).digest("hex");
-    if (actual !== sha256) throw new UnprocessableEntityException("Artifact digest does not match the path digest");
+    if (actual !== sha256) {
+      if (options.append) throw baseMismatch("base plus body does not hash to the path digest");
+      throw new UnprocessableEntityException("Artifact digest does not match the path digest");
+    }
+    const attachment = isAttachmentSource(source);
     const objectKey = `tenants/${context.tenantId}/raw/${sha256}`;
     const artifact: RawArtifactRecord = {
       id: uuidV7(), tenantId: context.tenantId, sessionIds: [], sha256, size: bytes.byteLength,
-      objectKey, status: "stored", source, sourcePath, capturedAt: new Date().toISOString(), diagnostic: null,
+      objectKey, status: attachment ? "stored_attachment" : "stored", source, sourcePath, capturedAt: new Date().toISOString(), diagnostic: null,
+      ...(attachment ? { contentType: options.attachment?.contentType ?? null, fileName: options.attachment?.fileName ?? null } : {}),
     };
     const created = await this.store.saveRawArtifact(context, artifact);
-    if (created) await this.objects.put(objectKey, bytes, "application/octet-stream");
+    if (created) await this.objects.put(objectKey, bytes, artifact.contentType ?? "application/octet-stream");
     // Counted apart, because they mean different things: "stored" is new
     // capture arriving, "duplicate" is an agent re-offering what is already
     // held, and a machine that only ever produces duplicates is a machine whose
