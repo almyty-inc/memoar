@@ -231,11 +231,10 @@ impl WebHost for MacHost {
     }
 
     fn forget(&self, site: &Site) -> Result<(), String> {
-        let (tx, rx) = mpsc::channel();
         let id = site.id;
-        later(move |mtm| {
-            // Every view on the store goes first: WebKit refuses to delete a
-            // store a view still uses.
+        // Every view on the store goes first: WebKit refuses to delete a
+        // store a view still uses.
+        later(move |_| {
             let entry = ENTRIES.with(|entries| entries.borrow_mut().remove(id));
             if let Some(entry) = entry {
                 if let Some(window) = entry.window {
@@ -244,25 +243,45 @@ impl WebHost for MacHost {
                 drop(entry.hidden);
                 drop(entry.store);
             }
-            let block = RcBlock::new(move |error: *mut NSError| {
-                let result = if error.is_null() {
-                    Ok(())
-                } else {
-                    // SAFETY: a non-null error is a valid NSError.
-                    Err(unsafe { &*error }.localizedDescription().to_string())
-                };
-                let _ = tx.send(result);
-            });
-            // SAFETY: on the main thread, macOS 14 or later.
-            unsafe {
-                WKWebsiteDataStore::removeDataStoreForIdentifier_completionHandler(
-                    &uuid_of(id),
-                    &block,
-                    mtm,
-                );
-            }
         });
-        rx.recv_timeout(REQUEST_TIMEOUT)
-            .unwrap_or_else(|_| Err("the web view store did not answer".to_owned()))
+        // A closed view lets go of its store a moment later, and until then
+        // WebKit answers "in use". Disconnect must not leave the session
+        // signed in, so the refusal is retried rather than reported.
+        let mut last = Err("the web view store did not answer".to_owned());
+        for attempt in 0..8 {
+            if attempt > 0 {
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            last = remove_store(id);
+            if last.is_ok() {
+                break;
+            }
+        }
+        last
     }
+}
+
+fn remove_store(id: &'static str) -> Result<(), String> {
+    let (tx, rx) = mpsc::channel();
+    later(move |mtm| {
+        let block = RcBlock::new(move |error: *mut NSError| {
+            let result = if error.is_null() {
+                Ok(())
+            } else {
+                // SAFETY: a non-null error is a valid NSError.
+                Err(unsafe { &*error }.localizedDescription().to_string())
+            };
+            let _ = tx.send(result);
+        });
+        // SAFETY: on the main thread, macOS 14 or later.
+        unsafe {
+            WKWebsiteDataStore::removeDataStoreForIdentifier_completionHandler(
+                &uuid_of(id),
+                &block,
+                mtm,
+            );
+        }
+    });
+    rx.recv_timeout(REQUEST_TIMEOUT)
+        .unwrap_or_else(|_| Err("the web view store did not answer".to_owned()))
 }

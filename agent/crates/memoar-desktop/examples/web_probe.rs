@@ -189,7 +189,11 @@ fn probe(shot: Option<String>) -> bool {
     host.close_sign_in(&site);
     std::thread::sleep(Duration::from_millis(500));
     all &= check("the sign-in window closes", !host.sign_in_open(&site));
-    all &= check("the stored session is deleted", host.forget(&site).is_ok());
+    let forgotten = host.forget(&site);
+    if let Err(error) = &forgotten {
+        eprintln!("     {error}");
+    }
+    all &= check("the stored session is deleted", forgotten.is_ok());
     all
 }
 
