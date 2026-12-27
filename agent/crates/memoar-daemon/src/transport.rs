@@ -7,12 +7,14 @@ use std::collections::HashSet;
 use std::sync::Mutex;
 use std::time::Duration;
 
+use crate::capabilities::IngestCapabilities;
 use crate::error::DaemonError;
-use crate::header_path::encode_source_path;
 use crate::manifest::{IngestManifest, IngestReceipt, SyncTransport};
 use crate::patient::send_patiently;
 use crate::queue::QueuedArtifact;
+use crate::wire::UploadBody;
 
+mod ingest;
 /// The machine token the transport is currently using, and when it dies.
 struct Credential {
     token: String,
@@ -208,21 +210,15 @@ impl SyncTransport for HttpTransport {
     }
 
     fn upload(&self, artifact: &QueuedArtifact, bytes: Vec<u8>) -> Result<(), DaemonError> {
-        let request = self
-            .authorize(self.client.put(format!(
-                "{}/ingest/artifacts/{}",
-                self.endpoint, artifact.sha256
-            )))?
-            .header(
-                "x-memoar-source",
-                memoar_connectors::wire_source(&artifact.source),
-            )
-            .header(
-                "x-memoar-source-path",
-                encode_source_path(&artifact.upload_path()),
-            )
-            .header("content-type", "application/octet-stream")
-            .body(bytes);
+        self.upload_body(artifact, UploadBody::plain(bytes))
+    }
+
+    fn ingest_capabilities(&self) -> IngestCapabilities {
+        self.fetch_capabilities()
+    }
+
+    fn upload_body(&self, artifact: &QueuedArtifact, body: UploadBody) -> Result<(), DaemonError> {
+        let request = self.artifact_request(artifact, body, &[])?;
         self.send(request).map(|_| ())
     }
 

@@ -3,8 +3,10 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
+use crate::capabilities::IngestCapabilities;
 use crate::error::DaemonError;
 use crate::queue::QueuedArtifact;
+use crate::wire::UploadBody;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -35,6 +37,21 @@ pub struct IngestReceipt {
 
 pub trait SyncTransport {
     fn missing(&self, machine_id: &str, hashes: &[String]) -> Result<HashSet<String>, DaemonError>;
+    /// Sends the whole artifact, uncompressed.
     fn upload(&self, artifact: &QueuedArtifact, bytes: Vec<u8>) -> Result<(), DaemonError>;
     fn submit_manifest(&self, manifest: &IngestManifest) -> Result<IngestReceipt, DaemonError>;
+
+    /// What the archive accepts beyond a whole uncompressed file. Asked once
+    /// per sync run. A transport that cannot tell reports nothing extra.
+    fn ingest_capabilities(&self) -> IngestCapabilities {
+        IngestCapabilities::default()
+    }
+
+    /// Sends a body prepared for what `ingest_capabilities` reported. The
+    /// engine builds a compressed or append body only for a transport that
+    /// reported it, so the default, which sends the bytes as a whole file,
+    /// only ever sees a plain one.
+    fn upload_body(&self, artifact: &QueuedArtifact, body: UploadBody) -> Result<(), DaemonError> {
+        self.upload(artifact, body.bytes)
+    }
 }

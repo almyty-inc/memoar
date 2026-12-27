@@ -9,7 +9,7 @@ use crate::sync::sync;
 
 #[test]
 fn http_sync_negotiates_uploads_raw_bytes_and_submits_manifest() {
-    let (endpoint, requests, server) = spawn_mock_api(5, None);
+    let (endpoint, requests, server) = spawn_mock_api(6, None);
     let temp = tempfile::tempdir().unwrap();
     let paths = configured_paths(&temp, &endpoint);
     let session = paths.home.join(".claude/projects/-fixture/session.jsonl");
@@ -30,10 +30,11 @@ fn http_sync_negotiates_uploads_raw_bytes_and_submits_manifest() {
     assert_eq!(result.data["sync"]["uploaded"], 1);
     server.join().unwrap();
     let requests = requests.lock().unwrap();
-    assert_eq!(requests[2].path, "/v1/ingest/delta");
-    assert!(requests[3].path.starts_with("/v1/ingest/artifacts/"));
-    assert_eq!(requests[3].body, b"{\"type\":\"user\"}\n");
-    assert_eq!(requests[4].path, "/v1/ingest/manifests");
+    assert_eq!(requests[2].path, "/v1/capabilities");
+    assert_eq!(requests[3].path, "/v1/ingest/delta");
+    assert!(requests[4].path.starts_with("/v1/ingest/artifacts/"));
+    assert_eq!(requests[4].body, b"{\"type\":\"user\"}\n");
+    assert_eq!(requests[5].path, "/v1/ingest/manifests");
 }
 
 #[test]
@@ -51,7 +52,7 @@ fn sync_captures_the_memory_files_of_projects_the_archive_knows() {
     fs::write(project.join("AGENTS.md"), "project rules").unwrap();
 
     let (endpoint, requests, server) =
-        spawn_mock_api_with_workspace(8, None, project.to_string_lossy().into_owned());
+        spawn_mock_api_with_workspace(9, None, project.to_string_lossy().into_owned());
     let paths = configured_paths(&temp, &endpoint);
     fs::create_dir_all(paths.home.join(".claude")).unwrap();
     fs::write(paths.home.join(".claude/CLAUDE.md"), "be terse").unwrap();
@@ -121,7 +122,7 @@ fn a_workspace_outside_the_capture_home_is_never_read() {
     fs::write(elsewhere.join("AGENTS.md"), "not this machine's to send").unwrap();
 
     let (endpoint, requests, server) =
-        spawn_mock_api_with_workspace(4, None, elsewhere.to_string_lossy().into_owned());
+        spawn_mock_api_with_workspace(5, None, elsewhere.to_string_lossy().into_owned());
     let paths = configured_paths(&temp, &endpoint);
     fs::create_dir_all(paths.home.join(".claude")).unwrap();
     fs::write(paths.home.join(".claude/CLAUDE.md"), "be terse").unwrap();
@@ -163,7 +164,7 @@ fn a_workspace_outside_the_capture_home_is_never_read() {
 #[test]
 fn a_secret_in_an_instruction_file_is_masked_before_it_leaves() {
     let temp = tempfile::tempdir().unwrap();
-    let (endpoint, requests, server) = spawn_mock_api(4, None);
+    let (endpoint, requests, server) = spawn_mock_api(5, None);
     let paths = configured_paths(&temp, &endpoint);
     let mut config = load_config(&paths).unwrap();
     config.redaction = RedactionConfig {
@@ -221,7 +222,7 @@ fn a_secret_in_an_instruction_file_is_masked_before_it_leaves() {
 
 #[test]
 fn scoped_backfill_uploads_only_the_requested_sessions() {
-    let (endpoint, requests, server) = spawn_mock_api(5, None);
+    let (endpoint, requests, server) = spawn_mock_api(6, None);
     let temp = tempfile::tempdir().unwrap();
     let paths = configured_paths(&temp, &endpoint);
     for (name, body) in [
@@ -241,12 +242,12 @@ fn scoped_backfill_uploads_only_the_requested_sessions() {
     server.join().unwrap();
     assert_eq!(report.data["sync"]["uploaded"], 1);
     assert_eq!(report.data["memory"]["found"], 0);
-    assert_eq!(requests.lock().unwrap()[3].body, b"selected");
+    assert_eq!(requests.lock().unwrap()[4].body, b"selected");
 }
 
 #[test]
 fn scoped_backfill_masks_paths_in_the_header_and_manifest_even_for_clean_content() {
-    let (endpoint, requests, server) = spawn_mock_api(5, None);
+    let (endpoint, requests, server) = spawn_mock_api(6, None);
     let temp = tempfile::tempdir().unwrap();
     let paths = configured_paths(&temp, &endpoint);
     let mut config = load_config(&paths).unwrap();
@@ -265,8 +266,8 @@ fn scoped_backfill_masks_paths_in_the_header_and_manifest_even_for_clean_content
     server.join().unwrap();
     assert_eq!(report.data["sync"]["uploaded"], 1);
     let requests = requests.lock().unwrap();
-    assert_eq!(requests[3].body, b"clean");
-    let manifest: Value = serde_json::from_slice(&requests[4].body).unwrap();
+    assert_eq!(requests[4].body, b"clean");
+    let manifest: Value = serde_json::from_slice(&requests[5].body).unwrap();
     let path = manifest["artifacts"][0]["sourcePath"].as_str().unwrap();
     assert!(!path.contains("fixture"));
     assert!(path.starts_with("/home/[REDACTED_USER]/"));
@@ -275,8 +276,8 @@ fn scoped_backfill_masks_paths_in_the_header_and_manifest_even_for_clean_content
         .replace('/', "%2F")
         .replace('[', "%5B")
         .replace(']', "%5D");
-    assert!(requests[3].headers.contains(&encoded));
-    assert!(!requests[3].headers.contains("fixture-private"));
+    assert!(requests[4].headers.contains(&encoded));
+    assert!(!requests[4].headers.contains("fixture-private"));
 }
 
 #[test]

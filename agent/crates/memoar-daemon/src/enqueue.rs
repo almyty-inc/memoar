@@ -10,7 +10,7 @@
 use chrono::{DateTime, Utc};
 use rusqlite::{OptionalExtension, params};
 use sha2::{Digest, Sha256};
-use std::fs::{self, Metadata};
+use std::fs::Metadata;
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -19,7 +19,6 @@ use crate::blobs::write_blob_once;
 use crate::error::DaemonError;
 use crate::queue::{OfflineQueue, QueueStatus, QueuedArtifact};
 use crate::redaction::RedactionConfig;
-use crate::transport::MAX_ARTIFACT_BYTES;
 use crate::workspace::WorkspaceResolver;
 
 /// Only metadata is held between preparing a file and committing its row.
@@ -49,8 +48,8 @@ impl OfflineQueue {
         path: &Path,
         redaction: RedactionConfig,
     ) -> Result<QueuedArtifact, DaemonError> {
-        let metadata = stat_within_limit(source, path)?;
-        let bytes = read_source(source, path)?;
+        let metadata = stat_within_limit(source, path, self.ingest_ceiling())?;
+        let bytes = read_source(source, path, self.ingest_ceiling())?;
         let workspace = WorkspaceResolver::new().resolve(source, path, Some(&bytes));
         let row = self.prepare_bytes(
             source,
@@ -245,95 +244,7 @@ impl OfflineQueue {
     }
 }
 
-// The maximum fits the existing 30 minute timeout at 256 KiB/s. Never
-// extend the on-disk allowance to databases, archives or compressed rollouts.
-fn jsonl_limit(source: &str, path: &Path, setting: Option<&str>) -> u64 {
-    if !matches!(source, "claude-code" | "codex") || path.extension().is_none_or(|e| e != "jsonl") {
-        return MAX_ARTIFACT_BYTES;
-    }
-    setting
-        .and_then(|value| value.parse::<u64>().ok())
-        .unwrap_or(MAX_ARTIFACT_BYTES)
-        .clamp(MAX_ARTIFACT_BYTES, 448 * 1024 * 1024)
-}
-
-#[test]
-fn large_jsonl_requires_an_explicit_supported_source_and_budget() {
-    let path = Path::new("log.jsonl");
-    let large = Some("900000000");
-    assert_eq!(jsonl_limit("codex", path, None), MAX_ARTIFACT_BYTES);
-    assert_eq!(jsonl_limit("opencode", path, large), MAX_ARTIFACT_BYTES);
-    assert_eq!(
-        jsonl_limit("codex", Path::new("a.db"), large),
-        MAX_ARTIFACT_BYTES
-    );
-    let limit = jsonl_limit("claude-code", path, large);
-    assert_eq!(limit, 448 * 1024 * 1024);
-    assert!(
-        limit
-            <= crate::transport::UPLOAD_TIMEOUT.as_secs()
-                * crate::transport::SLOWEST_TOLERATED_UPLOAD_BYTES_PER_SEC
-    );
-}
-
-/// Stat first, and refuse the file before reading a byte of it.
-///
-/// `MAX_ARTIFACT_BYTES` was declared and never consulted: a 500 MB stray file
-/// cost half a gigabyte of memory and of disk to learn what `metadata` knew.
-pub(crate) fn stat_within_limit(source: &str, path: &Path) -> Result<Metadata, DaemonError> {
-    let metadata = fs::metadata(path).map_err(|source| DaemonError::Io {
-        path: path.to_path_buf(),
-        source,
-    })?;
-    let limit = jsonl_limit(
-        source,
-        path,
-        std::env::var("MEMOAR_MAX_JSONL_BYTES").ok().as_deref(),
-    );
-    if metadata.len() > limit {
-        return Err(DaemonError::TooLarge {
-            path: path.to_path_buf(),
-            size: metadata.len(),
-            limit,
-        });
-    }
-    Ok(metadata)
-}
-
-/// The bytes the parser reads: a compressed rollout comes back decompressed.
-pub(crate) fn read_source(source: &str, path: &Path) -> Result<Vec<u8>, DaemonError> {
-    // The local reader opens this database read-only and selects chat keys.
-    // Never hand the raw workspace database to a generic upload path.
-    if source == "trae" {
-        return Ok(Vec::new());
-    }
-    let setting = std::env::var("MEMOAR_MAX_JSONL_BYTES").ok();
-    crate::source_bytes::read_source(path, decoded_limit(source, path, setting.as_deref()))
-}
-
-fn decoded_limit(source: &str, path: &Path, setting: Option<&str>) -> u64 {
-    if source == "codex" && crate::source_bytes::is_compressed(path) {
-        return jsonl_limit(source, &path.with_extension(""), setting);
-    }
-    MAX_ARTIFACT_BYTES
-}
-
-#[test]
-fn only_compressed_codex_jsonl_can_opt_into_a_higher_decode_limit() {
-    let path = Path::new("rollout-1.jsonl.zst");
-    let large = Some("469762048");
-    assert_eq!(jsonl_limit("codex", path, large), MAX_ARTIFACT_BYTES);
-    assert_eq!(decoded_limit("codex", path, None), MAX_ARTIFACT_BYTES);
-    assert_eq!(decoded_limit("codex", path, large), 448 * 1024 * 1024);
-    assert_eq!(
-        decoded_limit("claude-code", path, large),
-        MAX_ARTIFACT_BYTES
-    );
-    assert_eq!(
-        decoded_limit("codex", Path::new("a.db.zst"), large),
-        MAX_ARTIFACT_BYTES
-    );
-}
+pub(crate) use crate::limits::{read_source, stat_within_limit};
 
 /// A source file's modification time as the queue records it.
 pub(crate) fn modified_at(metadata: &Metadata) -> String {

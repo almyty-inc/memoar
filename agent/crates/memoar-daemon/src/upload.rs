@@ -6,16 +6,19 @@
 //! Several uploads may be in flight, and a shared pacer keeps them inside the
 //! archive's per-route request budget.
 
+use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::capabilities::IngestCapabilities;
 use crate::enqueue::sha256_bytes;
 use crate::error::DaemonError;
 use crate::manifest::SyncTransport;
-use crate::queue::QueuedArtifact;
+use crate::queue::{OfflineQueue, QueuedArtifact};
+use crate::wire::{AppendBase, send_artifact};
 
 /// What became of one artifact the server said it was missing.
 #[derive(Debug)]
@@ -60,6 +63,39 @@ impl Pacer {
     }
 }
 
+/// How one pass sends what it uploads: what the archive takes, and the
+/// earlier upload each artifact may be appended to, by index into the pass.
+#[derive(Default)]
+pub(crate) struct WirePlan {
+    pub(crate) capabilities: IngestCapabilities,
+    pub(crate) bases: HashMap<usize, AppendBase>,
+}
+
+impl WirePlan {
+    /// Looks up the bases on the calling thread, which owns the queue, before
+    /// the workers start. Only an archive that takes appends needs them.
+    pub(crate) fn for_pass(
+        queue: &OfflineQueue,
+        capabilities: IngestCapabilities,
+        artifacts: &[QueuedArtifact],
+        jobs: &[usize],
+    ) -> Result<Self, DaemonError> {
+        let mut bases = HashMap::new();
+        if capabilities.append {
+            for &job in jobs {
+                let artifact = &artifacts[job];
+                if let Some(base) = queue.append_base(&artifact.sha256, &artifact.source_path)? {
+                    bases.insert(job, base);
+                }
+            }
+        }
+        Ok(Self {
+            capabilities,
+            bases,
+        })
+    }
+}
+
 /// Uploads `jobs` (indices into `artifacts`) on up to `workers` threads.
 ///
 /// Returns one entry per job, in job order. `None` is a job never started
@@ -71,6 +107,7 @@ pub(crate) fn upload_all<T: SyncTransport + Sync>(
     jobs: &[usize],
     workers: usize,
     pacer: Option<&Pacer>,
+    plan: &WirePlan,
     mut seen: impl FnMut(&QueuedArtifact, &Outcome),
 ) -> Vec<Option<Outcome>> {
     let mut results: Vec<Option<Outcome>> = jobs.iter().map(|_| None).collect();
@@ -85,7 +122,8 @@ pub(crate) fn upload_all<T: SyncTransport + Sync>(
                 while !stop.load(Ordering::SeqCst) {
                     let index = next.fetch_add(1, Ordering::SeqCst);
                     let Some(&job) = jobs.get(index) else { break };
-                    let outcome = upload_one(transport, &artifacts[job], pacer);
+                    let base = plan.bases.get(&job);
+                    let outcome = upload_one(transport, &artifacts[job], base, plan, pacer);
                     if matches!(outcome, Outcome::PassWide(_)) {
                         stop.store(true, Ordering::SeqCst);
                     }
@@ -107,9 +145,11 @@ pub(crate) fn upload_all<T: SyncTransport + Sync>(
 fn upload_one<T: SyncTransport>(
     transport: &T,
     artifact: &QueuedArtifact,
+    base: Option<&AppendBase>,
+    plan: &WirePlan,
     pacer: Option<&Pacer>,
 ) -> Outcome {
-    let bytes = match read_verified(artifact) {
+    let bytes = match read_verified(artifact, plan.capabilities.jsonl_ceiling()) {
         Ok(bytes) => bytes,
         Err(outcome) => return outcome,
     };
@@ -117,7 +157,7 @@ fn upload_one<T: SyncTransport>(
     if let Some(pacer) = pacer {
         pacer.wait();
     }
-    match transport.upload(artifact, bytes) {
+    match send_artifact(transport, artifact, bytes, base, &plan.capabilities) {
         Ok(()) => Outcome::Uploaded(size),
         Err(error) if error.is_pass_wide() => Outcome::PassWide(error),
         Err(error) => Outcome::Failed(error),
@@ -125,7 +165,9 @@ fn upload_one<T: SyncTransport>(
 }
 
 /// The bytes to upload, checked against the hash the row was queued under.
-fn read_verified(artifact: &QueuedArtifact) -> Result<Vec<u8>, Outcome> {
+/// `ceiling` is the JSONL ceiling the archive reported, which a compressed
+/// rollout may decode up to.
+fn read_verified(artifact: &QueuedArtifact, ceiling: Option<u64>) -> Result<Vec<u8>, Outcome> {
     if let Some(blob) = &artifact.local_path {
         match std::fs::read(blob) {
             Ok(bytes) if sha256_bytes(&bytes) == artifact.sha256 => return Ok(bytes),
@@ -157,7 +199,7 @@ fn read_verified(artifact: &QueuedArtifact) -> Result<Vec<u8>, Outcome> {
         }
         _ => {}
     }
-    match crate::enqueue::read_source(&artifact.source, path) {
+    match crate::enqueue::read_source(&artifact.source, path, ceiling) {
         Ok(bytes) if sha256_bytes(&bytes) == artifact.sha256 => Ok(bytes),
         Ok(_) => Err(Outcome::Changed),
         Err(DaemonError::Io { source, .. }) if source.kind() == ErrorKind::NotFound => {

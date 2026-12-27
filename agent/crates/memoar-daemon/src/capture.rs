@@ -109,7 +109,7 @@ impl FileCapture<'_> {
         if self.resolver.excluded_directory(source, path, self.policy) {
             return Ok(FileOutcome::Excluded(0));
         }
-        let metadata = stat_within_limit(source, path)?;
+        let metadata = stat_within_limit(source, path, self.queue.ingest_ceiling())?;
         if self.queue.already_queued(path, &metadata, self.redaction)? {
             return Ok(FileOutcome::Unchanged);
         }
@@ -135,7 +135,7 @@ impl FileCapture<'_> {
         {
             return Ok(FileOutcome::Excluded(size));
         }
-        let bytes = read_source(source, path)?;
+        let bytes = read_source(source, path, self.queue.ingest_ceiling())?;
         let workspace = self
             .resolver
             .for_policy(source, path, Some(&bytes), self.policy);
