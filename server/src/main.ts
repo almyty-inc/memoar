@@ -5,6 +5,7 @@ import { json, type Express } from "express";
 import type { ServerResponse } from "node:http";
 import { DataSource, IsNull } from "typeorm";
 import { artifactBody } from "./ingest/artifact-body.js";
+import { maxArtifactBytes } from "./ingest/limits.js";
 import { AppModule } from "./app.module.js";
 import { AuthIdentityEntity } from "./entities.js";
 import { errorAggregator, persistErrors } from "./errors/error-aggregator.js";
@@ -30,22 +31,18 @@ function trustedProxyHops(): number {
   return Number.isInteger(raw) && raw >= 0 ? raw : 0;
 }
 
-/**
- * The largest artifact the archive accepts, in bytes.
- *
- * Mirrors MAX_ARTIFACT_BYTES in the capture agent (agent/crates/memoar-daemon).
- * The two must agree: whichever is smaller is the real limit, and the client
- * cannot tell "too big for this archive" from "we broke" unless the number it
- * checked against is the number the server enforces.
- */
-export const MAX_ARTIFACT_BYTES = 256 * 1024 * 1024;
+/** See `maxArtifactBytes` in ingest/limits.ts. */
+export { MAX_ARTIFACT_BYTES } from "./ingest/limits.js";
 
 export function configureApp(app: INestApplication): void {
   // Express falls back to the socket address when the hop count is 0, so an
   // untrusted deployment ignores the header entirely.
   (app.getHttpAdapter().getInstance() as Express).set("trust proxy", trustedProxyHops());
+  // body-parser decompresses a `Content-Encoding: zstd` body with Node's own
+  // zlib and counts the decompressed bytes against this limit as they stream,
+  // so a small body that expands past it is cut off with a 413.
   app.use("/v1/ingest/artifacts", artifactBody(
-    Number(process.env.MEMOAR_MAX_ARTIFACT_BYTES ?? MAX_ARTIFACT_BYTES),
+    maxArtifactBytes(),
     Number(process.env.MEMOAR_MAX_JSONL_BYTES ?? 0),
   ));
   /*

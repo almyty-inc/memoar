@@ -11,6 +11,7 @@ import { uuidV5 } from "../ids.js";
 import { sessionsArchived } from "../metrics/metrics.registry.js";
 import type { QueueJob } from "./queues.js";
 import type { ObjectStorage } from "./object-storage.js";
+import { isAttachmentSource } from "./attachment-source.js";
 import { FormatDetector, SecretScanner } from "./detection.js";
 import { IngestTeamStamp } from "./team-stamp.js";
 import { activitySpan } from "./session-dates.js";
@@ -96,6 +97,11 @@ export class IngestPipeline {
   async process(context: TenantContext, sha256: string): Promise<{ status: string; sessionIds: string[] }> {
     const artifact = await this.store.getRawArtifact(context, sha256);
     if (!artifact) throw new Error("artifact_not_found");
+    // A service's file is kept for its session's attachment block and is never
+    // a transcript, whichever job got here: a manifest lists it like any upload.
+    if (artifact.status === "stored_attachment" || isAttachmentSource(artifact.source)) {
+      return { status: "stored_attachment", sessionIds: [] };
+    }
     const savedSessionIds: string[] = [];
     try {
       return await this.parse(context, artifact, savedSessionIds);

@@ -136,11 +136,15 @@ export interface RawArtifactRecord {
   sha256: string;
   size: number;
   objectKey: string;
-  status: "stored" | "queued" | "parsed" | "unknown_format" | "failed";
+  /** `stored_attachment`: a `<service>-file` upload, kept as bytes and never parsed. */
+  status: "stored" | "queued" | "parsed" | "unknown_format" | "failed" | "stored_attachment";
   source: string;
   sourcePath: string | null;
   capturedAt: string;
   diagnostic: string | null;
+  /** For an attachment file, the media type and file name the service gave it. */
+  contentType?: string | null;
+  fileName?: string | null;
 }
 
 export interface JobRecord {

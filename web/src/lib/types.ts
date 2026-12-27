@@ -116,7 +116,13 @@ export type ContentBlock =
   | { id: string; kind: 'tool_call'; name: string; callId: string; data: Record<string, unknown> }
   | { id: string; kind: 'tool_result'; callId: string; text: string; status: 'success' | 'error' }
   | { id: string; kind: 'diff'; path: string; oldText: string; newText: string }
-  | { id: string; kind: 'artifact'; name: string; mediaType: string; text?: string; referenceOnly?: boolean; bytes?: number; originalChat?: string };
+  | {
+    id: string; kind: 'artifact'; name: string; mediaType: string; text?: string; referenceOnly?: boolean; bytes?: number; originalChat?: string;
+    /** Attachment blocks only: whether the server holds the file itself. Absent when it did not say. */
+    archived?: boolean;
+    /** The API path that redirects to the archived file. Set only when `archived` is true. */
+    download?: string;
+  };
 
 export interface SessionTurn {
   id: string;

@@ -34,6 +34,7 @@ import { DistillationBaseUrl1700000028000 } from "./migrations/1700000028000-Dis
 import { McpOAuth1700000029000 } from "./migrations/1700000029000-McpOAuth.js";
 import { PublicShares1700000030000 } from "./migrations/1700000030000-PublicShares.js";
 import { AnnotationAuthor1700000031000 } from "./migrations/1700000031000-AnnotationAuthor.js";
+import { AttachmentFiles1700000032000 } from "./migrations/1700000032000-AttachmentFiles.js";
 
 export const MIGRATIONS = [
   Initial1700000000000, CredentialBilling1700000001000, SessionIdentity1700000002000,
@@ -47,7 +48,7 @@ export const MIGRATIONS = [
   SessionRowIndexes1700000022000, DeviceAuthorizations1700000023000, RefreshTokens1700000024000,
   SessionActivityDates1700000025000, ProjectOverrides1700000026000, MemoryChangedAt1700000027000,
   DistillationBaseUrl1700000028000, McpOAuth1700000029000, PublicShares1700000030000,
-  AnnotationAuthor1700000031000,
+  AnnotationAuthor1700000031000, AttachmentFiles1700000032000,
 ];
 
 /** A connection that runs no migrations and creates no account, for operator tools. */

@@ -1,7 +1,7 @@
 import type { DataSource } from "typeorm";
 import type { Annotation, AnnotationKind, MemoryDocument, MemoryRevision, Visibility } from "../../../libs/canonical/src/generated.js";
 import type { ArchivedSession, SessionFacetCounts, SessionFilter, SessionHeader, SessionHeaderPage, SessionPage, SessionTurnPage, TenantContext } from "../context.js";
-import type { AnnotationStore, ArchiveStore, MemoryCapture, NoteMatch, SessionParse } from "../interfaces.js";
+import type { AnnotationStore, ArchiveStore, AttachmentBlock, MemoryCapture, NoteMatch, SessionParse } from "../interfaces.js";
 import type {
   CollectionRecord, DistillationSettings, JobRecord, MachineCommandRecord, MachineRecord,
   RawArtifactRecord, RedactionReviewRecord, ShareGrantRecord, ShareTokenLookup,
@@ -9,6 +9,7 @@ import type {
 } from "../records.js";
 import { PostgresAnnotationStore } from "./annotations.js";
 import { PostgresArtifactStore } from "./artifacts.js";
+import { PostgresAttachmentStore } from "./attachments.js";
 import { PostgresCollectionStore } from "./collections.js";
 import { PostgresJobStore } from "./jobs.js";
 import { PostgresMemoryStore } from "./memory.js";
@@ -39,6 +40,7 @@ export class PostgresArchiveStore implements ArchiveStore {
   private readonly teams: PostgresTeamStore;
   private readonly teamOptins: PostgresTeamOptinStore;
   private readonly artifacts: PostgresArtifactStore;
+  private readonly attachments: PostgresAttachmentStore;
   private readonly jobs: PostgresJobStore;
   private readonly settings: PostgresSettingsStore;
   private readonly machines: PostgresMachineStore;
@@ -53,6 +55,7 @@ export class PostgresArchiveStore implements ArchiveStore {
     this.teams = new PostgresTeamStore(runner, this.sessions, this.collections);
     this.teamOptins = new PostgresTeamOptinStore(runner);
     this.artifacts = new PostgresArtifactStore(runner);
+    this.attachments = new PostgresAttachmentStore(runner);
     this.jobs = new PostgresJobStore(runner);
     this.settings = new PostgresSettingsStore(runner);
     // After settings and annotations: accepting a transfer has to project the
@@ -147,6 +150,8 @@ export class PostgresArchiveStore implements ArchiveStore {
   countUnparsedArtifactsBySource(context: TenantContext) { return this.artifacts.countUnparsedArtifactsBySource(context); }
   listRawArtifacts(context: TenantContext): Promise<RawArtifactRecord[]> { return this.artifacts.listRawArtifacts(context); }
   hasNewerCapture(context: TenantContext, sessionId: string, artifact: RawArtifactRecord): Promise<boolean> { return this.artifacts.hasNewerCapture(context, sessionId, artifact); }
+  findSessionBlock(context: TenantContext, sessionId: string, blockId: string): Promise<{ sessionId: string; tool: string; block: AttachmentBlock } | null> { return this.attachments.findSessionBlock(context, sessionId, blockId); }
+  findAttachmentFiles(context: TenantContext, source: string, fileIds: readonly string[]): Promise<Map<string, RawArtifactRecord>> { return this.attachments.findAttachmentFiles(context, source, fileIds); }
 
   saveJob(context: TenantContext, job: JobRecord): Promise<void> { return this.jobs.saveJob(context, job); }
   getJob(context: TenantContext, jobId: string): Promise<JobRecord | null> { return this.jobs.getJob(context, jobId); }
