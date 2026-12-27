@@ -2,6 +2,7 @@ mod activity;
 mod capture;
 mod compressed;
 mod fake;
+mod file_headers;
 mod ingest;
 mod legacy;
 mod outage;

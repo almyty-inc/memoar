@@ -78,7 +78,8 @@ impl OfflineQueue {
     ) -> Result<Vec<QueuedArtifact>, DaemonError> {
         let mut statement = self.connection.prepare(
             "SELECT sha256, size, source, source_path, local_path, modified_at,
-                    status, attempts, last_error, redacted, redaction_count, redaction_key
+                    status, attempts, last_error, redacted, redaction_count, redaction_key,
+                    content_type, file_name
              FROM artifacts
              WHERE status IN ('pending', 'retry')
                AND attempts < ?2
@@ -251,7 +252,8 @@ impl OfflineQueue {
         self.connection
             .query_row(
                 "SELECT sha256, size, source, source_path, local_path, modified_at,
-                        status, attempts, last_error, redacted, redaction_count, redaction_key
+                        status, attempts, last_error, redacted, redaction_count, redaction_key,
+                        content_type, file_name
                  FROM artifacts WHERE sha256 = ?1 AND source_path = ?2",
                 params![sha256, source_path],
                 row_to_artifact,
@@ -281,5 +283,7 @@ fn row_to_artifact(row: &rusqlite::Row<'_>) -> rusqlite::Result<QueuedArtifact> 
             email_addresses: masks.contains("e1"),
             home_paths: masks.contains("h1"),
         },
+        content_type: row.get(12)?,
+        file_name: row.get(13)?,
     })
 }

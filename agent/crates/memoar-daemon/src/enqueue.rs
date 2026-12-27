@@ -24,17 +24,19 @@ use crate::workspace::WorkspaceResolver;
 /// Only metadata is held between preparing a file and committing its row.
 /// Masked bytes are already on disk, never accumulated for an entire batch.
 pub(crate) struct Prepared {
-    sha256: String,
-    source_path: String,
+    pub(crate) sha256: String,
+    pub(crate) source_path: String,
     size: i64,
     source: String,
     local_path: String,
     modified: String,
     replacements: i64,
     source_size: i64,
-    key: String,
+    pub(crate) key: String,
     workspace: Option<String>,
-    synced: bool,
+    pub(crate) synced: bool,
+    pub(crate) content_type: Option<String>,
+    pub(crate) file_name: Option<String>,
 }
 
 impl OfflineQueue {
@@ -118,6 +120,8 @@ impl OfflineQueue {
             key,
             workspace: workspace.map(str::to_owned),
             synced,
+            content_type: None,
+            file_name: None,
         })
     }
 
@@ -125,8 +129,9 @@ impl OfflineQueue {
         self.connection.execute(
             "INSERT INTO artifacts
                (sha256, source_path, size, source, local_path, modified_at, status, queued_at,
-                redacted, redaction_count, source_size, redaction_key, workspace)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'pending', ?7, ?8, ?9, ?10, ?11, ?12)
+                redacted, redaction_count, source_size, redaction_key, workspace,
+                content_type, file_name)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'pending', ?7, ?8, ?9, ?10, ?11, ?12, ?14, ?15)
              ON CONFLICT(sha256, source_path) DO UPDATE SET
                size = excluded.size,
                source = excluded.source,
@@ -143,11 +148,14 @@ impl OfflineQueue {
                redaction_count = excluded.redaction_count,
                source_size = excluded.source_size,
                redaction_key = excluded.redaction_key,
-               workspace = excluded.workspace",
+               workspace = excluded.workspace,
+               content_type = excluded.content_type,
+               file_name = excluded.file_name",
             params![
                 row.sha256, row.source_path, row.size, row.source, row.local_path,
                 row.modified, Utc::now().to_rfc3339(), row.replacements > 0,
                 row.replacements, row.source_size, row.key, row.workspace, row.synced,
+                row.content_type, row.file_name,
             ],
         )?;
         Ok(())
@@ -231,7 +239,12 @@ impl OfflineQueue {
         Ok(found.is_some())
     }
 
-    fn synced_for(&self, sha256: &str, source_path: &str, key: &str) -> Result<bool, DaemonError> {
+    pub(crate) fn synced_for(
+        &self,
+        sha256: &str,
+        source_path: &str,
+        key: &str,
+    ) -> Result<bool, DaemonError> {
         let status: Option<String> = self
             .connection
             .query_row(

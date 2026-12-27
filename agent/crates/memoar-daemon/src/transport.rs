@@ -218,7 +218,7 @@ impl SyncTransport for HttpTransport {
     }
 
     fn upload_body(&self, artifact: &QueuedArtifact, body: UploadBody) -> Result<(), DaemonError> {
-        let request = self.artifact_request(artifact, body, &[])?;
+        let request = self.artifact_request(artifact, body, &ingest::file_headers(artifact))?;
         self.send(request).map(|_| ())
     }
 

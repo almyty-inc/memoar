@@ -11,8 +11,9 @@ use crate::error::DaemonError;
 use crate::space::{SpaceCheck, SpaceFloor, ensure_space};
 
 /// 4 stopped copying every artifact: a row names its source file and a blob
-/// only when the bytes to upload differ from the source.
-const SCHEMA_VERSION: i64 = 4;
+/// only when the bytes to upload differ from the source. 5 added the media
+/// type and name of a chat service's files.
+const SCHEMA_VERSION: i64 = 5;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -58,6 +59,12 @@ pub struct QueuedArtifact {
     /// Captured policy also applies when retrying after settings change.
     #[serde(skip)]
     pub(crate) path_masks: crate::RedactionConfig,
+    /// For a file a chat service stores, its media type as the service gave it.
+    #[serde(default)]
+    pub content_type: Option<String>,
+    /// For a file a chat service stores, its name.
+    #[serde(default)]
+    pub file_name: Option<String>,
 }
 
 impl QueuedArtifact {
@@ -170,6 +177,10 @@ impl OfflineQueue {
         ensure_column(&connection, "artifacts", "source_size", "INTEGER")?;
         ensure_column(&connection, "artifacts", "redaction_key", "TEXT")?;
         ensure_column(&connection, "artifacts", "workspace", "TEXT")?;
+        // Schema 5. The media type and name of a file a chat service stores,
+        // sent with its upload. Null for every other artifact.
+        ensure_column(&connection, "artifacts", "content_type", "TEXT")?;
+        ensure_column(&connection, "artifacts", "file_name", "TEXT")?;
         connection.execute_batch(
             "CREATE INDEX IF NOT EXISTS idx_artifacts_source ON artifacts(source_path, modified_at);
              CREATE INDEX IF NOT EXISTS idx_artifacts_local ON artifacts(local_path);",
