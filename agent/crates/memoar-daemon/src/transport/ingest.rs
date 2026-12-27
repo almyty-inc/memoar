@@ -14,6 +14,24 @@ use crate::wire::UploadBody;
 /// `GET /capabilities` is small and public. A slow answer is treated as none.
 const CAPABILITIES_TIMEOUT: Duration = Duration::from_secs(15);
 
+/// The media type and name of a chat service's file, when the row has them,
+/// as `extra` headers for [`HttpTransport::artifact_request`]. The name is
+/// percent-encoded like the source path. A media type that is not a valid
+/// header value is left out rather than failing the upload.
+pub(crate) fn file_headers(artifact: &QueuedArtifact) -> Vec<(&'static str, String)> {
+    let mut headers = Vec::new();
+    if let Some(media) = artifact.content_type.as_deref().filter(|value| {
+        value
+            .bytes()
+            .all(|byte| byte == b' ' || byte.is_ascii_graphic())
+    }) {
+        headers.push(("x-memoar-content-type", media.to_owned()));
+    }
+    if let Some(name) = &artifact.file_name {
+        headers.push(("x-memoar-file-name", encode_source_path(name)));
+    }
+    headers
+}
 impl HttpTransport {
     /// The authorized `PUT /ingest/artifacts/{sha256}` for `body`.
     ///

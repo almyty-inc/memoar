@@ -91,6 +91,24 @@ pub fn chats(count: usize) -> Option<String> {
     }
 }
 
+/// `Files: 12 of 40 archived · 2 not fetched`, or nothing before the first
+/// attachment is known.
+#[must_use]
+pub fn files(state: &SyncState) -> Option<String> {
+    let counts = state.file_counts();
+    if counts.known == 0 {
+        return None;
+    }
+    let mut line = format!(
+        "Files: {} of {} archived",
+        grouped(counts.fetched),
+        grouped(counts.known)
+    );
+    if counts.failed > 0 {
+        line.push_str(&format!(" · {} not fetched", grouped(counts.failed)));
+    }
+    Some(line)
+}
 fn grouped(n: usize) -> String {
     let digits = n.to_string();
     let mut out = String::new();
@@ -199,5 +217,40 @@ mod tests {
         assert_eq!(grouped(7), "7");
         assert_eq!(grouped(1204), "1,204");
         assert_eq!(grouped(1_234_567), "1,234,567");
+    }
+
+    #[test]
+    fn files_say_how_many_are_archived_and_how_many_could_not_be() {
+        use crate::account_sync::files::{FileEntry, FileRef, FileStatus};
+        let mut state = synced(1);
+        assert_eq!(files(&state), None);
+        for (id, status) in [
+            ("a", FileStatus::Fetched),
+            ("b", FileStatus::Pending),
+            (
+                "c",
+                FileStatus::NotFetched {
+                    reason: "gone".to_owned(),
+                },
+            ),
+        ] {
+            let file = FileRef {
+                id: id.to_owned(),
+                conversation: "c0".to_owned(),
+                name: None,
+                media_type: None,
+                size: None,
+                path: None,
+            };
+            state
+                .files
+                .insert(id.to_owned(), FileEntry { file, status });
+        }
+        assert_eq!(
+            files(&state).as_deref(),
+            Some("Files: 1 of 3 archived · 1 not fetched")
+        );
+        state.files.remove("c");
+        assert_eq!(files(&state).as_deref(), Some("Files: 1 of 2 archived"));
     }
 }

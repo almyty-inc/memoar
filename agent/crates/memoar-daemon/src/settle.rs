@@ -48,11 +48,14 @@ impl OfflineQueue {
         let Some(redaction) = redaction else {
             return Ok(false);
         };
-        match self.enqueue_with_redaction(
-            &artifact.source,
-            Path::new(&artifact.source_path),
-            redaction,
-        ) {
+        let path = Path::new(&artifact.source_path);
+        // A chat service's file keeps its media type and name, and binary
+        // content stays unredacted.
+        let queued = match crate::files::FileMeta::of(artifact) {
+            Some(file) => self.enqueue_file(&artifact.source, path, &file, redaction),
+            None => self.enqueue_with_redaction(&artifact.source, path, redaction),
+        };
+        match queued {
             Ok(_) => Ok(true),
             Err(error) if error.is_skippable() || matches!(error, DaemonError::Io { .. }) => {
                 Ok(false)

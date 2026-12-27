@@ -4,13 +4,16 @@
 //!
 //! The bytes are the service's answer, unchanged. A conversation fetched again
 //! after it changed overwrites its file, and the queue sends the new bytes as
-//! it does for a transcript that grew.
+//! it does for a transcript that grew. Attachment files go under `files/` by
+//! the service's own id and are queued under its file source with their media
+//! type and name. The configured masks reach only text files.
 
 use std::path::{Path, PathBuf};
 
-use memoar_daemon::{OfflineQueue, RedactionConfig};
+use memoar_daemon::{FileMeta, OfflineQueue, RedactionConfig};
 
 use super::engine::Sink;
+use super::files::Download;
 use super::service::{ServiceInfo, Summary};
 use super::state::{ServiceDir, SyncState, write_atomically};
 
@@ -67,6 +70,20 @@ impl QueueSink {
 
 pub use memoar_cli::chats::file_name;
 
+/// A service's file id as a file name: the id itself, with anything but
+/// letters, digits, `-` and `_` replaced, so it ends the source path.
+#[must_use]
+pub fn stored_file_name(id: &str) -> String {
+    id.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
 /// The masks the CLI's configuration sets, read as capture reads them.
 #[must_use]
 pub fn configured_redaction(config_dir: &Path) -> RedactionConfig {
@@ -94,6 +111,23 @@ impl Sink for QueueSink {
         Ok(())
     }
 
+    fn store_file(&mut self, service: &ServiceInfo, file: &Download<'_>) -> Result<(), String> {
+        let path = self.dir.files().join(stored_file_name(&file.file.id));
+        write_atomically(&path, file.bytes).map_err(|error| error.to_string())?;
+        let meta = FileMeta {
+            content_type: file.content_type.map(str::to_owned),
+            file_name: file.file.name.clone(),
+        };
+        let redaction = self.redaction;
+        self.queue()?
+            .enqueue_file(service.file_source, &path, &meta, redaction)
+            .map_err(|error| error.to_string())?;
+        Ok(())
+    }
+
+    fn stored(&mut self, id: &str) -> Option<Vec<u8>> {
+        std::fs::read(self.dir.conversations().join(file_name(id))).ok()
+    }
     fn checkpoint(&mut self, state: &SyncState) {
         // A state that could not be saved costs a repeated fetch, not data.
         let _ = self.dir.save(state);
@@ -103,6 +137,7 @@ impl Sink for QueueSink {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::account_sync::files::FileRef;
 
     #[test]
     fn a_conversation_id_is_a_safe_file_name() {
@@ -110,33 +145,81 @@ mod tests {
         assert_eq!(file_name("../etc/passwd"), "___etc_passwd.json");
     }
 
+    fn chatgpt() -> ServiceInfo {
+        ServiceInfo {
+            id: "chatgpt",
+            name: "ChatGPT",
+            source: "chatgpt-web",
+            file_source: "chatgpt-web-file",
+            home: "https://chatgpt.com/",
+            sign_in: "https://chatgpt.com/",
+        }
+    }
+
     #[test]
     fn a_fetched_conversation_is_queued_under_the_service_source() {
         let temp = tempfile::tempdir().unwrap();
         let mut sink = QueueSink::new(temp.path(), "chatgpt", RedactionConfig::disabled());
-        let info = ServiceInfo {
-            id: "chatgpt",
-            name: "ChatGPT",
-            source: "chatgpt-web",
-            home: "https://chatgpt.com/",
-            sign_in: "https://chatgpt.com/",
-        };
         let summary = Summary {
             created: None,
             id: "c1".to_owned(),
             updated: "1".to_owned(),
         };
 
-        sink.store(&info, &summary, b"{\"mapping\":{}}").unwrap();
+        sink.store(&chatgpt(), &summary, b"{\"mapping\":{}}")
+            .unwrap();
 
         let file = temp
             .path()
             .join("account-sync/chatgpt/conversations/c1.json");
         assert_eq!(std::fs::read(&file).unwrap(), b"{\"mapping\":{}}");
+        assert_eq!(sink.stored("c1").unwrap(), b"{\"mapping\":{}}");
+        assert_eq!(sink.stored("absent"), None);
         let queue = OfflineQueue::open(&temp.path().join("queue.sqlite3")).unwrap();
         let pending = queue.pending(10).unwrap();
         assert_eq!(pending.len(), 1);
         assert_eq!(pending[0].source, "chatgpt-web");
+    }
+
+    #[test]
+    fn a_fetched_file_is_kept_by_its_id_and_queued_unredacted_with_its_type_and_name() {
+        let temp = tempfile::tempdir().unwrap();
+        let masks = RedactionConfig {
+            secrets: true,
+            email_addresses: true,
+            home_paths: false,
+        };
+        let mut sink = QueueSink::new(temp.path(), "chatgpt", masks);
+        let file = FileRef {
+            id: "file-a/b".to_owned(),
+            conversation: "c1".to_owned(),
+            name: Some("plot one.png".to_owned()),
+            media_type: Some("image/png".to_owned()),
+            size: None,
+            path: None,
+        };
+        let bytes = [&[0x89_u8, b'P', b'N', b'G', 0xff][..], b"a@example.invalid"].concat();
+
+        sink.store_file(
+            &chatgpt(),
+            &Download {
+                file: &file,
+                bytes: &bytes,
+                content_type: Some("image/png"),
+            },
+        )
+        .unwrap();
+
+        let kept = temp.path().join("account-sync/chatgpt/files/file-a_b");
+        assert_eq!(std::fs::read(&kept).unwrap(), bytes);
+        let queue = OfflineQueue::open(&temp.path().join("queue.sqlite3")).unwrap();
+        let pending = queue.pending(10).unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].source, "chatgpt-web-file");
+        assert_eq!(pending[0].content_type.as_deref(), Some("image/png"));
+        assert_eq!(pending[0].file_name.as_deref(), Some("plot one.png"));
+        assert_eq!(pending[0].content_path(), kept.as_path());
+        assert!(!pending[0].redacted);
     }
 
     #[test]

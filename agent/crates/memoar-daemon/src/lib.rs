@@ -12,6 +12,7 @@ mod declare;
 mod enqueue;
 mod error;
 mod etl;
+mod files;
 mod header_path;
 mod held;
 mod limits;
@@ -51,6 +52,7 @@ pub use crate::capture::{
 };
 pub use crate::enqueue::sha256_bytes;
 pub use crate::error::DaemonError;
+pub use crate::files::{FileMeta, is_text_media};
 pub use crate::held::PolicyApplied;
 pub use crate::manifest::{IngestManifest, IngestReceipt, ManifestArtifact, SyncTransport};
 pub use crate::plan::{

@@ -156,6 +156,7 @@ fn probe(shot: Option<String>) -> bool {
                 },
                 headers: None,
                 binary: false,
+                anonymous: false,
             },
         )
         .expect("post");

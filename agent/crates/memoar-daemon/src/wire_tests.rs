@@ -68,6 +68,8 @@ fn artifact() -> QueuedArtifact {
         redacted: false,
         redaction_count: 0,
         path_masks: RedactionConfig::disabled(),
+        content_type: None,
+        file_name: None,
     }
 }
 

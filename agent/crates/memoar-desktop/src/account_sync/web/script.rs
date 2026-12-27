@@ -36,7 +36,7 @@ pub fn body(request: &Request) -> String {
     return JSON.stringify({{ status: extra.status, body: "", retryAfter: retryAfter(extra) }});
   }}
   if (extra === null) return JSON.stringify({{ status: 401, body: "", retryAfter: null }});
-  const init = {{ method: "{method}", credentials: "include", headers: Object.assign({{ Accept: {accept} }}, extra) }};
+  const init = {{ method: "{method}", credentials: {credentials}, headers: Object.assign({{ Accept: {accept} }}, extra) }};
   const payload = {payload};
   if (payload !== null) {{ init.body = payload; init.headers["Content-Type"] = {content_type}; }}
   const response = await fetch({url}, init);
@@ -58,6 +58,11 @@ pub fn body(request: &Request) -> String {
             "\"application/json\""
         },
         binary = request.binary,
+        credentials = if request.anonymous {
+            "\"omit\""
+        } else {
+            "\"include\""
+        },
     )
 }
 
@@ -108,6 +113,7 @@ mod tests {
             },
             headers: None,
             binary: false,
+            anonymous: false,
         };
         let script = body(&request);
         assert!(script.contains(r#"fetch("https://example.invalid/a\"b", init)"#));
@@ -145,6 +151,9 @@ mod tests {
         assert!(file.contains("Accept: \"*/*\""));
         assert!(file.contains("if (true && response.ok)"));
         assert!(file.contains("btoa(raw)"));
+        assert!(file.contains("credentials: \"include\""));
+        let signed = body(&Request::get("https://files.example.invalid/f").anonymous());
+        assert!(signed.contains("credentials: \"omit\""));
         let response = answer(
             r#"{"status":200,"body":"AAEC/w==","retryAfter":null,"contentType":"image/png"}"#,
         )

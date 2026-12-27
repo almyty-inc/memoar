@@ -19,6 +19,8 @@ pub struct ServiceInfo {
     pub name: &'static str,
     /// The source the archive files its conversations under.
     pub source: &'static str,
+    /// The source its attachment files go up under: `<source>-file`.
+    pub file_source: &'static str,
     /// The page the hidden web view opens to make requests from. Any page on
     /// the service's origin works, and a light one loads fastest.
     pub home: &'static str,
@@ -49,6 +51,9 @@ pub struct Request {
     /// Read the body as bytes. The web view hands them over base64-encoded,
     /// since a script can only return text, and `Response::bytes` decodes them.
     pub binary: bool,
+    /// Send no cookies: for a signed link on another origin, whose signature
+    /// is the credential and whose host would refuse a credentialed read.
+    pub anonymous: bool,
 }
 
 impl Request {
@@ -59,6 +64,7 @@ impl Request {
             method: Method::Get,
             headers: None,
             binary: false,
+            anonymous: false,
         }
     }
 
@@ -72,6 +78,12 @@ impl Request {
     #[must_use]
     pub fn binary(mut self) -> Self {
         self.binary = true;
+        self
+    }
+
+    #[must_use]
+    pub fn anonymous(mut self) -> Self {
+        self.anonymous = true;
         self
     }
 }
@@ -213,6 +225,12 @@ pub trait Service: Send + Sync {
         account: &Account,
         summary: &Summary,
     ) -> Result<Vec<u8>, SyncError>;
+
+    /// How the service's attachment files are listed and downloaded, for a
+    /// service whose files memoar reads.
+    fn files(&self) -> Option<&dyn super::files::Files> {
+        None
+    }
 }
 
 /// The response, when its status says it holds what was asked for.

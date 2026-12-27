@@ -13,6 +13,8 @@ use crate::account_sync::chatgpt::Chatgpt;
 use crate::account_sync::claude::Claude;
 use crate::account_sync::service::{Request, Response, TransportError};
 
+#[path = "files_tests.rs"]
+mod files_tests;
 #[path = "pacing_tests.rs"]
 mod pacing_tests;
 #[path = "engine_stop_tests.rs"]
@@ -24,6 +26,7 @@ struct Fake {
     routes: BTreeMap<String, Response>,
     asked: Vec<String>,
     headers_used: Vec<bool>,
+    sent: Vec<Request>,
 }
 
 impl Fake {
@@ -42,12 +45,27 @@ impl Fake {
             },
         );
     }
+
+    /// A file, base64-encoded the way the web view returns one.
+    fn file(&mut self, url: &str, bytes: &[u8], content_type: &str) {
+        use base64::Engine as _;
+        self.routes.insert(
+            url.to_owned(),
+            Response {
+                status: 200,
+                body: base64::engine::general_purpose::STANDARD.encode(bytes),
+                retry_after: None,
+                content_type: Some(content_type.to_owned()),
+            },
+        );
+    }
 }
 
 impl Transport for Fake {
     fn send(&mut self, request: &Request) -> Result<Response, TransportError> {
         self.asked.push(request.url.clone());
         self.headers_used.push(request.headers.is_some());
+        self.sent.push(request.clone());
         self.routes
             .get(&request.url)
             .cloned()
@@ -79,9 +97,15 @@ impl Clock for FakeClock {
     }
 }
 
+/// One file the sink was handed: source, id, bytes, media type, name.
+type KeptFile = (String, String, Vec<u8>, Option<String>, Option<String>);
+
 #[derive(Default)]
 struct Kept {
     stored: Vec<(String, Vec<u8>)>,
+    files: Vec<KeptFile>,
+    /// Conversations already on disk, by id.
+    on_disk: BTreeMap<String, Vec<u8>>,
     checkpoints: usize,
 }
 
@@ -95,6 +119,25 @@ impl Sink for Kept {
         assert_eq!(service.source, service.source.trim());
         self.stored.push((summary.id.clone(), bytes.to_vec()));
         Ok(())
+    }
+
+    fn store_file(
+        &mut self,
+        service: &ServiceInfo,
+        file: &crate::account_sync::files::Download<'_>,
+    ) -> Result<(), String> {
+        self.files.push((
+            service.file_source.to_owned(),
+            file.file.id.clone(),
+            file.bytes.to_vec(),
+            file.content_type.map(str::to_owned),
+            file.file.name.clone(),
+        ));
+        Ok(())
+    }
+
+    fn stored(&mut self, id: &str) -> Option<Vec<u8>> {
+        self.on_disk.get(id).cloned()
     }
 
     fn checkpoint(&mut self, _state: &SyncState) {

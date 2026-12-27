@@ -11,8 +11,9 @@ use crate::error::DaemonError;
 use crate::space::{SpaceCheck, SpaceFloor, ensure_space};
 
 /// 4 stopped copying every artifact: a row names its source file and a blob
-/// only when the bytes to upload differ from the source.
-const SCHEMA_VERSION: i64 = 4;
+/// only when the bytes to upload differ from the source. 5 added the media
+/// type and name of a chat service's files.
+const SCHEMA_VERSION: i64 = 5;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -58,20 +59,34 @@ pub struct QueuedArtifact {
     /// Captured policy also applies when retrying after settings change.
     #[serde(skip)]
     pub(crate) path_masks: crate::RedactionConfig,
+    /// For a file a chat service stores, its media type as the service gave it.
+    #[serde(default)]
+    pub content_type: Option<String>,
+    /// For a file a chat service stores, its name.
+    #[serde(default)]
+    pub file_name: Option<String>,
 }
 
 impl QueuedArtifact {
     /// Keep the local path for reads and acknowledgements only. A Claude project
     /// directory can repeat the entire home path with hyphens for separators.
     /// A stable directory ID also distinguishes equal filenames in two projects.
+    ///
+    /// The archive finds a chat service's file by the `/files/<file id>` its
+    /// path ends with, so a `<service>-file` path keeps that ending, with
+    /// forward slashes, whether masked or not.
     pub(crate) fn upload_path(&self) -> String {
         let path = crate::source_bytes::logical_source_path(&self.source_path);
+        let file = self.source.ends_with("-file");
         let mut wire = path.to_owned();
-        if self.path_masks.home_paths
-            && let Some((parent, name)) = path.rsplit_once(['/', '\\'])
-        {
-            let id = crate::enqueue::sha256_bytes(parent.as_bytes());
-            wire = format!("/home/[REDACTED_USER]/{id}/{name}");
+        if let Some((parent, name)) = path.rsplit_once(['/', '\\']) {
+            if self.path_masks.home_paths {
+                let id = crate::enqueue::sha256_bytes(parent.as_bytes());
+                let folder = if file { "/files" } else { "" };
+                wire = format!("/home/[REDACTED_USER]/{id}{folder}/{name}");
+            } else if file {
+                wire = path.replace('\\', "/");
+            }
         }
         let masked = crate::redaction::redact_bytes(wire.as_bytes(), self.path_masks);
         String::from_utf8(masked.bytes).expect("redaction preserves UTF-8")
@@ -170,6 +185,10 @@ impl OfflineQueue {
         ensure_column(&connection, "artifacts", "source_size", "INTEGER")?;
         ensure_column(&connection, "artifacts", "redaction_key", "TEXT")?;
         ensure_column(&connection, "artifacts", "workspace", "TEXT")?;
+        // Schema 5. The media type and name of a file a chat service stores,
+        // sent with its upload. Null for every other artifact.
+        ensure_column(&connection, "artifacts", "content_type", "TEXT")?;
+        ensure_column(&connection, "artifacts", "file_name", "TEXT")?;
         connection.execute_batch(
             "CREATE INDEX IF NOT EXISTS idx_artifacts_source ON artifacts(source_path, modified_at);
              CREATE INDEX IF NOT EXISTS idx_artifacts_local ON artifacts(local_path);",

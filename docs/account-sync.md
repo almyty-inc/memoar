@@ -22,11 +22,12 @@ With Desktop open, the regular CLI background service finishes its current pass 
 3. A pass asks the endpoints the site's own UI asks: the list of conversations, newest change first, then each conversation whose change stamp differs from the one kept. The request runs as `fetch` inside the service's own page, in an isolated script world, so it carries the session's cookies as the site does. A token the site keeps in the page (ChatGPT's access token) is read by a script in the page and never reaches the app.
 4. Each conversation is written as the service sent it, byte for byte, to `<data dir>/account-sync/<service>/conversations/<id>.json` and queued under the service's source id (`chatgpt-web`, `claude-web`). The next capture uploads it like any session file, with the masks the machine is set to.
 5. On the server, `chatgpt-web` and `claude-web` parsers turn each conversation into a canonical session. A shape they do not know is kept as raw bytes with a diagnostic, to be parsed again later.
+6. The files a stored conversation attaches (images, PDFs, documents) are listed in `state.json` by the service's own file id and downloaded after the pass's conversations, from the credits they left. Claude files come from the conversation's own asset paths on claude.ai: the original, else the PDF rendering, else the preview, never the thumbnail. An attachment whose text is already in the conversation is skipped. A ChatGPT file takes two requests: the download link with the page's bearer header, then the signed link without it, and without cookies when the link is on another origin. Each file is written to `files/<file id>` and queued under `chatgpt-web-file` or `claude-web-file` with its media type and name. The masks apply only to text files. A file larger than 64 MiB, one the service no longer has (404), one whose host refuses the web view, or one that failed five times is recorded as not fetched and never guessed at. Other failures wait an hour, then two, four and eight. The page shows "Files: x of y archived".
 
 ## Pacing
 
 - Memoar normally sends one request at a time with a randomized pause of 1 to 3 seconds. ChatGPT and Claude have separate budgets and waits.
-- Memoar allows up to 400 saved conversations per service per UTC day. Each fetch attempt uses one credit. One credit returns every 3 minutes and 36 seconds, up to 12. This allows about 8 or 9 more chats every 30 minutes during a large import. **Sync now** and restarting the app respect the same limits. The desktop shows local times.
+- Memoar allows up to 400 fetch requests per service per UTC day. Each conversation fetch attempt uses one credit, and each file request uses one too, so a ChatGPT file costs two. Conversations go first and files get the credits a pass leaves. One credit returns every 3 minutes and 36 seconds, up to 12. This allows about 8 or 9 more chats every 30 minutes during a large import. **Sync now** and restarting the app respect the same limits. The desktop shows local times.
 - Every 30 minutes Memoar checks the newest changes first. During a backfill it stops listing once it has enough work for this batch. If the newest chat is unchanged, it can resume at the last unfinished page. A final check from the top catches moved conversations before marking history complete. After that it can stop at the first page with an unchanged conversation.
 - On upgrade from 0.5.3, the first pass checks the list again to catch conversations missed by earlier syncs. Saved change stamps prevent duplicate downloads.
 - A 429 or a throttling 403 stops the pass. Memoar honors `Retry-After` in seconds or as an HTTP date. Without a usable header the wait starts at 15 minutes. Consecutive throttles impose a minimum of 30 minutes, then an hour, doubling up to a day. Longer provider waits always win. This also applies to sign-in checks. Each throttle halves the batch and doubles the request delay, down to 3 chats at 4 to 12 seconds apart. Each successful batch restores one step. Connection failures retry after five minutes.
@@ -38,6 +39,7 @@ With Desktop open, the regular CLI background service finishes its current pass 
 | What | Where |
 | --- | --- |
 | Progress: change stamps, today's count, the last pass's result | `<data dir>/account-sync/<service>/state.json` |
+| Attachment files, named by the service's own file id | `<data dir>/account-sync/<service>/files/` |
 | Fetched conversations | `<data dir>/account-sync/<service>/conversations/` |
 | Cookies and site storage on Linux and Windows | `<data dir>/account-sync/<service>/web/` |
 | Cookies and site storage on macOS | WebKit's per-app store for the identifier derived from the service id (`WKWebsiteDataStore dataStoreForIdentifier:`). WebKit does not let an app choose that directory. |
@@ -53,6 +55,7 @@ You can connect, pause or disconnect each service separately.
 | A service: sign-in page, signed-in check, list, fetch | `agent/crates/memoar-desktop/src/account_sync/<service>.rs` |
 | The service trait and HTTP status handling | `account_sync/service.rs` |
 | One pass: incremental listing, fetching, outcomes | `account_sync/engine.rs`, tested in `engine_tests.rs` with a fake transport |
+| Attachment files: listing, downloads, per-file backoff | `account_sync/files.rs`, `file_pass.rs`, `<service>_files.rs`, tested in `files_tests.rs` |
 | Pacing, jitter, daily cap, backoff | `account_sync/pacing.rs` |
 | State on disk | `account_sync/state.rs` |
 | Queue writing | `account_sync/sink.rs` |
@@ -69,11 +72,12 @@ A service is one Rust file on the desktop and one parser on the server.
 
 1. **Find the endpoints** the site's own UI calls, in a browser where you are signed in to your own account: the conversation list (and how it pages), one conversation, and how the page authenticates (cookie only, or a bearer token the page reads from somewhere). Do not script against an account that is not yours.
 2. **Write `account_sync/<service>.rs`** implementing `Service`:
-   - `ServiceInfo`: `id`, `name`, `source` (`<service>-web`), `home` (a light page on the API's origin, such as `robots.txt`), `sign_in`.
+   - `ServiceInfo`: `id`, `name`, `source` (`<service>-web`), `file_source` (`<service>-web-file`), `home` (a light page on the API's origin, such as `robots.txt`), `sign_in`.
    - `account`: a cheap signed-in check. Map the service's "not signed in" answer to `SyncError::SignedOut`.
    - `list`: one page, newest change first, with a cursor for the next. Each item needs an id and a change stamp.
    - `fetch`: the conversation's bytes exactly as sent. Check only that the shape is the one the parser reads, and return `SyncError::Shape` naming the missing field otherwise.
    - If the site sends a bearer token, write a header script (see `chatgpt.rs`) that reads it inside the page and returns the headers, or `null` when there is none.
+   - If messages attach files, return a `Files` implementation from `files()` (see `claude_files.rs` and `chatgpt_files.rs`): the attachments a stored conversation names, and how one is downloaded.
    - Unit tests for paging and shape errors. Run a pass against a fake transport in `engine_tests.rs`.
 3. **Register it** in `SERVICES` in `account_sync/mod.rs`. The page, pacing and state come with it.
 4. **Server**: a parser in `server/libs/parsers/src/<service>-web.ts`, registered in `index.ts` and in `ACCOUNT_FORMATS`, a version in `versions.ts`, a sniffer in `server/src/ingest/format-detection.ts`, labels in `server/src/source-labels.ts` and `web/src/lib/source-labels.ts`.

@@ -7,11 +7,13 @@
 
 use std::collections::HashSet;
 
+use super::file_pass::{self, Leftover};
+use super::files::Download;
 use super::pacing::{Budget, Clock, Jitter, Limits, Paced};
 use super::service::{Service, ServiceInfo, Summary, SyncError, Transport};
 use super::state::{Health, SyncState};
 
-/// Where fetched conversations go. The queue in the app.
+/// Where fetched conversations and files go. The queue in the app.
 pub trait Sink {
     /// Keeps one conversation's bytes for upload.
     ///
@@ -24,6 +26,18 @@ pub trait Sink {
         bytes: &[u8],
     ) -> Result<(), String>;
 
+    /// Keeps one attachment file for upload under the service's file source.
+    ///
+    /// # Errors
+    /// When it could not be kept, which stops the pass.
+    fn store_file(&mut self, service: &ServiceInfo, file: &Download<'_>) -> Result<(), String>;
+
+    /// A stored conversation's bytes, to list the attachments of
+    /// conversations kept before files were fetched.
+    fn stored(&mut self, _id: &str) -> Option<Vec<u8>> {
+        None
+    }
+
     /// Called after every change to `state`, so a pass cut short keeps its
     /// progress.
     fn checkpoint(&mut self, state: &SyncState);
@@ -33,6 +47,8 @@ pub trait Sink {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Outcome {
     pub fetched: u32,
+    /// Attachment files kept.
+    pub files: u32,
     pub requests: u32,
 }
 
@@ -66,13 +82,21 @@ pub fn run(
         budget,
         &mut outcome,
     );
+    // Files only after the conversations, from the credits they left.
+    let result = match result {
+        Ok(Some(left)) => file_pass::download(service, &mut paced, state, sink, left, clock.now())
+            .map(|kept| outcome.files = kept),
+        Ok(None) => Ok(()),
+        Err(error) => Err(error),
+    }
+    .map(|()| state.fetched_today >= limits.daily_cap);
     outcome.requests = paced.sent;
     let now = clock.now();
     state.retry_at = None;
     state.health = match result {
         Ok(capped) => {
             state.strikes = 0;
-            if outcome.fetched > 0 {
+            if outcome.fetched + outcome.files > 0 {
                 state.slowdown = state.slowdown.saturating_sub(1);
             }
             state.last_sync_at = Some(now);
@@ -107,7 +131,8 @@ pub(super) fn throttle(
             .unwrap_or(chrono::DateTime::<chrono::Utc>::MAX_UTC),
     }
 }
-/// The pass itself. `Ok(true)` when it stopped at the daily allowance.
+/// The conversations of a pass. `None` when the daily allowance was spent
+/// before it began, else the credits left over for files.
 fn pass(
     service: &dyn Service,
     transport: &mut dyn Transport,
@@ -116,9 +141,9 @@ fn pass(
     limits: Limits,
     mut budget: Budget,
     outcome: &mut Outcome,
-) -> Result<bool, SyncError> {
+) -> Result<Option<Leftover>, SyncError> {
     if state.fetched_today >= limits.daily_cap {
-        return Ok(true);
+        return Ok(None);
     }
     let account = service.account(transport)?;
     let count = budget.count as usize;
@@ -131,6 +156,7 @@ fn pass(
     for summary in changed.into_iter().take(count) {
         // Charge attempts, including throttled or unreadable conversations.
         budget.slot += budget.period;
+        budget.count -= 1;
         state.next_slot = Some(budget.slot);
         let bytes = match service.fetch(transport, &account, &summary) {
             Ok(bytes) => bytes,
@@ -145,6 +171,7 @@ fn pass(
         };
         sink.store(service.info(), &summary, &bytes)
             .map_err(SyncError::Store)?;
+        file_pass::register(service, state, &summary.id, &bytes);
         state.deferred.remove(&summary.id);
         state.known.insert(summary.id, summary.updated);
         state.fetched_today += 1;
@@ -156,7 +183,7 @@ fn pass(
     if state.backfilled {
         state.inventory = None;
     }
-    Ok(state.fetched_today >= limits.daily_cap)
+    Ok(Some(Leftover { account, budget }))
 }
 
 /// The listed conversations whose stamp differs from the kept one, newest
