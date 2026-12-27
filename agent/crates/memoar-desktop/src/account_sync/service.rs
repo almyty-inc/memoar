@@ -46,6 +46,9 @@ pub struct Request {
     /// request. Returns headers, a failed session Response, or `null` for a
     /// signed-out session. The token and session body never reach Rust.
     pub headers: Option<&'static str>,
+    /// Read the body as bytes. The web view hands them over base64-encoded,
+    /// since a script can only return text, and `Response::bytes` decodes them.
+    pub binary: bool,
 }
 
 impl Request {
@@ -55,6 +58,7 @@ impl Request {
             url: url.into(),
             method: Method::Get,
             headers: None,
+            binary: false,
         }
     }
 
@@ -63,15 +67,38 @@ impl Request {
         self.headers = Some(script);
         self
     }
+
+    /// For a file: images, PDFs and documents an account stores.
+    #[must_use]
+    pub fn binary(mut self) -> Self {
+        self.binary = true;
+        self
+    }
 }
 
 /// What came back. `status` 0 means the request never left the web view.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Response {
     pub status: u16,
+    /// Text, or base64 for a binary request.
     pub body: String,
     /// `Retry-After`, in seconds, when the service sent one.
     pub retry_after: Option<u64>,
+    /// The `Content-Type` the service sent, for a binary request.
+    pub content_type: Option<String>,
+}
+
+impl Response {
+    /// The bytes of a binary request's body.
+    ///
+    /// # Errors
+    /// When the body is not the base64 a binary request returns.
+    pub fn bytes(&self) -> Result<Vec<u8>, TransportError> {
+        use base64::Engine as _;
+        base64::engine::general_purpose::STANDARD
+            .decode(self.body.as_bytes())
+            .map_err(|_| TransportError::Script("the file came back unreadable".to_owned()))
+    }
 }
 
 /// Why a request produced no response at all.

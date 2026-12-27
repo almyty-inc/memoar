@@ -437,6 +437,7 @@ mod tests {
                     },
                     body: r#"[{"uuid":"test-org"}]"#.to_owned(),
                     retry_after: None,
+                    content_type: None,
                 })
             }
             fn release(&self, _: &Site) {}

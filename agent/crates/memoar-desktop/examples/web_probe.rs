@@ -15,6 +15,10 @@ use memoar_desktop::account_sync::service::{Method, Request};
 use memoar_desktop::account_sync::web::{self, Site};
 
 const PAGE: &str = "<!doctype html><title>Probe sign-in</title><body><h1>Probe sign-in</h1><form><input id=email placeholder=email autofocus></form></body>";
+/// Bytes no text decoding survives: a PNG signature with a NUL and 0xFF.
+const FILE: &[u8] = &[
+    0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff, 0xfe, 0x80,
+];
 
 fn serve() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
@@ -56,25 +60,32 @@ fn serve() -> String {
                         "auth": has("authorization:").is_some(),
                         "body": String::from_utf8_lossy(&body),
                     })
-                    .to_string(),
+                    .to_string()
+                    .into_bytes(),
                 ),
                 "/api/slow" => (
                     "429 Too Many Requests",
                     "Retry-After: 7\r\n".to_owned(),
-                    String::new(),
+                    Vec::new(),
+                ),
+                "/api/file" => (
+                    "200 OK",
+                    "Content-Type: image/png\r\n".to_owned(),
+                    FILE.to_vec(),
                 ),
                 _ => (
                     "200 OK",
                     "Content-Type: text/html\r\nSet-Cookie: probe=1; Path=/\r\n".to_owned(),
-                    PAGE.to_owned(),
+                    PAGE.as_bytes().to_vec(),
                 ),
             };
             let mut stream = stream;
             let _ = write!(
                 stream,
-                "HTTP/1.1 {status}\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{content}",
+                "HTTP/1.1 {status}\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n",
                 content.len()
             );
+            let _ = stream.write_all(&content);
         }
     });
     format!("http://{address}")
@@ -144,6 +155,7 @@ fn probe(shot: Option<String>) -> bool {
                     content_type: "application/x-www-form-urlencoded",
                 },
                 headers: None,
+                binary: false,
             },
         )
         .expect("post");
@@ -157,6 +169,14 @@ fn probe(shot: Option<String>) -> bool {
     all &= check(
         "a 429 and its Retry-After come back",
         slow.status == 429 && slow.retry_after == Some(7),
+    );
+    let file = host
+        .send(&site, &Request::get(url("/api/file")).binary())
+        .expect("file");
+    all &= check(
+        "a file comes back byte for byte with its type",
+        file.bytes().is_ok_and(|bytes| bytes == FILE)
+            && file.content_type.as_deref() == Some("image/png"),
     );
     host.release(&site);
 

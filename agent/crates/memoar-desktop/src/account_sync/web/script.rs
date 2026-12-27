@@ -36,16 +36,28 @@ pub fn body(request: &Request) -> String {
     return JSON.stringify({{ status: extra.status, body: "", retryAfter: retryAfter(extra) }});
   }}
   if (extra === null) return JSON.stringify({{ status: 401, body: "", retryAfter: null }});
-  const init = {{ method: "{method}", credentials: "include", headers: Object.assign({{ Accept: "application/json" }}, extra) }};
+  const init = {{ method: "{method}", credentials: "include", headers: Object.assign({{ Accept: {accept} }}, extra) }};
   const payload = {payload};
   if (payload !== null) {{ init.body = payload; init.headers["Content-Type"] = {content_type}; }}
   const response = await fetch({url}, init);
+  if ({binary} && response.ok) {{
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    let raw = "";
+    for (let at = 0; at < bytes.length; at += 32768) raw += String.fromCharCode.apply(null, bytes.subarray(at, at + 32768));
+    return JSON.stringify({{ status: response.status, body: btoa(raw), retryAfter: retryAfter(response), contentType: response.headers.get("content-type") }});
+  }}
   const text = await response.text();
   return JSON.stringify({{ status: response.status, body: text, retryAfter: retryAfter(response) }});
 }} catch (error) {{
   return JSON.stringify({{ status: 0, body: "", retryAfter: null }});
 }}"#,
         url = literal(&request.url),
+        accept = if request.binary {
+            "\"*/*\""
+        } else {
+            "\"application/json\""
+        },
+        binary = request.binary,
     )
 }
 
@@ -61,6 +73,8 @@ struct Answer {
     status: u16,
     body: String,
     retry_after: Option<f64>,
+    #[serde(default)]
+    content_type: Option<String>,
 }
 
 /// Reads what the script returned.
@@ -76,6 +90,7 @@ pub fn answer(returned: &str) -> Result<Response, TransportError> {
         // A positive number of seconds, as checked in the script.
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         retry_after: answer.retry_after.map(|seconds| seconds as u64),
+        content_type: answer.content_type,
     })
 }
 
@@ -92,6 +107,7 @@ mod tests {
                 content_type: "application/x-www-form-urlencoded",
             },
             headers: None,
+            binary: false,
         };
         let script = body(&request);
         assert!(script.contains(r#"fetch("https://example.invalid/a\"b", init)"#));
@@ -118,5 +134,28 @@ mod tests {
         assert_eq!(response.status, 429);
         assert_eq!(response.retry_after, Some(30));
         assert!(answer("TypeError: x").is_err());
+    }
+
+    #[test]
+    fn a_binary_request_returns_base64_and_its_content_type() {
+        let text = body(&Request::get("https://example.invalid/f"));
+        assert!(text.contains("Accept: \"application/json\""));
+        assert!(text.contains("if (false && response.ok)"));
+        let file = body(&Request::get("https://example.invalid/f").binary());
+        assert!(file.contains("Accept: \"*/*\""));
+        assert!(file.contains("if (true && response.ok)"));
+        assert!(file.contains("btoa(raw)"));
+        let response = answer(
+            r#"{"status":200,"body":"AAEC/w==","retryAfter":null,"contentType":"image/png"}"#,
+        )
+        .unwrap();
+        assert_eq!(response.bytes().unwrap(), vec![0, 1, 2, 255]);
+        assert_eq!(response.content_type.as_deref(), Some("image/png"));
+        assert!(
+            answer(r#"{"status":200,"body":"%%","retryAfter":null}"#)
+                .unwrap()
+                .bytes()
+                .is_err()
+        );
     }
 }

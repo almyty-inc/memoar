@@ -38,6 +38,7 @@ impl Fake {
                 status,
                 body: body.to_owned(),
                 retry_after: None,
+                content_type: None,
             },
         );
     }

@@ -25,6 +25,8 @@ memoar-cli = { path = "../memoar-cli" }
 memoar-connectors = { path = "../memoar-connectors" }
 memoar-daemon = { path = "../memoar-daemon" }
 chrono = { version = "0.4", features = ["clock", "serde"] }
+# Already in the tree. Web view scripts return text, so files arrive as base64.
+base64 = "0.22"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 env_logger = "0.11"
