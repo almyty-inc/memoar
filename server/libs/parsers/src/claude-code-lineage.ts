@@ -25,22 +25,38 @@ export interface ClaudeCodeLineage {
 
 export const CONTINUATION_PREFIX = "This session is being continued from a previous conversation";
 
-/** The lineage a transcript states, or null when it is a conversation of its own. */
-export function claudeCodeLineage(records: readonly Record<string, unknown>[], ownSessionId: string | null): ClaudeCodeLineage | null {
-  const lineage: ClaudeCodeLineage = {};
-  for (const record of records) {
-    if (record.type !== "derived-from" || !Array.isArray(record.sessions)) continue;
+/**
+ * The lineage a transcript states, read one record at a time.
+ *
+ * The `derived-from` entries are kept until the end, because whether one
+ * names this file itself depends on the session id of the first message,
+ * which can come after them.
+ */
+export class ClaudeCodeLineageReader {
+  private readonly derived: { id: string; via: string }[] = [];
+  private continuation: boolean | null = null;
+
+  see(record: Record<string, unknown>): void {
+    this.continuation ??= continuationOf(record);
+    if (record.type !== "derived-from" || !Array.isArray(record.sessions)) return;
     for (const entry of record.sessions as unknown[]) {
       if (!isRecord(entry)) continue;
       const id = stringValue(entry, "id");
-      const via = stringValue(entry, "via") ?? "unknown";
-      if (!id || id === ownSessionId) continue;
+      if (id) this.derived.push({ id, via: stringValue(entry, "via") ?? "unknown" });
+    }
+  }
+
+  /** The lineage, or null when it is a conversation of its own. */
+  result(ownSessionId: string | null): ClaudeCodeLineage | null {
+    const lineage: ClaudeCodeLineage = {};
+    for (const { id, via } of this.derived) {
+      if (id === ownSessionId) continue;
       if (via === "subprocess") lineage.spawnedBy ??= id;
       else lineage.derivedFrom ??= { nativeSessionId: id, via };
     }
+    if (!lineage.derivedFrom && this.continuation === true) lineage.continuation = true;
+    return Object.keys(lineage).length > 0 ? lineage : null;
   }
-  if (!lineage.derivedFrom && startsAsContinuation(records)) lineage.continuation = true;
-  return Object.keys(lineage).length > 0 ? lineage : null;
 }
 
 /**
@@ -53,17 +69,17 @@ export function subagentParentFromPath(seedNativeSessionId: string | undefined):
   return match?.[1] ?? null;
 }
 
-/** Whether the first message anybody could have typed is the carried-over summary. */
-function startsAsContinuation(records: readonly Record<string, unknown>[]): boolean {
-  for (const record of records) {
-    if (record.type !== "user" || !isRecord(record.message)) continue;
-    if (record.isMeta === true) continue;
-    if (record.isCompactSummary === true) return true;
-    const text = firstText(record.message.content);
-    if (text === null) continue;
-    return text.trimStart().startsWith(CONTINUATION_PREFIX);
-  }
-  return false;
+/**
+ * Whether the first message anybody could have typed is the carried-over
+ * summary: true or false once that message has been seen, null until then.
+ */
+function continuationOf(record: Record<string, unknown>): boolean | null {
+  if (record.type !== "user" || !isRecord(record.message)) return null;
+  if (record.isMeta === true) return null;
+  if (record.isCompactSummary === true) return true;
+  const text = firstText(record.message.content);
+  if (text === null) return null;
+  return text.trimStart().startsWith(CONTINUATION_PREFIX);
 }
 
 function firstText(content: unknown): string | null {

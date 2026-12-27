@@ -1,5 +1,9 @@
-import { CreateBucketCommand, DeleteObjectCommand, GetObjectCommand, HeadBucketCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import {
+  AbortMultipartUploadCommand, CompleteMultipartUploadCommand, CreateBucketCommand, CreateMultipartUploadCommand, DeleteObjectCommand,
+  GetObjectCommand, HeadBucketCommand, PutObjectCommand, S3Client, UploadPartCommand,
+} from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { MultipartUpload, wholeUpload, type MultipartPort, type ObjectUpload } from "./object-upload.js";
 
 /** How a signed download should be served, when the storage can say so. */
 export interface DownloadResponse {
@@ -24,9 +28,33 @@ export function contentDisposition(fileName: string): string {
 export interface ObjectStorage {
   put(objectKey: string, bytes: Uint8Array, contentType: string): Promise<void>;
   get(objectKey: string): Promise<Uint8Array>;
+  /**
+   * The object's bytes as they arrive, for a reader that does not need them
+   * whole. Storage without it is read with `get`. See `objectChunks`.
+   */
+  stream?(objectKey: string): Promise<ByteChunks>;
+  /**
+   * Writes an object as its bytes arrive, visible only once completed.
+   * Storage without it collects the bytes and puts them whole. See `startUpload`.
+   */
+  upload?(objectKey: string, contentType: string): ObjectUpload;
   /** A short-lived URL for the object. `response` is honoured where the storage supports it. */
   signedDownloadUrl(objectKey: string, expiresSeconds: number, response?: DownloadResponse): Promise<string>;
   health(): Promise<void>;
+}
+
+/** Bytes in the order they arrive: a stream, or chunks already in memory. Both are read with `for await`. */
+export type ByteChunks = AsyncIterable<Uint8Array> | Iterable<Uint8Array>;
+
+const STREAM_CHUNK_BYTES = 1024 * 1024;
+
+function* inChunks(bytes: Uint8Array): Generator<Uint8Array> {
+  for (let start = 0; start < bytes.byteLength; start += STREAM_CHUNK_BYTES) yield bytes.subarray(start, start + STREAM_CHUNK_BYTES);
+}
+
+/** An object's bytes in chunks, streamed where the storage can and in one piece where it cannot. */
+export async function objectChunks(storage: Pick<ObjectStorage, "get" | "stream">, objectKey: string): Promise<ByteChunks> {
+  return storage.stream ? storage.stream(objectKey) : [await storage.get(objectKey)];
 }
 
 /**
@@ -57,6 +85,12 @@ export class MemoryObjectStorage implements DeletableObjectStorage {
     const value = this.objects.get(objectKey);
     return value ? Promise.resolve(Uint8Array.from(value)) : Promise.reject(new Error("object_not_found"));
   }
+  /** In 1 MiB chunks, so tests of a streamed read cross chunk boundaries the way a real body does. */
+  stream(objectKey: string): Promise<ByteChunks> {
+    const value = this.objects.get(objectKey);
+    if (!value) return Promise.reject(new Error("object_not_found"));
+    return Promise.resolve(inChunks(value));
+  }
   signedDownloadUrl(objectKey: string, _expiresSeconds?: number, response?: DownloadResponse): Promise<string> {
     const query = new URLSearchParams({
       ...(response?.contentType ? { "response-content-type": response.contentType } : {}),
@@ -67,12 +101,18 @@ export class MemoryObjectStorage implements DeletableObjectStorage {
   health(): Promise<void> { return Promise.resolve(); }
 }
 
-export interface S3ClientPort {
+export interface S3ClientPort extends Partial<Omit<MultipartPort, "putObject">> {
   putObject(input: { bucket: string; key: string; body: Uint8Array; contentType: string }): Promise<void>;
   getObject(input: { bucket: string; key: string }): Promise<Uint8Array>;
+  getObjectStream?(input: { bucket: string; key: string }): Promise<ByteChunks>;
   signedGetUrl(input: { bucket: string; key: string; expiresSeconds: number; response?: DownloadResponse }): Promise<string>;
   ensureBucket(bucket: string): Promise<void>;
   deleteObject(input: { bucket: string; key: string }): Promise<void>;
+}
+
+function isMultipart(client: S3ClientPort): client is S3ClientPort & MultipartPort {
+  return typeof client.createMultipartUpload === "function" && typeof client.uploadPart === "function"
+    && typeof client.completeMultipartUpload === "function" && typeof client.abortMultipartUpload === "function";
 }
 
 export class AwsS3ClientPort implements S3ClientPort {
@@ -114,10 +154,44 @@ export class AwsS3ClientPort implements S3ClientPort {
     await this.internal.send(new PutObjectCommand({ Bucket: input.bucket, Key: input.key, Body: input.body, ContentType: input.contentType }));
   }
 
+  async createMultipartUpload(input: { bucket: string; key: string; contentType: string }): Promise<string> {
+    const response = await this.internal.send(new CreateMultipartUploadCommand({ Bucket: input.bucket, Key: input.key, ContentType: input.contentType }));
+    if (!response.UploadId) throw new Error("multipart_upload_not_started");
+    return response.UploadId;
+  }
+
+  async uploadPart(input: { bucket: string; key: string; uploadId: string; partNumber: number; body: Uint8Array }): Promise<string> {
+    const response = await this.internal.send(new UploadPartCommand({
+      Bucket: input.bucket, Key: input.key, UploadId: input.uploadId, PartNumber: input.partNumber, Body: input.body,
+    }));
+    if (!response.ETag) throw new Error("multipart_part_without_etag");
+    return response.ETag;
+  }
+
+  async completeMultipartUpload(input: { bucket: string; key: string; uploadId: string; parts: { partNumber: number; etag: string }[] }): Promise<void> {
+    await this.internal.send(new CompleteMultipartUploadCommand({
+      Bucket: input.bucket, Key: input.key, UploadId: input.uploadId,
+      MultipartUpload: { Parts: input.parts.map((part) => ({ PartNumber: part.partNumber, ETag: part.etag })) },
+    }));
+  }
+
+  async abortMultipartUpload(input: { bucket: string; key: string; uploadId: string }): Promise<void> {
+    await this.internal.send(new AbortMultipartUploadCommand({ Bucket: input.bucket, Key: input.key, UploadId: input.uploadId }));
+  }
+
   async getObject(input: { bucket: string; key: string }): Promise<Uint8Array> {
     const response = await this.internal.send(new GetObjectCommand({ Bucket: input.bucket, Key: input.key }));
     if (!response.Body) throw new Error("object_not_found");
     return response.Body.transformToByteArray();
+  }
+
+  /** The body as it arrives. In Node the SDK hands back a readable stream, which is async iterable. */
+  async getObjectStream(input: { bucket: string; key: string }): Promise<ByteChunks> {
+    const response = await this.internal.send(new GetObjectCommand({ Bucket: input.bucket, Key: input.key }));
+    const body: unknown = response.Body;
+    if (!body) throw new Error("object_not_found");
+    if (typeof (body as Partial<AsyncIterable<Uint8Array>>)[Symbol.asyncIterator] === "function") return body as AsyncIterable<Uint8Array>;
+    return [await response.Body!.transformToByteArray()];
   }
 
   signedGetUrl(input: { bucket: string; key: string; expiresSeconds: number; response?: DownloadResponse }): Promise<string> {
@@ -152,6 +226,15 @@ export class S3ObjectStorage implements DeletableObjectStorage {
     return this.client.putObject({ bucket: this.bucket, key: objectKey, body: bytes, contentType });
   }
   get(objectKey: string): Promise<Uint8Array> { return this.client.getObject({ bucket: this.bucket, key: objectKey }); }
+  stream(objectKey: string): Promise<ByteChunks> {
+    if (this.client.getObjectStream) return this.client.getObjectStream({ bucket: this.bucket, key: objectKey });
+    return this.get(objectKey).then((bytes) => [bytes]);
+  }
+  /** In parts where the client speaks multipart, which the AWS client does, and whole otherwise. */
+  upload(objectKey: string, contentType: string): ObjectUpload {
+    const target = { bucket: this.bucket, key: objectKey, contentType };
+    return isMultipart(this.client) ? new MultipartUpload(this.client, target) : wholeUpload(this, objectKey, contentType);
+  }
   signedDownloadUrl(objectKey: string, expiresSeconds: number, response?: DownloadResponse): Promise<string> {
     return this.client.signedGetUrl({ bucket: this.bucket, key: objectKey, expiresSeconds, ...(response ? { response } : {}) });
   }

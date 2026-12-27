@@ -12,6 +12,7 @@ import { sessionsArchived } from "../metrics/metrics.registry.js";
 import type { QueueJob } from "./queues.js";
 import type { ObjectStorage } from "./object-storage.js";
 import { isAttachmentSource } from "./attachment-source.js";
+import { readArtifact } from "./artifact-read.js";
 import { FormatDetector, SecretScanner } from "./detection.js";
 import { IngestTeamStamp } from "./team-stamp.js";
 import { activitySpan } from "./session-dates.js";
@@ -140,9 +141,12 @@ export class IngestPipeline {
   }
 
   private async parse(context: TenantContext, artifact: RawArtifactRecord, savedSessionIds: string[]): Promise<{ status: string; sessionIds: string[] }> {
-    const bytes = await this.objects.get(artifact.objectKey);
-    const format = this.detector.detect(artifact.source, bytes);
-    const result = this.parsers.parse({ source: format.source, version: format.version, raw: bytes, seed: this.seeds.create(context, artifact, format) });
+    // The tenant's own patterns, not the four built-in ones: emailScan and the
+    // custom patterns were settings nothing ever read.
+    const patterns = async () => redactionPatterns((await this.store.getTenantSettings(context)).redaction);
+    const readers = { objects: this.objects, parsers: this.parsers, detector: this.detector, scanner: this.scanner };
+    const read = await readArtifact(readers, artifact, (format) => this.seeds.create(context, artifact, format), patterns);
+    const result = read.result;
     if (result.kind === "unknown") {
       await this.store.updateRawArtifact(context, { ...artifact, status: "unknown_format", diagnostic: result.diagnostic });
       return { status: "unknown_format", sessionIds: [] };
@@ -160,13 +164,7 @@ export class IngestPipeline {
       await this.store.updateRawArtifact(context, { ...artifact, sessionIds: [], status: "parsed", diagnostic });
       return { status: "parsed", sessionIds: [] };
     }
-    // The tenant's own patterns, not the four built-in ones: emailScan and the
-    // custom patterns were settings nothing ever read.
-    const settings = await this.store.getTenantSettings(context);
-    const patterns = redactionPatterns(settings.redaction);
-    const findings = format.source === "codex" || format.source === "claude-code"
-      ? this.scanner.scanJsonLines(bytes, patterns)
-      : this.scanner.scan(bytes, patterns);
+    const findings = await read.findings();
     // Standing team consent, resolved once per artifact and applied per session.
     const teamStamp = new IngestTeamStamp(this.store, context);
     let superseded = false;

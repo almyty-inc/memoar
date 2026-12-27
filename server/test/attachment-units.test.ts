@@ -1,16 +1,18 @@
 import express from "express";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { zstdCompressSync } from "node:zlib";
+import { gzipSync, zstdCompressSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import type { TenantContext } from "../src/archive-store.js";
 import { judge } from "../src/cleanup/artifact-cleanup.js";
 import { DevArchiveStore } from "../src/dev-archive-store.js";
 import { IngestPipeline, MemoryObjectStorage } from "../src/ingest.js";
-import { artifactBody } from "../src/ingest/artifact-body.js";
+import { receive } from "../src/ingest/append-upload.js";
 import { attachmentSourceFor, isAttachmentSource } from "../src/ingest/attachment-source.js";
-import { maxArtifactBytes, MAX_ARTIFACT_BYTES } from "../src/ingest/limits.js";
+import { ingestLimit, maxArtifactBytes, MAX_ARTIFACT_BYTES } from "../src/ingest/limits.js";
 import { contentDisposition } from "../src/ingest/object-storage.js";
+import { wholeUpload } from "../src/ingest/object-upload.js";
+import { releaseBody, requestChunks } from "../src/ingest/upload-body.js";
 import { uploadOptions } from "../src/ingest/upload-options.js";
 
 const context: TenantContext = {
@@ -57,11 +59,20 @@ describe("upload options", () => {
 });
 
 describe("the artifact limit", () => {
-  it("defaults to 256 MiB and takes a valid override only", () => {
+  it("defaults to 1 GiB and takes a valid override only", () => {
     expect(maxArtifactBytes({})).toBe(MAX_ARTIFACT_BYTES);
-    expect(MAX_ARTIFACT_BYTES).toBe(256 * 1024 * 1024);
+    expect(MAX_ARTIFACT_BYTES).toBe(1024 * 1024 * 1024);
     expect(maxArtifactBytes({ MEMOAR_MAX_ARTIFACT_BYTES: "1048576" })).toBe(1_048_576);
     expect(maxArtifactBytes({ MEMOAR_MAX_ARTIFACT_BYTES: "lots" })).toBe(MAX_ARTIFACT_BYTES);
+  });
+
+  it("still lets the older JSONL window raise a lower limit for Claude Code and Codex only", () => {
+    const env = { MEMOAR_MAX_ARTIFACT_BYTES: String(256 * 1024 * 1024), MEMOAR_MAX_JSONL_BYTES: String(448 * 1024 * 1024) };
+    expect(ingestLimit("claude-code", env)).toBe(448 * 1024 * 1024);
+    expect(ingestLimit("codex@rollout-v1", env)).toBe(448 * 1024 * 1024);
+    expect(ingestLimit("copilot", env)).toBe(256 * 1024 * 1024);
+    expect(ingestLimit("codex", { MEMOAR_MAX_JSONL_BYTES: String(8 * 1024 * 1024 * 1024) })).toBe(MAX_ARTIFACT_BYTES);
+    expect(ingestLimit("codex", {})).toBe(MAX_ARTIFACT_BYTES);
   });
 });
 
@@ -73,27 +84,35 @@ describe("a download's Content-Disposition", () => {
   });
 });
 
-describe("the body parser on a zstd upload", () => {
+describe("a streamed zstd upload", () => {
   it("counts the decompressed bytes against the limit, not the compressed ones", async () => {
     const app = express();
-    app.use(artifactBody(1024, 0));
-    app.put("/", (req, res) => { res.status(201).send(String((req.body as Buffer).byteLength)); });
+    app.put("/", (req, res) => {
+      const stored: Uint8Array[] = [];
+      const upload = wholeUpload({ put: (_key, bytes) => { stored.push(bytes); return Promise.resolve(); } }, "k", "application/octet-stream");
+      receive([{ chunks: requestChunks(req, 1024) }], 1024, upload)
+        .then(async (received) => { await upload.complete(); res.status(201).send(`${received.size}:${stored[0]?.byteLength}`); })
+        .catch((error: { getStatus?: () => number }) => { releaseBody(req); res.status(error.getStatus?.() ?? 500).end(); });
+    });
     const server = app.listen(0, "127.0.0.1");
     try {
       await once(server, "listening");
       const address = server.address();
       if (!address || typeof address === "string") throw new Error("no port");
-      const send = async (plainBytes: number) => {
+      const send = async (body: Buffer, encoding = "zstd") => {
         const response = await fetch(`http://127.0.0.1:${address.port}`, {
           method: "PUT",
-          headers: { "content-type": "application/octet-stream", "content-encoding": "zstd", "x-memoar-source": "codex" },
-          body: zstdCompressSync(Buffer.alloc(plainBytes, 0x61)),
+          headers: { "content-type": "application/octet-stream", "content-encoding": encoding, "x-memoar-source": "codex" },
+          body,
         });
         return { status: response.status, text: await response.text() };
       };
-      expect(await send(1024)).toEqual({ status: 201, text: "1024" });
-      expect((await send(1025)).status).toBe(413);
-      expect((await send(64 * 1024 * 1024)).status).toBe(413);
+      expect(await send(zstdCompressSync(Buffer.alloc(1024, 0x61)))).toEqual({ status: 201, text: "1024:1024" });
+      expect((await send(zstdCompressSync(Buffer.alloc(1025, 0x61)))).status).toBe(413);
+      expect((await send(zstdCompressSync(Buffer.alloc(64 * 1024 * 1024, 0x61)))).status).toBe(413);
+      expect((await send(gzipSync(Buffer.alloc(100, 0x62)), "gzip")).text).toBe("100:100");
+      expect((await send(Buffer.from("not zstd at all"))).status).toBe(400);
+      expect((await send(Buffer.from("x"), "compress")).status).toBe(415);
     } finally {
       server.close();
     }

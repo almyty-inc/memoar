@@ -1,11 +1,13 @@
-import { BadRequestException, Body, Controller, Get, Headers, HttpCode, Inject, Param, Post, Put, Query, Res } from "@nestjs/common";
-import type { Response } from "express";
+import { BadRequestException, Body, Controller, Get, Headers, HttpCode, Inject, Param, Post, Put, Query, Req, Res } from "@nestjs/common";
+import type { Request, Response } from "express";
 
 import type { TenantContext } from "../archive-store.js";
 import { Tenant } from "../auth.js";
 import { DeltaDto, ManifestDto } from "./ingest.dto.js";
 import { IngestService } from "./ingest.service.js";
+import { ingestLimit } from "./limits.js";
 import { decodeSourcePathHeader } from "./source-path.js";
+import { releaseBody, requestChunks } from "./upload-body.js";
 import { uploadOptions } from "./upload-options.js";
 
 const SHA256 = /^[a-f0-9]{64}$/;
@@ -50,16 +52,22 @@ export class IngestController {
     @Headers("x-memoar-file-name") fileName: string | undefined,
     @Query("base") base: string | undefined,
     @Query("offset") offset: string | undefined,
-    @Body() body: Buffer,
+    @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ): Promise<Record<string, unknown>> {
-    if (!Buffer.isBuffer(body)) throw new BadRequestException("application/octet-stream body is required");
-    if (!SHA256.test(sha256)) throw new BadRequestException("sha256 must be a 64 character lowercase hex digest");
-    const headers = ingestHeaders(source, sourcePath);
-    const options = uploadOptions({ source: headers.source, base, offset, contentType, fileName });
-    const result = await this.ingest.putRaw(context, sha256, headers.source, headers.sourcePath, body, options);
-    response.status(result.created ? 201 : 208);
-    return { id: result.artifact.id, status: result.created ? "stored" : "duplicate" };
+    try {
+      if (!SHA256.test(sha256)) throw new BadRequestException("sha256 must be a 64 character lowercase hex digest");
+      const headers = ingestHeaders(source, sourcePath);
+      const options = uploadOptions({ source: headers.source, base, offset, contentType, fileName });
+      // Streamed, not parsed: see `requestChunks`.
+      const body = requestChunks(request, ingestLimit(headers.source));
+      const result = await this.ingest.putRaw(context, sha256, headers.source, headers.sourcePath, body, options);
+      response.status(result.created ? 201 : 208);
+      return { id: result.artifact.id, status: result.created ? "stored" : "duplicate" };
+    } catch (error) {
+      releaseBody(request);
+      throw error;
+    }
   }
 
   @Get("artifacts/:sha256/status")

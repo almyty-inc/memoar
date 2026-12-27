@@ -44,10 +44,22 @@ function searchableText(kind: string, text: string | undefined): string {
 }
 
 export function boundedSearchDocument(session: ArchivedSession): string {
-  const whole = session.turns
-    .flatMap((turn) => turn.blocks.map((block) => searchableText(block.kind, block.text)))
-    .filter((text) => text.length > 0)
-    .join("\n");
+  // Gathered only until there are more characters than the cap can keep:
+  // every character is at least one byte, so nothing past that point survives
+  // the cut, and joining the prose of a whole large session only to slice it
+  // made a copy of most of it.
+  const parts: string[] = [];
+  let characters = 0;
+  gather: for (const turn of session.turns) {
+    for (const block of turn.blocks) {
+      const text = searchableText(block.kind, block.text);
+      if (!text) continue;
+      parts.push(text);
+      characters += text.length + 1;
+      if (characters > MAX_SEARCH_DOCUMENT_BYTES + 1) break gather;
+    }
+  }
+  const whole = parts.join("\n");
   if (Buffer.byteLength(whole, "utf8") <= MAX_SEARCH_DOCUMENT_BYTES) return whole;
   // Narrow by characters until the bytes fit. One pass, because the ratio of
   // bytes to characters only ever shrinks as the string does.

@@ -1,15 +1,15 @@
 import { Inject, Injectable, NotFoundException, UnprocessableEntityException } from "@nestjs/common";
-import { createHash } from "node:crypto";
 import type { ArtifactStore, RawArtifactRecord, TenantContext } from "../archive-store.js";
 import { uuidV7 } from "../ids.js";
 import { artifactsIngested, ingestBytes } from "../metrics/metrics.registry.js";
 import { ARCHIVE_STORE, JOB_QUEUE, OBJECT_STORAGE } from "../tokens.js";
-import { appendToBase, baseMismatch } from "./append-upload.js";
+import { appendBase, baseMismatch, receive, type UploadPiece } from "./append-upload.js";
 import { isAttachmentSource } from "./attachment-source.js";
-import { maxArtifactBytes } from "./limits.js";
+import { ingestLimit } from "./limits.js";
 import { type JobQueue } from "./queues.js";
 import { parseJobData, parseJobId, SETTLE_JOB, settleDelayMs, settleJobId } from "./settle.js";
-import type { ObjectStorage } from "./object-storage.js";
+import type { ByteChunks, ObjectStorage } from "./object-storage.js";
+import { startUpload } from "./object-upload.js";
 import type { UploadOptions } from "./upload-options.js";
 
 @Injectable()
@@ -44,36 +44,51 @@ export class IngestService {
   /**
    * Stores one artifact under its digest.
    *
-   * An append upload is rebuilt from its base first, so the digest, the size
-   * and the stored bytes are always those of the whole file. A `<service>-file`
-   * upload is kept as `stored_attachment` and never queued for parsing.
+   * The body streams into storage as it arrives and is hashed on the way, so
+   * the API never holds the file. An append upload streams its base from
+   * storage first, so the digest, the size and the stored bytes are always
+   * those of the whole file. Nothing is visible under the key until the digest
+   * has matched. A `<service>-file` upload is kept as `stored_attachment` and
+   * never queued for parsing.
    */
   async putRaw(
-    context: TenantContext, sha256: string, source: string, sourcePath: string, body: Uint8Array, options: UploadOptions = {},
+    context: TenantContext, sha256: string, source: string, sourcePath: string, body: Uint8Array | ByteChunks, options: UploadOptions = {},
   ): Promise<{ created: boolean; artifact: RawArtifactRecord }> {
-    const bytes = options.append
-      ? await appendToBase(this.store, this.objects, context, sourcePath, options.append, body, maxArtifactBytes())
-      : body;
-    const actual = createHash("sha256").update(bytes).digest("hex");
-    if (actual !== sha256) {
-      if (options.append) throw baseMismatch("base plus body does not hash to the path digest");
-      throw new UnprocessableEntityException("Artifact digest does not match the path digest");
-    }
+    const limit = ingestLimit(source);
+    const pieces: UploadPiece[] = [];
+    if (options.append) pieces.push(await appendBase(this.store, this.objects, context, sourcePath, options.append, limit));
+    pieces.push({ chunks: body instanceof Uint8Array ? [body] : body });
     const attachment = isAttachmentSource(source);
+    const contentType = attachment ? options.attachment?.contentType ?? null : null;
     const objectKey = `tenants/${context.tenantId}/raw/${sha256}`;
+    const upload = startUpload(this.objects, objectKey, contentType ?? "application/octet-stream");
+    let size: number;
+    try {
+      const received = await receive(pieces, limit, upload);
+      if (received.digest !== sha256) {
+        if (options.append) throw baseMismatch("base plus body does not hash to the path digest");
+        throw new UnprocessableEntityException("Artifact digest does not match the path digest");
+      }
+      size = received.size;
+    } catch (error) {
+      await upload.abort();
+      throw error;
+    }
+    // Written before the row, so a row never names bytes that are not there.
+    // A re-offer writes the same bytes under the same key again.
+    await upload.complete();
     const artifact: RawArtifactRecord = {
-      id: uuidV7(), tenantId: context.tenantId, sessionIds: [], sha256, size: bytes.byteLength,
+      id: uuidV7(), tenantId: context.tenantId, sessionIds: [], sha256, size,
       objectKey, status: attachment ? "stored_attachment" : "stored", source, sourcePath, capturedAt: new Date().toISOString(), diagnostic: null,
-      ...(attachment ? { contentType: options.attachment?.contentType ?? null, fileName: options.attachment?.fileName ?? null } : {}),
+      ...(attachment ? { contentType, fileName: options.attachment?.fileName ?? null } : {}),
     };
     const created = await this.store.saveRawArtifact(context, artifact);
-    if (created) await this.objects.put(objectKey, bytes, artifact.contentType ?? "application/octet-stream");
     // Counted apart, because they mean different things: "stored" is new
     // capture arriving, "duplicate" is an agent re-offering what is already
     // held, and a machine that only ever produces duplicates is a machine whose
     // capture has quietly stopped moving.
     artifactsIngested.inc({ result: created ? "stored" : "duplicate" });
-    if (created) ingestBytes.inc(bytes.byteLength);
+    if (created) ingestBytes.inc(size);
     // The row that is actually held, not the one minted for this request.
     // An artifact is identified by (tenant, sha256) and the store enforces it,
     // so a re-offer of the same bytes stores nothing — but the id above was

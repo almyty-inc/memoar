@@ -26,13 +26,33 @@
 const NUL = String.fromCharCode(0);
 const REPLACEMENT = String.fromCharCode(0xfffd);
 
+/**
+ * The value with every NUL replaced. What holds no NUL is returned as it is,
+ * not copied: a session of half a gigabyte was copied whole on every save to
+ * replace a byte that is almost never there.
+ */
 export function withoutNulBytes<T>(value: T): T {
   if (typeof value === "string") return (value.includes(NUL) ? value.replaceAll(NUL, REPLACEMENT) : value) as T;
-  if (Array.isArray(value)) return (value as unknown[]).map((item) => withoutNulBytes(item)) as T;
+  if (Array.isArray(value)) {
+    const items = value as unknown[];
+    let out: unknown[] | null = null;
+    for (let index = 0; index < items.length; index += 1) {
+      const item = withoutNulBytes(items[index]);
+      if (item !== items[index]) (out ??= items.slice())[index] = item;
+    }
+    return (out ?? value) as T;
+  }
   if (value !== null && typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [key, item] of Object.entries(value)) out[withoutNulBytes(key)] = withoutNulBytes(item);
-    return out as T;
+    let out: Record<string, unknown> | null = null;
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+      const cleanKey = withoutNulBytes(key);
+      const cleanItem = withoutNulBytes(item);
+      if (cleanKey === key && cleanItem === item) continue;
+      out ??= { ...(value as Record<string, unknown>) };
+      if (cleanKey !== key) delete out[key];
+      out[cleanKey] = cleanItem;
+    }
+    return (out ?? value) as T;
   }
   return value;
 }

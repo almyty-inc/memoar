@@ -1,5 +1,5 @@
-import type { TokenTotals } from "../../canonical/src/generated.js";
-import { isRecord, stringValue } from "./common.js";
+import type { Turn } from "../../canonical/src/generated.js";
+import { stringValue } from "./common.js";
 import { anthropicUsage, NO_TOKENS } from "./tokens.js";
 
 /**
@@ -16,27 +16,26 @@ import { anthropicUsage, NO_TOKENS } from "./tokens.js";
  *
  * A line with no `message.id` is counted on its own, since nothing ties it to
  * another.
+ *
+ * Read in one pass: the first turn of a message takes its own line's usage,
+ * and each later line of the same message that carries usage replaces it.
+ * That ends on the last line's usage without holding every record until the
+ * end of the file.
  */
 export class ClaudeCodeUsage {
-  private readonly byMessage = new Map<string, TokenTotals>();
-  private readonly claimed = new Set<string>();
+  private readonly firstTurn = new Map<string, Turn>();
 
-  constructor(records: readonly Record<string, unknown>[]) {
-    for (const record of records) {
-      const message = isRecord(record.message) ? record.message : null;
-      const id = message ? stringValue(message, "id") : null;
-      const usage = message ? anthropicUsage(message.usage) : null;
-      if (id && usage) this.byMessage.set(id, usage);
-    }
-  }
-
-  /** The usage for this line's turn: the message's, the first time it is asked for. */
-  claim(message: Record<string, unknown>): TokenTotals {
+  /** Gives the turn of this message line its usage. Only an assistant turn carries tokens. */
+  apply(message: Record<string, unknown>, turn: Turn): void {
+    const usage = anthropicUsage(message.usage);
     const id = stringValue(message, "id");
-    if (!id) return anthropicUsage(message.usage) ?? NO_TOKENS;
-    if (this.claimed.has(id)) return NO_TOKENS;
-    this.claimed.add(id);
-    return this.byMessage.get(id) ?? NO_TOKENS;
+    const first = id ? this.firstTurn.get(id) : undefined;
+    if (!first) {
+      if (id) this.firstTurn.set(id, turn);
+      if (turn.tokens) turn.tokens = { ...(usage ?? NO_TOKENS) };
+      return;
+    }
+    if (usage && first.tokens) first.tokens = { ...usage };
   }
 }
 
@@ -47,7 +46,16 @@ export class ClaudeCodeUsage {
  * line of any kind that names one. A transcript whose first message line
  * carries no `cwd` used to give its own file path as the workspace.
  */
-export function claudeCodeWorkspace(first: Record<string, unknown>, records: readonly Record<string, unknown>[]): { cwd: string | null; branch: string | null } {
-  const firstOf = (key: string): string | null => stringValue(first, key) || records.map((record) => stringValue(record, key)).find((value) => !!value) || null;
-  return { cwd: firstOf("cwd"), branch: firstOf("gitBranch") };
+export class ClaudeCodeWorkspace {
+  private cwd: string | null = null;
+  private branch: string | null = null;
+
+  see(record: Record<string, unknown>): void {
+    this.cwd ||= stringValue(record, "cwd") || null;
+    this.branch ||= stringValue(record, "gitBranch") || null;
+  }
+
+  of(first: Record<string, unknown>): { cwd: string | null; branch: string | null } {
+    return { cwd: stringValue(first, "cwd") || this.cwd, branch: stringValue(first, "gitBranch") || this.branch };
+  }
 }
