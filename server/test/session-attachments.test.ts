@@ -127,6 +127,19 @@ describe("downloading an attachment", () => {
     );
   });
 
+  it("hands a browser the URL as JSON, since the bucket allows no web origin", async () => {
+    const response = await fetch(`${api.baseUrl}/v1/sessions/${SESSION_ID}/attachments/${ARCHIVED_BLOCK}`, {
+      headers: { authorization: `Bearer ${api.token}`, accept: "application/json" },
+      redirect: "manual",
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const body = (await response.json()) as { url: string; expiresInSeconds: number };
+    const newest = createHash("sha256").update("newer copy.").digest("hex");
+    expect(decodeURIComponent(new URL(body.url).pathname)).toContain(newest);
+    expect(body.expiresInSeconds).toBe(300);
+  });
+
   it("answers not_archived for a file nobody uploaded and for a block with no file id", async () => {
     for (const block of [MISSING_BLOCK, NO_REF_BLOCK]) {
       const response = await download(SESSION_ID, block);

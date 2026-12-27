@@ -166,29 +166,28 @@ describe('attachment files the archive holds, or does not', () => {
     expect(screen.queryByRole('button', { name: 'Preview text' })).toBeNull();
   });
 
-  it('saves the downloaded bytes under the name the server gave', async () => {
+  it('navigates to the signed URL the archive hands out', async () => {
     const mapped = attachments();
-    const fetched = vi.spyOn(memoarApi, 'downloadAttachment').mockResolvedValue({ blob: new Blob(['%PDF']), filename: 'notes – final.pdf' });
-    const save = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
-    const original = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
-    URL.createObjectURL = vi.fn(() => 'blob:local');
+    const asked = vi.spyOn(memoarApi, 'attachmentUrl').mockResolvedValue('https://storage.invalid/file?signed=1');
+    const assign = vi.fn();
+    const original = Object.getOwnPropertyDescriptor(window, 'location');
+    Object.defineProperty(window, 'location', { configurable: true, value: { ...window.location, assign } });
     try {
       const user = userEvent.setup();
       render(<SessionFiles turns={mapped.turns} more={false} />);
       await user.click(screen.getByText('Files (2)'));
       await user.click(screen.getByRole('link', { name: 'Download file' }));
 
-      expect(fetched).toHaveBeenCalledWith('/sessions/s-1/attachments/kept');
-      expect(save.mock.instances.at(-1)).toHaveProperty('download', 'notes _ final.pdf');
+      expect(asked).toHaveBeenCalledWith('/sessions/s-1/attachments/kept');
+      expect(assign).toHaveBeenCalledWith('https://storage.invalid/file?signed=1');
     } finally {
-      if (original) Object.defineProperty(URL, 'createObjectURL', original);
-      else Reflect.deleteProperty(URL, 'createObjectURL');
+      if (original) Object.defineProperty(window, 'location', original);
     }
   });
 
   it('says Not archived when the file went missing after the page loaded', async () => {
     const mapped = attachments();
-    vi.spyOn(memoarApi, 'downloadAttachment').mockRejectedValue(new MemoarApiError(404, 'Attachment not archived', { code: 'not_archived' }));
+    vi.spyOn(memoarApi, 'attachmentUrl').mockRejectedValue(new MemoarApiError(404, 'Attachment not archived', { code: 'not_archived' }));
     const user = userEvent.setup();
     render(<SessionFiles turns={mapped.turns} more={false} />);
     await user.click(screen.getByText('Files (2)'));

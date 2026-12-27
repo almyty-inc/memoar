@@ -730,6 +730,19 @@ paths:
         - $ref: '#/components/parameters/SessionId'
         - { name: blockId, in: path, required: true, schema: { $ref: '#/components/schemas/Uuid' } }
       responses:
+        '200':
+          description: >-
+            With `Accept: application/json`, the signed URL itself, so a browser
+            client can navigate to it. Following the 302 from script would need
+            the storage bucket to allow the web origin by CORS.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, expiresInSeconds]
+                properties:
+                  url: { type: string, format: uri }
+                  expiresInSeconds: { type: integer }
         '302': { description: Redirect to a short-lived download URL for the file }
         '404': { $ref: '#/components/responses/ProblemResponse' }
   /sessions/{sessionId}/related:

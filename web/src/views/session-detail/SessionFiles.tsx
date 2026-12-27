@@ -36,8 +36,8 @@ function ArchivedFile({ block }: { block: FileBlock }) {
   const download = async () => {
     setFailure(null);
     try {
-      const { blob, filename } = await memoarApi.downloadAttachment(path);
-      saveBlob(safeName(filename ?? block.name, 'attachment'), blob);
+      // A navigation, not a fetch: the signed URL names the file and its type.
+      window.location.assign(await memoarApi.attachmentUrl(path));
     } catch (error) {
       setFailure(error instanceof MemoarApiError && error.status === 404 ? 'Not archived' : 'Download failed');
     }

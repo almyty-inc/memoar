@@ -1,6 +1,6 @@
 import { ApiClientCore } from './client-core';
 import { sourceLabel } from '../source-labels';
-import { problemError } from './errors';
+import { MemoarApiError, problemError } from './errors';
 import { appendSessionChunk, mapAggregation, mapCollection, mapMachine, mapSession, mapSessionDetail } from './mappers';
 import type {
   ListResponse,
@@ -259,15 +259,16 @@ export class SessionsApi extends ApiClientCore {
     };
   }
   /**
-   * An archived attachment's bytes, from the path its block carries.
-   *
-   * The endpoint answers with a redirect to a short-lived storage URL and the
-   * browser follows it. The bearer token stays behind: fetch drops
-   * `Authorization` on a redirect to another origin.
+   * A short-lived storage URL for an archived attachment, from the path its
+   * block carries. Asked for as JSON: the storage bucket does not allow this
+   * origin by CORS, so the browser navigates to the URL instead of fetching
+   * it. The URL names the file and its type itself.
    */
-  async downloadAttachment(path: string): Promise<{ blob: Blob; filename: string | null }> {
-    const response = await this.fetchWithAuth(path);
+  async attachmentUrl(path: string): Promise<string> {
+    const response = await this.fetchWithAuth(path, { headers: { Accept: 'application/json' } });
     if (!response.ok) throw await problemError(response);
-    return { blob: await response.blob(), filename: dispositionFileName(response.headers.get('content-disposition')) };
+    const body = (await response.json()) as { url?: unknown };
+    if (typeof body.url !== 'string') throw new MemoarApiError(502, 'The archive returned no download URL');
+    return body.url;
   }
 }
