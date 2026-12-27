@@ -25,6 +25,15 @@ export interface SecretFinding {
   preview: string;
 }
 
+/** A scan fed one line at a time. See `SecretScanner.lineScan`. */
+export interface JsonLineScan {
+  readonly findings: SecretFinding[];
+  /** One line without its terminator, and how many characters ended it. */
+  line(text: string, terminator: number): void;
+  /** Moves the offsets past text that was not scanned, such as a line over the per-line cap. */
+  skip(units: number): void;
+}
+
 const ZIP_SCAN_MAX_ENTRIES = 512;
 const ZIP_SCAN_MAX_ENTRY_BYTES = 16 * 1024 * 1024;
 const ZIP_SCAN_MAX_TOTAL_BYTES = 64 * 1024 * 1024;
@@ -55,6 +64,32 @@ export class SecretScanner {
     // second artifact-sized buffer alongside the parser's records.
     const view = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     return this.scanText(view.toString("utf8"), patterns);
+  }
+
+  /**
+   * Scans a JSON lines artifact one line at a time, as it streams past.
+   *
+   * Offsets are UTF-16 indices into the whole text, the same numbers
+   * `scanJsonLines` reports. Each record is scanned on its own, custom
+   * expressions included: a streamed artifact is never held whole, and a
+   * secret does not run from one JSON record into the next.
+   */
+  lineScan(patterns: readonly SecretPattern[]): JsonLineScan {
+    const findings: SecretFinding[] = [];
+    let offset = 0;
+    return {
+      findings,
+      line: (text, terminator) => {
+        if (findings.length < MAX_SECRET_FINDINGS) {
+          for (const hit of this.scanText(text, patterns)) {
+            if (findings.length >= MAX_SECRET_FINDINGS) break;
+            findings.push({ ...hit, start: offset + hit.start, end: offset + hit.end });
+          }
+        }
+        offset += text.length + terminator;
+      },
+      skip: (units) => { offset += units; },
+    };
   }
 
   /**

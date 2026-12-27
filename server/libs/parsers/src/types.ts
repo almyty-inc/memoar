@@ -43,3 +43,32 @@ export interface VersionedParser {
   readonly versions: readonly string[];
   parse(request: ParseRequest): ParseResult;
 }
+
+/** What a JSON lines read counted besides the records it handed over. */
+export interface JsonLinesCounts {
+  total: number;
+  invalid: number;
+  firstInvalid: { line: number; reason: string; sample: string } | null;
+  binary: boolean;
+}
+
+/**
+ * Builds sessions from the records of a JSON lines file, handed over one at a
+ * time in file order. A record is not kept once `push` returns, unless the
+ * builder keeps it, so a builder holds what it makes of the file rather than
+ * the file.
+ */
+export interface JsonLinesSessionBuilder {
+  push(record: Record<string, unknown>): void;
+  /** `raw` is the artifact when it is in memory, and empty when it was streamed. */
+  finish(read: JsonLinesCounts, raw: Uint8Array): ParseResult;
+}
+
+/** A parser whose format is JSON lines and which can read it one line at a time. */
+export interface LineParser extends VersionedParser {
+  builder(seed: SessionSeed): JsonLinesSessionBuilder;
+}
+
+export function isLineParser(parser: VersionedParser): parser is LineParser {
+  return typeof (parser as Partial<LineParser>).builder === "function";
+}

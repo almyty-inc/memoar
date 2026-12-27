@@ -1,5 +1,6 @@
 import type { Turn } from "../../canonical/src/generated.js";
-import { incrementUuid, isRecord, mostlyJsonLines, sessionModels, stringValue, withModelAndTokens } from "./common.js";
+import { incrementUuid, isRecord, sessionModels, stringValue, withModelAndTokens } from "./common.js";
+import { mostlyJsonLines } from "./json-lines.js";
 import { addTokens, NO_TOKENS, tokenTotals } from "./tokens.js";
 import type { ParseRequest, ParseResult, VersionedParser } from "./types.js";
 import { parserVersion } from "./versions.js";

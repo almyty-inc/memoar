@@ -24,9 +24,28 @@ export function contentDisposition(fileName: string): string {
 export interface ObjectStorage {
   put(objectKey: string, bytes: Uint8Array, contentType: string): Promise<void>;
   get(objectKey: string): Promise<Uint8Array>;
+  /**
+   * The object's bytes as they arrive, for a reader that does not need them
+   * whole. Storage without it is read with `get`. See `objectChunks`.
+   */
+  stream?(objectKey: string): Promise<ByteChunks>;
   /** A short-lived URL for the object. `response` is honoured where the storage supports it. */
   signedDownloadUrl(objectKey: string, expiresSeconds: number, response?: DownloadResponse): Promise<string>;
   health(): Promise<void>;
+}
+
+/** Bytes in the order they arrive: a stream, or chunks already in memory. Both are read with `for await`. */
+export type ByteChunks = AsyncIterable<Uint8Array> | Iterable<Uint8Array>;
+
+const STREAM_CHUNK_BYTES = 1024 * 1024;
+
+function* inChunks(bytes: Uint8Array): Generator<Uint8Array> {
+  for (let start = 0; start < bytes.byteLength; start += STREAM_CHUNK_BYTES) yield bytes.subarray(start, start + STREAM_CHUNK_BYTES);
+}
+
+/** An object's bytes in chunks, streamed where the storage can and in one piece where it cannot. */
+export async function objectChunks(storage: ObjectStorage, objectKey: string): Promise<ByteChunks> {
+  return storage.stream ? storage.stream(objectKey) : [await storage.get(objectKey)];
 }
 
 /**
@@ -57,6 +76,12 @@ export class MemoryObjectStorage implements DeletableObjectStorage {
     const value = this.objects.get(objectKey);
     return value ? Promise.resolve(Uint8Array.from(value)) : Promise.reject(new Error("object_not_found"));
   }
+  /** In 1 MiB chunks, so tests of a streamed read cross chunk boundaries the way a real body does. */
+  stream(objectKey: string): Promise<ByteChunks> {
+    const value = this.objects.get(objectKey);
+    if (!value) return Promise.reject(new Error("object_not_found"));
+    return Promise.resolve(inChunks(value));
+  }
   signedDownloadUrl(objectKey: string, _expiresSeconds?: number, response?: DownloadResponse): Promise<string> {
     const query = new URLSearchParams({
       ...(response?.contentType ? { "response-content-type": response.contentType } : {}),
@@ -70,6 +95,7 @@ export class MemoryObjectStorage implements DeletableObjectStorage {
 export interface S3ClientPort {
   putObject(input: { bucket: string; key: string; body: Uint8Array; contentType: string }): Promise<void>;
   getObject(input: { bucket: string; key: string }): Promise<Uint8Array>;
+  getObjectStream?(input: { bucket: string; key: string }): Promise<ByteChunks>;
   signedGetUrl(input: { bucket: string; key: string; expiresSeconds: number; response?: DownloadResponse }): Promise<string>;
   ensureBucket(bucket: string): Promise<void>;
   deleteObject(input: { bucket: string; key: string }): Promise<void>;
@@ -120,6 +146,15 @@ export class AwsS3ClientPort implements S3ClientPort {
     return response.Body.transformToByteArray();
   }
 
+  /** The body as it arrives. In Node the SDK hands back a readable stream, which is async iterable. */
+  async getObjectStream(input: { bucket: string; key: string }): Promise<ByteChunks> {
+    const response = await this.internal.send(new GetObjectCommand({ Bucket: input.bucket, Key: input.key }));
+    const body: unknown = response.Body;
+    if (!body) throw new Error("object_not_found");
+    if (typeof (body as Partial<AsyncIterable<Uint8Array>>)[Symbol.asyncIterator] === "function") return body as AsyncIterable<Uint8Array>;
+    return [await response.Body!.transformToByteArray()];
+  }
+
   signedGetUrl(input: { bucket: string; key: string; expiresSeconds: number; response?: DownloadResponse }): Promise<string> {
     return getSignedUrl(this.publicSigner, new GetObjectCommand({
       Bucket: input.bucket,
@@ -152,6 +187,10 @@ export class S3ObjectStorage implements DeletableObjectStorage {
     return this.client.putObject({ bucket: this.bucket, key: objectKey, body: bytes, contentType });
   }
   get(objectKey: string): Promise<Uint8Array> { return this.client.getObject({ bucket: this.bucket, key: objectKey }); }
+  stream(objectKey: string): Promise<ByteChunks> {
+    if (this.client.getObjectStream) return this.client.getObjectStream({ bucket: this.bucket, key: objectKey });
+    return this.get(objectKey).then((bytes) => [bytes]);
+  }
   signedDownloadUrl(objectKey: string, expiresSeconds: number, response?: DownloadResponse): Promise<string> {
     return this.client.signedGetUrl({ bucket: this.bucket, key: objectKey, expiresSeconds, ...(response ? { response } : {}) });
   }

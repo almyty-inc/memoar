@@ -14,11 +14,13 @@ import { GooseV1Parser } from "./goose.js";
 import { KiloParser } from "./kilo.js";
 import { OpencodeV1Parser } from "./opencode.js";
 import { withTokenTotals } from "./tokens.js";
-import type { ParseRequest, ParseResult, VersionedParser } from "./types.js";
+import { isLineParser, type JsonLinesSessionBuilder, type ParseRequest, type ParseResult, type SessionSeed, type VersionedParser } from "./types.js";
 import { ZedV1Parser } from "./zed.js";
 
 export * from "./types.js";
 export { isSqliteBytes } from "./sqlite.js";
+export { JsonLinesTally } from "./json-lines.js";
+export { LineSplitter } from "./line-splitter.js";
 // The shape tests format detection shares with the parsers, so the two cannot
 // disagree about what a Copilot Chat panel or a Roo task looks like.
 export { chatEnvelopes, chatEnvelopesFromLog } from "./copilot-chat.js";
@@ -35,6 +37,27 @@ const UPLOAD_FORMATS = new Set(["canonical-bundle", "cass-export", "chatgpt-expo
  */
 const ACCOUNT_FORMATS = new Set(["chatgpt-web", "claude-web"]);
 
+function noParser(source: string, version: string, raw: Uint8Array): ParseResult {
+  return { kind: "unknown", diagnostic: `No parser for ${source}@${version}. Raw bytes were preserved.`, raw };
+}
+
+/** A parser's result with session totals worked out, or its failure as an unknown result. */
+function settle(parser: VersionedParser, version: string, raw: Uint8Array, run: () => ParseResult): ParseResult {
+  try {
+    const result = run();
+    // A session's total is the sum of its turns, worked out here once rather
+    // than in every parser. memoar's own bundle is the exception: it carries
+    // the totals it was exported with, and they are kept as written.
+    if (result.kind !== "parsed" || parser.source === "canonical-bundle") return result;
+    return { ...result, sessions: result.sessions.map(withTokenTotals) };
+  } catch (error) {
+    return {
+      kind: "unknown",
+      diagnostic: `Parser ${parser.source}@${version} threw: ${error instanceof Error ? error.message : String(error)}. Raw bytes were preserved.`,
+      raw,
+    };
+  }
+}
 export class ParserRegistry {
   constructor(private readonly parsers: readonly VersionedParser[] = [
     new ClaudeCodeV1Parser(),
@@ -58,28 +81,41 @@ export class ParserRegistry {
   ]) {}
 
   parse(request: ParseRequest): ParseResult {
-    const parser = this.parsers.find((candidate) => candidate.source === request.source && candidate.versions.includes(request.version));
-    if (!parser) {
-      return {
-        kind: "unknown",
-        diagnostic: `No parser for ${request.source}@${request.version}. Raw bytes were preserved.`,
-        raw: request.raw,
-      };
-    }
-    try {
-      const result = parser.parse(request);
-      // A session's total is the sum of its turns, worked out here once rather
-      // than in every parser. memoar's own bundle is the exception: it carries
-      // the totals it was exported with, and they are kept as written.
-      if (result.kind !== "parsed" || parser.source === "canonical-bundle") return result;
-      return { ...result, sessions: result.sessions.map(withTokenTotals) };
-    } catch (error) {
-      return {
-        kind: "unknown",
-        diagnostic: `Parser ${request.source}@${request.version} threw: ${error instanceof Error ? error.message : String(error)}. Raw bytes were preserved.`,
-        raw: request.raw,
-      };
-    }
+    const parser = this.find(request.source, request.version);
+    if (!parser) return noParser(request.source, request.version, request.raw);
+    return settle(parser, request.version, request.raw, () => parser.parse(request));
+  }
+
+  /**
+   * A builder for a JSON lines format, fed one record at a time, so the worker
+   * can parse an artifact it streams instead of holding. Null when the format
+   * has no line parser. The result is settled exactly as `parse` settles it.
+   */
+  lines(source: string, version: string, seed: SessionSeed): JsonLinesSessionBuilder | null {
+    const parser = this.find(source, version);
+    if (!parser || !isLineParser(parser)) return null;
+    const builder = parser.builder(seed);
+    let failure: unknown = null;
+    let failed = false;
+    return {
+      push: (record) => {
+        if (failed) return;
+        try {
+          builder.push(record);
+        } catch (error) {
+          failed = true;
+          failure = error;
+        }
+      },
+      finish: (read, raw) => settle(parser, version, raw, () => {
+        if (failed) throw failure;
+        return builder.finish(read, raw);
+      }),
+    };
+  }
+
+  private find(source: string, version: string): VersionedParser | undefined {
+    return this.parsers.find((candidate) => candidate.source === source && candidate.versions.includes(version));
   }
 
   capabilities(): Record<string, readonly string[]> {

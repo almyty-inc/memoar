@@ -43,14 +43,26 @@ const SOURCE_ALIASES: Readonly<Record<string, { source: string; version: string 
  * A Claude Code transcript opens with whatever bookkeeping the session wrote
  * first, and `attachment` records run to kilobytes each, so the first message
  * is not reliably inside 2 KiB. One 71 MB transcript cleared it by 1,735 bytes.
+ *
+ * Claude Code and Codex are recognised from this prefix alone, so the worker
+ * can detect a streamed transcript from its first chunk. See
+ * `PREFIX_DETECTED_SOURCES`.
  */
-const SNIFF_BYTES = 64 * 1024;
+export const SNIFF_BYTES = 64 * 1024;
 const SNIFF_LINES = 64;
+
+/** Sources whose detection reads nothing past the first `SNIFF_BYTES`. */
+export const PREFIX_DETECTED_SOURCES: ReadonlySet<string> = new Set(["claude-code", "codex"]);
 
 type JsonRecord = Record<string, unknown>;
 
 function isRecord(value: unknown): value is JsonRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** The same bytes as a Buffer, without copying them. `Buffer.from(bytes)` copies the whole artifact. */
+function view(bytes: Uint8Array): Buffer {
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }
 
 /**
@@ -96,7 +108,7 @@ function readWholeJson(bytes: Uint8Array): unknown {
   // a whole JSON value followed by more is JSONL, not one document.
   if (first === "{" && firstLine(bytes).length === 1 && hasMoreAfterFirstLine(bytes)) return undefined;
   try {
-    return JSON.parse(Buffer.from(bytes).toString("utf8")) as unknown;
+    return JSON.parse(view(bytes).toString("utf8")) as unknown;
   } catch {
     return undefined;
   }
@@ -136,7 +148,7 @@ function isCursorEnvelope(document: unknown): boolean {
  * refused as `copilot@unknown`.
  */
 function firstLine(bytes: Uint8Array): JsonRecord[] {
-  const end = Buffer.from(bytes).indexOf(0x0a);
+  const end = view(bytes).indexOf(0x0a);
   const line = Buffer.from(bytes.subarray(0, end === -1 ? bytes.length : end)).toString("utf8").trim();
   if (!line.startsWith("{")) return [];
   try {
@@ -149,7 +161,7 @@ function firstLine(bytes: Uint8Array): JsonRecord[] {
 
 /** Whether anything but whitespace follows the first line. */
 function hasMoreAfterFirstLine(bytes: Uint8Array): boolean {
-  const end = Buffer.from(bytes).indexOf(0x0a);
+  const end = view(bytes).indexOf(0x0a);
   if (end === -1) return false;
   for (let index = end + 1; index < bytes.length; index += 1) {
     const byte = bytes[index]!;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readJsonLines } from "../libs/parsers/src/common.js";
+import { readJsonLines } from "../libs/parsers/src/json-lines.js";
 import { SecretScanner } from "../src/ingest/detection.js";
 import { SECRET_PATTERNS } from "../src/redaction.js";
 

@@ -1,5 +1,6 @@
 import type { Session, Turn } from "../../canonical/src/generated.js";
-import { derivedBlockId, incrementUuid, readJsonLines } from "./common.js";
+import { derivedBlockId, incrementUuid } from "./common.js";
+import { readJsonLines } from "./json-lines.js";
 import { chatEnvelopes, chatEnvelopesFromLog, chatSessions } from "./copilot-chat.js";
 import { isCopilotEventLog, parseCopilotEvents } from "./copilot-events.js";
 import { isSqliteBytes, withSqlite } from "./sqlite.js";
