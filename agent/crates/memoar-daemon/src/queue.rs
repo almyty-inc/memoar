@@ -71,14 +71,22 @@ impl QueuedArtifact {
     /// Keep the local path for reads and acknowledgements only. A Claude project
     /// directory can repeat the entire home path with hyphens for separators.
     /// A stable directory ID also distinguishes equal filenames in two projects.
+    ///
+    /// The archive finds a chat service's file by the `/files/<file id>` its
+    /// path ends with, so a `<service>-file` path keeps that ending, with
+    /// forward slashes, whether masked or not.
     pub(crate) fn upload_path(&self) -> String {
         let path = crate::source_bytes::logical_source_path(&self.source_path);
+        let file = self.source.ends_with("-file");
         let mut wire = path.to_owned();
-        if self.path_masks.home_paths
-            && let Some((parent, name)) = path.rsplit_once(['/', '\\'])
-        {
-            let id = crate::enqueue::sha256_bytes(parent.as_bytes());
-            wire = format!("/home/[REDACTED_USER]/{id}/{name}");
+        if let Some((parent, name)) = path.rsplit_once(['/', '\\']) {
+            if self.path_masks.home_paths {
+                let id = crate::enqueue::sha256_bytes(parent.as_bytes());
+                let folder = if file { "/files" } else { "" };
+                wire = format!("/home/[REDACTED_USER]/{id}{folder}/{name}");
+            } else if file {
+                wire = path.replace('\\', "/");
+            }
         }
         let masked = crate::redaction::redact_bytes(wire.as_bytes(), self.path_masks);
         String::from_utf8(masked.bytes).expect("redaction preserves UTF-8")

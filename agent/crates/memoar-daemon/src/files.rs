@@ -152,6 +152,36 @@ mod tests {
     }
 
     #[test]
+    fn a_file_path_on_the_wire_ends_in_files_and_the_id_masked_or_not() {
+        let temp = tempfile::tempdir().unwrap();
+        let queue = OfflineQueue::open(&temp.path().join("queue.sqlite3")).unwrap();
+        let path = temp.path().join("files").join("file-1");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, [0xff_u8, 0x00]).unwrap();
+        let home = RedactionConfig {
+            home_paths: true,
+            ..masks()
+        };
+
+        let row = queue
+            .enqueue_file("claude-web-file", &path, &meta("image/png", "a.png"), home)
+            .unwrap();
+
+        let wire = row.upload_path();
+        assert!(wire.starts_with("/home/[REDACTED_USER]/"), "{wire}");
+        assert!(wire.ends_with("/files/file-1"), "{wire}");
+        let mut windows = row.clone();
+        windows.source_path = r"C:\Users\someone\memoar\files\file-1".to_owned();
+        windows.path_masks = RedactionConfig::disabled();
+        assert_eq!(
+            windows.upload_path(),
+            "C:/Users/someone/memoar/files/file-1"
+        );
+        windows.source = "claude-web".to_owned();
+        assert!(windows.upload_path().contains('\\'));
+    }
+
+    #[test]
     fn a_text_file_is_redacted_like_a_conversation() {
         let temp = tempfile::tempdir().unwrap();
         let queue = OfflineQueue::open(&temp.path().join("queue.sqlite3")).unwrap();
