@@ -5,8 +5,10 @@ import { describe, expect, it, vi } from "vitest";
 import { ParserRegistry, type SessionSeed } from "../libs/parsers/src/index.js";
 import type { TenantContext } from "../src/archive-store.js";
 import { DevArchiveStore } from "../src/dev-archive-store.js";
+import { readArtifact } from "../src/ingest/artifact-read.js";
 import { FormatDetector, SecretScanner } from "../src/ingest/detection.js";
 import { IngestPipeline, MemoryObjectStorage } from "../src/ingest.js";
+import { WHOLE_PARSE_BYTES } from "../src/ingest/limits.js";
 import { parseStreamed, parsesStreamed, STREAM_PARSE_BYTES, type StreamParseInput } from "../src/ingest/stream-parse.js";
 import { SECRET_PATTERNS } from "../src/redaction.js";
 import { syntheticClaudeTranscript } from "./helpers/claude-transcript.js";
@@ -79,16 +81,33 @@ describe("a transcript parsed as it streams", () => {
   });
 
   it("stops with a reason when the session outgrows the heap budget", async () => {
-    const bytes = syntheticClaudeTranscript({ targetBytes: 40 * 1024 * 1024, seed: "stream-budget" });
+    // Just past one heap check, which comes every 16 MiB read.
+    const bytes = syntheticClaudeTranscript({ targetBytes: 17 * 1024 * 1024, seed: "stream-budget", toolOutputBytes: 64_000 });
     await expect(parseStreamed(chunked(bytes, 1024 * 1024), input("claude-code", { heapBudgetBytes: 100, heapUsed: () => 200 })))
       .rejects.toThrow(/^session_too_large: /u);
-  });
+  }, 60_000);
 
   it("streams only large Claude Code and Codex artifacts", () => {
     expect(parsesStreamed("claude-code", STREAM_PARSE_BYTES + 1)).toBe(true);
     expect(parsesStreamed("codex@rollout-v1", STREAM_PARSE_BYTES + 1)).toBe(true);
     expect(parsesStreamed("claude-code", STREAM_PARSE_BYTES)).toBe(false);
     expect(parsesStreamed("copilot", STREAM_PARSE_BYTES * 2)).toBe(false);
+  });
+
+  it("keeps a format parsed whole unread past the whole-parse limit, with a reason", async () => {
+    const get = vi.fn(() => Promise.reject(new Error("must not be read")));
+    const read = await readArtifact(
+      { objects: { get, put: () => Promise.resolve(), signedDownloadUrl: () => Promise.resolve(""), health: () => Promise.resolve() }, parsers: new ParserRegistry(), detector: new FormatDetector(), scanner: new SecretScanner() },
+      {
+        id: "0191cafe-0000-7000-8000-000000000a10", tenantId: "0191cafe-0000-7000-8000-000000000a11", sessionIds: [], sha256: "a".repeat(64),
+        size: WHOLE_PARSE_BYTES + 1, objectKey: "k", status: "stored", source: "copilot", sourcePath: "/x.json", capturedAt: "2026-11-25T09:00:00.000Z", diagnostic: null,
+      },
+      seed,
+      () => Promise.resolve(SECRET_PATTERNS),
+    );
+    expect(get).not.toHaveBeenCalled();
+    expect(read.result).toMatchObject({ kind: "unknown", diagnostic: expect.stringMatching(/parsed whole up to\. The bytes are kept\.$/u) as unknown });
+    expect(await read.findings()).toEqual([]);
   });
 });
 
