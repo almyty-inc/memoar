@@ -1,7 +1,8 @@
 import { BadRequestException, Controller, Delete, Get, HttpCode, Inject, Injectable, NotFoundException, Param, ParseUUIDPipe, Query, Res } from "@nestjs/common";
 import type { Response } from "express";
 import { CONTRACT_VERSION, type Session } from "../libs/canonical/src/generated.js";
-import type { AnnotationStore, ArchivedSession, SessionFilter, SessionHeader, SessionStats, SessionStore, SessionTurnPage, TenantContext } from "./archive-store.js";
+import type { AnnotationStore, ArchivedSession, AttachmentStore, SessionFilter, SessionHeader, SessionStats, SessionStore, SessionTurnPage, TenantContext } from "./archive-store.js";
+import { withArchivedAttachments } from "./attachments/attachment-archive.js";
 import { headerOf } from "./store/session-header.js";
 import { SessionLineage } from "./store/lineage.js";
 import { renderSessionHtml } from "./session-html.js";
@@ -102,7 +103,7 @@ function chunkBody(page: SessionTurnPage, offset: number, links: SessionLinks = 
 
 @Injectable()
 export class SessionsService {
-  constructor(@Inject(ARCHIVE_STORE) private readonly store: SessionStore & AnnotationStore) {}
+  constructor(@Inject(ARCHIVE_STORE) private readonly store: SessionStore & AnnotationStore & AttachmentStore) {}
 
   async list(context: TenantContext, query: Record<string, string | undefined>): Promise<Record<string, unknown>> {
     const workspaces = queryTerms((query as Record<string, unknown>).workspace);
@@ -183,8 +184,9 @@ export class SessionsService {
     const { offset, limit } = chunkWindow(cursor, chunkSizeValue);
     const page = await this.store.getSessionPage(context, sessionId, offset, limit);
     if (!page) throw new NotFoundException("Session not found");
+    const turns = await withArchivedAttachments(this.store, context, page.header.source.tool, page.turns);
     // The first chunk is the one the detail view reads its header from.
-    return chunkBody(page, offset, offset === 0 ? linksFor(await this.lineage(context), page.header) : {});
+    return chunkBody({ ...page, turns }, offset, offset === 0 ? linksFor(await this.lineage(context), page.header) : {});
   }
 
   async stats(context: TenantContext, sessionId: string): Promise<SessionStats> {

@@ -8,6 +8,7 @@ import { CollectionsModule } from "./collections/collections.module.js";
 import { ProjectsModule } from "./projects/projects.module.js";
 import { ConvertModule } from "./convert.module.js";
 import { DistillationModule } from "./distillation.module.js";
+import { AttachmentsModule } from "./attachments/attachments.module.js";
 import { CapabilitiesController } from "./capabilities.controller.js";
 import { HealthController } from "./health.controller.js";
 import { InfrastructureModule } from "./infrastructure.module.js";
@@ -37,6 +38,7 @@ import { TeamsModule } from "./teams.module.js";
     AuthModule,
     DeviceAuthorizationModule,
     SessionsModule,
+    AttachmentsModule,
     SearchModule,
     AnnotationsModule,
     MemoryModule,

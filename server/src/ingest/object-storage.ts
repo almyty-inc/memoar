@@ -1,11 +1,31 @@
 import { CreateBucketCommand, DeleteObjectCommand, GetObjectCommand, HeadBucketCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
+/** How a signed download should be served, when the storage can say so. */
+export interface DownloadResponse {
+  contentType?: string;
+  fileName?: string;
+}
+
+/**
+ * A `Content-Disposition` for a file name from somewhere else.
+ *
+ * The quoted form carries an ASCII stand-in with quotes, backslashes and
+ * control characters replaced, and `filename*` carries the real name as
+ * UTF-8, which every current browser prefers.
+ */
+export function contentDisposition(fileName: string): string {
+  const fallback = fileName.replace(/[^\u0020-\u007e]|["\\]/gu, "_");
+  // RFC 5987 leaves out the few characters encodeURIComponent keeps.
+  const encoded = encodeURIComponent(fileName).replace(/['()*]/gu, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
+}
 
 export interface ObjectStorage {
   put(objectKey: string, bytes: Uint8Array, contentType: string): Promise<void>;
   get(objectKey: string): Promise<Uint8Array>;
-  signedDownloadUrl(objectKey: string, expiresSeconds: number): Promise<string>;
+  /** A short-lived URL for the object. `response` is honoured where the storage supports it. */
+  signedDownloadUrl(objectKey: string, expiresSeconds: number, response?: DownloadResponse): Promise<string>;
   health(): Promise<void>;
 }
 
@@ -37,14 +57,20 @@ export class MemoryObjectStorage implements DeletableObjectStorage {
     const value = this.objects.get(objectKey);
     return value ? Promise.resolve(Uint8Array.from(value)) : Promise.reject(new Error("object_not_found"));
   }
-  signedDownloadUrl(objectKey: string): Promise<string> { return Promise.resolve(`memory://memoar/${encodeURIComponent(objectKey)}`); }
+  signedDownloadUrl(objectKey: string, _expiresSeconds?: number, response?: DownloadResponse): Promise<string> {
+    const query = new URLSearchParams({
+      ...(response?.contentType ? { "response-content-type": response.contentType } : {}),
+      ...(response?.fileName ? { "response-content-disposition": contentDisposition(response.fileName) } : {}),
+    }).toString();
+    return Promise.resolve(`memory://memoar/${encodeURIComponent(objectKey)}${query ? `?${query}` : ""}`);
+  }
   health(): Promise<void> { return Promise.resolve(); }
 }
 
 export interface S3ClientPort {
   putObject(input: { bucket: string; key: string; body: Uint8Array; contentType: string }): Promise<void>;
   getObject(input: { bucket: string; key: string }): Promise<Uint8Array>;
-  signedGetUrl(input: { bucket: string; key: string; expiresSeconds: number }): Promise<string>;
+  signedGetUrl(input: { bucket: string; key: string; expiresSeconds: number; response?: DownloadResponse }): Promise<string>;
   ensureBucket(bucket: string): Promise<void>;
   deleteObject(input: { bucket: string; key: string }): Promise<void>;
 }
@@ -94,8 +120,13 @@ export class AwsS3ClientPort implements S3ClientPort {
     return response.Body.transformToByteArray();
   }
 
-  signedGetUrl(input: { bucket: string; key: string; expiresSeconds: number }): Promise<string> {
-    return getSignedUrl(this.publicSigner, new GetObjectCommand({ Bucket: input.bucket, Key: input.key }), { expiresIn: input.expiresSeconds });
+  signedGetUrl(input: { bucket: string; key: string; expiresSeconds: number; response?: DownloadResponse }): Promise<string> {
+    return getSignedUrl(this.publicSigner, new GetObjectCommand({
+      Bucket: input.bucket,
+      Key: input.key,
+      ...(input.response?.contentType ? { ResponseContentType: input.response.contentType } : {}),
+      ...(input.response?.fileName ? { ResponseContentDisposition: contentDisposition(input.response.fileName) } : {}),
+    }), { expiresIn: input.expiresSeconds });
   }
 
   async deleteObject(input: { bucket: string; key: string }): Promise<void> {
@@ -121,8 +152,8 @@ export class S3ObjectStorage implements DeletableObjectStorage {
     return this.client.putObject({ bucket: this.bucket, key: objectKey, body: bytes, contentType });
   }
   get(objectKey: string): Promise<Uint8Array> { return this.client.getObject({ bucket: this.bucket, key: objectKey }); }
-  signedDownloadUrl(objectKey: string, expiresSeconds: number): Promise<string> {
-    return this.client.signedGetUrl({ bucket: this.bucket, key: objectKey, expiresSeconds });
+  signedDownloadUrl(objectKey: string, expiresSeconds: number, response?: DownloadResponse): Promise<string> {
+    return this.client.signedGetUrl({ bucket: this.bucket, key: objectKey, expiresSeconds, ...(response ? { response } : {}) });
   }
   health(): Promise<void> { return this.client.ensureBucket(this.bucket); }
 }

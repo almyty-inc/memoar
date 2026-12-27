@@ -308,6 +308,31 @@ export interface ArtifactStore {
   hasNewerCapture(context: TenantContext, sessionId: string, artifact: RawArtifactRecord): Promise<boolean>;
 }
 
+/** The parts of a content block an attachment download needs. */
+export interface AttachmentBlock {
+  kind: string;
+  artifactRef: string | null;
+  name: string | null;
+  mimeType: string | null;
+}
+
+/** From a session's attachment block to the file a `<service>-file` upload kept. */
+export interface AttachmentStore {
+  /**
+   * One block of a session, and the tool that captured the session.
+   *
+   * Resolves a session link the way `getSessionPage` does, so a block is found
+   * under every id the session can be read by. Null when either is absent.
+   */
+  findSessionBlock(context: TenantContext, sessionId: string, blockId: string): Promise<{ sessionId: string; tool: string; block: AttachmentBlock } | null>;
+  /**
+   * The newest `stored_attachment` artifact for each file id, among this
+   * tenant's uploads under `source` (with or without an `@version`) whose
+   * source path ends in `/files/<file id>`. One query for every id asked about.
+   */
+  findAttachmentFiles(context: TenantContext, source: string, fileIds: readonly string[]): Promise<Map<string, RawArtifactRecord>>;
+}
+
 export interface JobStore {
   saveJob(context: TenantContext, job: JobRecord): Promise<void>;
   getJob(context: TenantContext, jobId: string): Promise<JobRecord | null>;
@@ -364,6 +389,7 @@ export interface ArchiveStore extends
   TeamOptinStore,
   DirectoryStore,
   ArtifactStore,
+  AttachmentStore,
   JobStore,
   SettingsStore,
   RetentionStore,

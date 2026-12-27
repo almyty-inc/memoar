@@ -1,6 +1,6 @@
 import type { Annotation, AnnotationKind, MemoryDocument, MemoryRevision, Visibility } from "../../../libs/canonical/src/generated.js";
 import type { ArchivedSession, SessionFacetCounts, SessionFilter, SessionHeader, SessionHeaderPage, SessionPage, SessionTurnPage, TenantContext } from "../context.js";
-import type { AnnotationStore, ArchiveStore, MemoryCapture, NoteMatch, SessionParse } from "../interfaces.js";
+import type { AnnotationStore, ArchiveStore, AttachmentBlock, MemoryCapture, NoteMatch, SessionParse } from "../interfaces.js";
 import type {
   CollectionRecord, DistillationSettings, JobRecord, MachineCommandRecord, MachineRecord,
   RawArtifactRecord, RedactionReviewRecord, ShareGrantRecord, ShareTokenLookup,
@@ -11,6 +11,7 @@ import { MemoryMemoryDocumentStore } from "./memory-documents.js";
 import { MemoryArtifactStore, MemoryJobStore, MemoryMachineStore, MemorySettingsStore } from "./operations.js";
 import type { LineageRow } from "../lineage.js";
 import { MemorySessionStore } from "./sessions.js";
+import { MemoryAttachmentStore } from "./attachments.js";
 import { MemoryProjectStore } from "./projects.js";
 import type { ProjectOverrideRecord, ProjectPathRecord } from "../projects.js";
 import type { SessionStats } from "../session-stats.js";
@@ -32,6 +33,7 @@ export class DevArchiveStore implements ArchiveStore {
   private readonly teamStore = new MemoryTeamStore(this.tables);
   private readonly teamOptinStore = new MemoryTeamOptinStore(this.tables);
   private readonly artifactStore = new MemoryArtifactStore(this.tables);
+  private readonly attachmentStore = new MemoryAttachmentStore(this.tables, this.sessionStore);
   private readonly memoryStore = new MemoryMemoryDocumentStore(this.tables);
   private readonly jobStore = new MemoryJobStore(this.tables);
   private readonly settingsStore = new MemorySettingsStore(this.tables);
@@ -127,6 +129,8 @@ export class DevArchiveStore implements ArchiveStore {
   listRawArtifacts(context: TenantContext): Promise<RawArtifactRecord[]> { return this.artifactStore.listRawArtifacts(context); }
   hasNewerCapture(context: TenantContext, sessionId: string, artifact: RawArtifactRecord): Promise<boolean> { return this.artifactStore.hasNewerCapture(context, sessionId, artifact); }
   countUnparsedArtifactsBySource(context: TenantContext) { return this.artifactStore.countUnparsedArtifactsBySource(context); }
+  findSessionBlock(context: TenantContext, sessionId: string, blockId: string): Promise<{ sessionId: string; tool: string; block: AttachmentBlock } | null> { return this.attachmentStore.findSessionBlock(context, sessionId, blockId); }
+  findAttachmentFiles(context: TenantContext, source: string, fileIds: readonly string[]): Promise<Map<string, RawArtifactRecord>> { return this.attachmentStore.findAttachmentFiles(context, source, fileIds); }
 
   saveJob(context: TenantContext, job: JobRecord): Promise<void> { return this.jobStore.saveJob(context, job); }
   getJob(context: TenantContext, jobId: string): Promise<JobRecord | null> { return this.jobStore.getJob(context, jobId); }
