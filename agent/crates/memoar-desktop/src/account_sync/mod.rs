@@ -8,7 +8,9 @@
 //! request at a time, a few seconds apart, within a daily allowance, and backs
 //! off when the service asks ([`pacing`]). Each conversation is written as the
 //! service sent it and queued under the service's source id ([`sink`]), and
-//! the next capture uploads it like any session file.
+//! the next capture uploads it like any session file. The files its messages
+//! attach are fetched from what the conversations leave of the allowance and
+//! queued under `<source>-file` ([`file_pass`]).
 //!
 //! A service is one file implementing [`service::Service`]. The pass, the
 //! state, the web view, the queue and the status line are shared. Adding one
@@ -22,6 +24,8 @@ pub mod chatgpt;
 pub mod claude;
 pub(crate) mod control;
 pub mod engine;
+pub mod file_pass;
+pub mod files;
 mod inventory;
 pub mod pacing;
 pub mod runner;
@@ -54,13 +58,14 @@ pub fn by_id(id: &str) -> Option<&'static dyn Service> {
         .find(|service| service.info().id == id)
 }
 
-/// Whether `source` is a service's conversations rather than an agent's
-/// sessions, so agent counts leave it out.
+/// Whether `source` is a service's conversations or files rather than an
+/// agent's sessions, so agent counts leave it out.
 #[must_use]
 pub fn is_account_source(source: &str) -> bool {
-    SERVICES
-        .iter()
-        .any(|service| service.info().source == source)
+    SERVICES.iter().any(|service| {
+        let info = service.info();
+        info.source == source || info.file_source == source
+    })
 }
 
 #[cfg(test)]
@@ -78,10 +83,12 @@ mod tests {
         for service in services() {
             let info = service.info();
             assert!(info.source.ends_with("-web"), "{}", info.source);
+            assert_eq!(info.file_source, format!("{}-file", info.source));
             assert!(info.home.starts_with("https://"));
             assert!(info.sign_in.starts_with("https://"));
             assert_eq!(by_id(info.id).map(|s| s.info().name), Some(info.name));
             assert!(is_account_source(info.source));
+            assert!(is_account_source(info.file_source));
         }
         assert!(!is_account_source("claude-code"));
     }

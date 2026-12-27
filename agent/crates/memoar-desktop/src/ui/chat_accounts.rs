@@ -108,6 +108,10 @@ fn entry(
         (Some(count), None) => format!("{line} · {count}"),
         _ => line,
     };
+    let words = match status::files(&service.state).filter(|_| service.state.connected) {
+        Some(files) => format!("{words}\n{files}"),
+        None => words,
+    };
     let about = view()
         .flex_1()
         .gap(px(2.0))

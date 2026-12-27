@@ -17,12 +17,16 @@ static INFO: ServiceInfo = ServiceInfo {
     id: "claude",
     name: "Claude",
     source: "claude-web",
+    file_source: "claude-web-file",
     home: "https://claude.ai/robots.txt",
     sign_in: "https://claude.ai/login",
 };
 
 const BASE: &str = "https://claude.ai/api/organizations";
 const PAGE: usize = 50;
+
+#[path = "claude_files.rs"]
+mod files;
 
 pub struct Claude;
 
@@ -57,6 +61,9 @@ impl Service for Claude {
     }
     fn info(&self) -> &'static ServiceInfo {
         &INFO
+    }
+    fn files(&self) -> Option<&dyn crate::account_sync::files::Files> {
+        Some(&files::ClaudeFiles)
     }
 
     fn account(&self, transport: &mut dyn Transport) -> Result<Account, SyncError> {

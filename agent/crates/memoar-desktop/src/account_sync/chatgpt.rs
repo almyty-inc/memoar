@@ -17,6 +17,7 @@ static INFO: ServiceInfo = ServiceInfo {
     id: "chatgpt",
     name: "ChatGPT",
     source: "chatgpt-web",
+    file_source: "chatgpt-web-file",
     home: "https://chatgpt.com/robots.txt",
     sign_in: "https://chatgpt.com/auth/login",
 };
@@ -24,6 +25,9 @@ static INFO: ServiceInfo = ServiceInfo {
 const BASE: &str = "https://chatgpt.com/backend-api";
 /// The most the list endpoint returns in one page.
 const PAGE: usize = 100;
+
+#[path = "chatgpt_files.rs"]
+mod files;
 
 /// Reads the access token the way the site does, keeps it in the page for
 /// ten minutes, and answers `null` when the session has none.
@@ -65,6 +69,10 @@ fn next_offset(body: &Value, offset: usize, count: usize) -> Option<String> {
 impl Service for Chatgpt {
     fn info(&self) -> &'static ServiceInfo {
         &INFO
+    }
+
+    fn files(&self) -> Option<&dyn crate::account_sync::files::Files> {
+        Some(&files::ChatgptFiles)
     }
 
     fn account(&self, transport: &mut dyn Transport) -> Result<Account, SyncError> {

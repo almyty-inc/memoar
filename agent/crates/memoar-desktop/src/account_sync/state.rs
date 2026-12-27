@@ -2,8 +2,10 @@
 //! `<data dir>/account-sync/<service>/state.json`.
 //!
 //! Only stamps and counts: which conversations were fetched at which change,
-//! how far today's allowance went, and how the last pass ended. No cookie,
-//! token or conversation text is ever written here.
+//! how far today's allowance went, and how the last pass ended. Attachment
+//! files are listed by id with the name, type and size the service gave and
+//! whether they were fetched. No cookie, token or conversation text is ever
+//! written here.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -50,7 +52,7 @@ pub struct SyncState {
     /// Throttled passes in a row, which doubles the wait each time.
     pub strikes: u32,
     pub day: Option<NaiveDate>,
-    /// Conversations fetched on `day`.
+    /// Conversations fetched on `day`, plus each file download request.
     pub fetched_today: u32,
     /// Unreadable stamps retry after fresh work, so they cannot fill every batch.
     pub deferred: BTreeMap<String, String>,
@@ -65,6 +67,13 @@ pub struct SyncState {
     /// Only ids and timestamps. Never store messages in the listing cache.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub inventory: Option<super::inventory::Inventory>,
+    /// Attachment files by the service's own id: where each was named, its
+    /// listed name, type and size, and whether it was fetched.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub files: BTreeMap<String, super::files::FileEntry>,
+    /// The attachments of conversations stored before files were fetched
+    /// have been listed.
+    pub files_indexed: bool,
 }
 
 impl SyncState {
@@ -117,6 +126,12 @@ impl ServiceDir {
     #[must_use]
     pub fn conversations(&self) -> PathBuf {
         self.root.join("conversations")
+    }
+
+    /// Attachment files, each named by the service's own file id.
+    #[must_use]
+    pub fn files(&self) -> PathBuf {
+        self.root.join("files")
     }
 
     /// The web view's own storage: cookies, local storage, cache.
