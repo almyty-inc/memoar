@@ -153,7 +153,8 @@ fn classify(
     policy: &CapturePolicy,
     workspace: Option<&str>,
 ) -> Result<Option<(Bucket, u64)>, DaemonError> {
-    let metadata = match stat_within_limit(source, path) {
+    let ceiling = queue.and_then(OfflineQueue::ingest_ceiling);
+    let metadata = match stat_within_limit(source, path, ceiling) {
         Ok(metadata) => metadata,
         Err(DaemonError::TooLarge { size, .. }) => return Ok(Some((Bucket::TooLarge, size))),
         Err(_) => return Ok(None),

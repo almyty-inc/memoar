@@ -4,13 +4,14 @@ use serde::Serialize;
 use std::collections::HashSet;
 
 use crate::blobs::PruneReport;
+use crate::capabilities::IngestCapabilities;
 use crate::declare::{declare, record_failure};
 use crate::error::DaemonError;
 use crate::manifest::SyncTransport;
 use crate::progress::{Progress, Tracker};
 use crate::queue::{OfflineQueue, QueuedArtifact};
 use crate::redaction::RedactionConfig;
-use crate::upload::{Outcome, Pacer, upload_all};
+use crate::upload::{Outcome, Pacer, WirePlan, upload_all};
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -147,11 +148,12 @@ impl<T: SyncTransport + Sync> SyncEngine<T> {
         let mut tracker = Tracker::new(waiting.waiting, waiting.waiting_bytes, report);
         let mut total = SyncReport::default();
         let mut changed_passes = 0;
+        let capabilities = self.capabilities(queue)?;
         // A ceiling as well, so a queue that misbehaves cannot spin a sync
         // for ever.
         for _ in 0..4096 {
             let (batch, more) = self.next_batch(queue)?;
-            let last = self.pass(queue, machine_id, &mut tracker, &batch)?;
+            let last = self.pass(queue, machine_id, &mut tracker, &batch, capabilities)?;
             total.absorb(&last);
             if more {
                 continue;
@@ -178,13 +180,18 @@ impl<T: SyncTransport + Sync> SyncEngine<T> {
 
     pub fn sync(&self, queue: &OfflineQueue, machine_id: &str) -> Result<SyncReport, DaemonError> {
         let mut quiet = |_: &Progress| {};
+        let capabilities = self.capabilities(queue)?;
         let (batch, _) = self.next_batch(queue)?;
-        self.pass(
-            queue,
-            machine_id,
-            &mut Tracker::new(0, 0, &mut quiet),
-            &batch,
-        )
+        let mut tracker = Tracker::new(0, 0, &mut quiet);
+        self.pass(queue, machine_id, &mut tracker, &batch, capabilities)
+    }
+
+    /// Asks the archive what it takes, once per sync run, and keeps the JSONL
+    /// ceiling for the captures that run before the next one.
+    fn capabilities(&self, queue: &OfflineQueue) -> Result<IngestCapabilities, DaemonError> {
+        let capabilities = self.transport.ingest_capabilities();
+        queue.record_ingest_ceiling(capabilities.jsonl_ceiling())?;
+        Ok(capabilities)
     }
 
     fn pass(
@@ -193,6 +200,7 @@ impl<T: SyncTransport + Sync> SyncEngine<T> {
         machine_id: &str,
         tracker: &mut Tracker<'_>,
         artifacts: &[QueuedArtifact],
+        capabilities: IngestCapabilities,
     ) -> Result<SyncReport, DaemonError> {
         if artifacts.is_empty() {
             return Ok(SyncReport::default());
@@ -219,12 +227,14 @@ impl<T: SyncTransport + Sync> SyncEngine<T> {
             ..SyncReport::default()
         };
         tracker.duplicates(report.duplicates as u64);
+        let plan = WirePlan::for_pass(queue, capabilities, artifacts, &jobs)?;
         let outcomes = upload_all(
             &self.transport,
             artifacts,
             &jobs,
             self.workers,
             self.pacer.as_ref(),
+            &plan,
             |_, outcome| match outcome {
                 Outcome::Uploaded(bytes) => tracker.uploaded(*bytes),
                 Outcome::PassWide(_) => {}

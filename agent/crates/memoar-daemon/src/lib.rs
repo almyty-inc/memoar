@@ -6,6 +6,7 @@ mod activity;
 mod artifact;
 mod attempts;
 mod blobs;
+mod capabilities;
 mod capture;
 mod declare;
 mod enqueue;
@@ -13,6 +14,7 @@ mod error;
 mod etl;
 mod header_path;
 mod held;
+mod limits;
 mod manifest;
 mod patient;
 mod plan;
@@ -31,6 +33,7 @@ mod sync;
 mod transport;
 mod upload;
 mod watcher;
+mod wire;
 mod workspace;
 
 #[cfg(test)]
@@ -41,6 +44,7 @@ pub use crate::activity::QueueActivity;
 pub(crate) use crate::artifact::redact_artifact;
 pub use crate::attempts::MAX_ATTEMPTS;
 pub use crate::blobs::PruneReport;
+pub use crate::capabilities::IngestCapabilities;
 pub use crate::capture::{
     CaptureSummary, Tally, capture_sources, capture_sources_with_policy,
     capture_sources_with_redaction,
@@ -63,4 +67,5 @@ pub use crate::transport::{
     UPLOAD_TIMEOUT,
 };
 pub use crate::watcher::{DebouncedChanges, FileFingerprint, PollingCapture, ScanSources};
+pub use crate::wire::{AppendBase, UploadBody};
 pub use crate::workspace::WorkspaceResolver;

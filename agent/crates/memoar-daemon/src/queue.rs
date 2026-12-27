@@ -2,6 +2,7 @@
 
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
+use std::cell::Cell;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -106,6 +107,8 @@ pub struct OfflineQueue {
     /// The free-space floor blob writes respect. `None` writes without asking,
     /// which is what a test on a nearly full CI runner needs.
     pub(crate) space_floor: Option<SpaceFloor>,
+    /// The JSONL ceiling the archive last reported, see `capabilities.rs`.
+    pub(crate) ingest_ceiling: Cell<Option<u64>>,
 }
 
 impl OfflineQueue {
@@ -185,11 +188,14 @@ impl OfflineQueue {
                 [SCHEMA_VERSION.to_string()],
             )?;
         }
-        Ok(Self {
+        let mut queue = Self {
             connection,
             blob_dir,
             space_floor: None,
-        })
+            ingest_ceiling: Cell::new(None),
+        };
+        queue.ingest_ceiling = Cell::new(queue.stored_ingest_ceiling()?);
+        Ok(queue)
     }
 
     /// Refuse blob writes that would take the volume below `floor`.
