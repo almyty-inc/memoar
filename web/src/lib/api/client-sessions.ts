@@ -33,6 +33,20 @@ import type {
  * before the reader saw a line. Fifty fill the pane; the rest arrive as the
  * reader scrolls.
  */
+/** The file name a `Content-Disposition` gives, preferring the UTF-8 form. */
+export function dispositionFileName(disposition: string | null): string | null {
+  if (!disposition) return null;
+  const encoded = /filename\*=UTF-8''([^;]+)/iu.exec(disposition)?.[1];
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded.trim());
+    } catch {
+      // Not valid percent-encoding: fall back to the quoted form.
+    }
+  }
+  return /filename="([^"]*)"/iu.exec(disposition)?.[1] ?? null;
+}
+
 export const FIRST_PAGE_TURNS = 50;
 export const NEXT_PAGE_TURNS = 100;
 
@@ -243,5 +257,17 @@ export class SessionsApi extends ApiClientCore {
       body: await response.text(),
       contentType: response.headers.get('content-type') ?? 'application/octet-stream',
     };
+  }
+  /**
+   * An archived attachment's bytes, from the path its block carries.
+   *
+   * The endpoint answers with a redirect to a short-lived storage URL and the
+   * browser follows it. The bearer token stays behind: fetch drops
+   * `Authorization` on a redirect to another origin.
+   */
+  async downloadAttachment(path: string): Promise<{ blob: Blob; filename: string | null }> {
+    const response = await this.fetchWithAuth(path);
+    if (!response.ok) throw await problemError(response);
+    return { blob: await response.blob(), filename: dispositionFileName(response.headers.get('content-disposition')) };
   }
 }

@@ -66,7 +66,7 @@ function stringField(value: unknown, fallback = ''): string {
   return typeof value === 'string' ? value : fallback;
 }
 
-function mapBlock(block: WireBlock): ContentBlock {
+function mapBlock(block: WireBlock, sessionId: string): ContentBlock {
   if (block.kind === 'text' || block.kind === 'thinking' || block.kind === 'system' || block.kind === 'error') {
     return { id: block.id, kind: block.kind, text: block.text ?? '' };
   }
@@ -107,10 +107,15 @@ function mapBlock(block: WireBlock): ContentBlock {
     ...(block.kind === 'attachment' && typeof block.data?.chatgptConversationId === 'string'
       && /^[a-f0-9-]{36}$/iu.test(block.data.chatgptConversationId)
       ? { originalChat: `https://chatgpt.com/c/${block.data.chatgptConversationId}` } : {}),
+    // Whether the file itself was archived is the server's answer, resolved
+    // when the session is read. Absent from an older server: neither is shown.
+    ...(block.kind === 'attachment' && typeof block.data?.archived === 'boolean' ? { archived: block.data.archived } : {}),
+    ...(block.kind === 'attachment' && block.data?.archived === true
+      ? { download: `/sessions/${encodeURIComponent(sessionId)}/attachments/${encodeURIComponent(block.id)}` } : {}),
   };
 }
 
-function mapTurn(turn: WireTurn): SessionTurn {
+function mapTurn(turn: WireTurn, sessionId: string): SessionTurn {
   return {
     id: turn.id,
     ordinal: turn.ordinal,
@@ -119,7 +124,7 @@ function mapTurn(turn: WireTurn): SessionTurn {
     createdAt: turn.createdAt,
     ...(turn.model ? { model: turn.model } : {}),
     ...(turn.tokens ? { tokens: { input: turn.tokens.input, output: turn.tokens.output } } : {}),
-    blocks: turn.blocks.map(mapBlock),
+    blocks: turn.blocks.map((block) => mapBlock(block, sessionId)),
   };
 }
 
@@ -177,7 +182,7 @@ export function mapSessionDetail(summary: SessionSummary, chunks: WireSessionChu
   const wireTurns = chunks.flatMap((chunk) => chunk.turns);
   return assemble(
     summary,
-    wireTurns.map(mapTurn),
+    wireTurns.map((turn) => mapTurn(turn, summary.id)),
     addTokens({ input: 0, output: 0, cacheRead: 0 }, wireTurns),
     chunks[0]?.provenance ?? [],
     chunks.at(-1)?.nextCursor ?? null,
@@ -188,7 +193,7 @@ export function mapSessionDetail(summary: SessionSummary, chunks: WireSessionChu
 export function appendSessionChunk(detail: SessionDetailData, chunk: WireSessionChunk): SessionDetailData {
   return assemble(
     detail.session,
-    [...detail.turns, ...chunk.turns.map(mapTurn)],
+    [...detail.turns, ...chunk.turns.map((turn) => mapTurn(turn, detail.session.id))],
     addTokens(detail.tokenTotals, chunk.turns),
     detail.provenance,
     chunk.nextCursor,

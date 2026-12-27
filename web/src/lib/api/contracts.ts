@@ -43,6 +43,8 @@ export interface ArchiveCapabilities {
   connectors: string[];
   connectorCount: number;
   uploadFormats: string[];
+  /** Absent on a deployment that predates it, which means all false. */
+  ingest?: { zstd: boolean; append: boolean; attachments: boolean; maxArtifactBytes: number };
 }
 
 export interface TenantSettings {
@@ -107,7 +109,7 @@ export interface AuthMethods {
 
 export interface RawArtifactStatus {
   sha256: string;
-  status: 'stored' | 'queued' | 'parsed' | 'unknown_format' | 'failed';
+  status: 'stored' | 'queued' | 'parsed' | 'unknown_format' | 'failed' | 'stored_attachment';
   sessionIds: string[];
   source: string;
   sourcePath: string | null;

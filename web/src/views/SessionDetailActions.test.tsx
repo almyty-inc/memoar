@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { memoarApi } from '../lib/api';
+import { memoarApi, MemoarApiError } from '../lib/api';
 import type { SessionDetailData } from '../lib/types';
 import { mapSessionDetail } from '../lib/api/mappers';
 import { SessionFiles } from './session-detail/SessionFiles';
@@ -134,6 +134,67 @@ describe('files in an archived session', () => {
       if (original) Object.defineProperty(URL, 'createObjectURL', original);
       else Reflect.deleteProperty(URL, 'createObjectURL');
     }
+  });
+});
+
+describe('attachment files the archive holds, or does not', () => {
+  function attachments() {
+    const { session } = detail();
+    return mapSessionDetail(session, [{
+      session, nextCursor: null, turns: [{
+        id: 'one', parentId: null, role: 'user', ordinal: 1, createdAt: session.updatedAt,
+        blocks: [
+          { id: 'kept', kind: 'attachment', name: 'notes.pdf', mimeType: 'application/pdf', artifactRef: 'file-1', data: { referenceOnly: true, archived: true } },
+          { id: 'lost', kind: 'attachment', name: 'photo.png', mimeType: 'image/png', artifactRef: 'file-2', data: { referenceOnly: true, archived: false } },
+        ],
+      }],
+    }]);
+  }
+
+  it('links an archived file to the download endpoint and labels a missing one, guessing nothing', async () => {
+    const mapped = attachments();
+    const user = userEvent.setup();
+    render(<SessionFiles turns={mapped.turns} more={false} />);
+    await user.click(screen.getByText('Files (2)'));
+
+    expect(screen.getByText(/1 archived/u)).toBeInTheDocument();
+    const link = screen.getByRole('link', { name: 'Download file' });
+    expect(link.getAttribute('href')).toMatch(/\/sessions\/s-1\/attachments\/kept$/u);
+    expect(screen.getAllByRole('link', { name: 'Download file' })).toHaveLength(1);
+    expect(screen.getByText('Not archived')).toBeInTheDocument();
+    expect(screen.queryByText('Only the file reference was archived.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Preview text' })).toBeNull();
+  });
+
+  it('saves the downloaded bytes under the name the server gave', async () => {
+    const mapped = attachments();
+    const fetched = vi.spyOn(memoarApi, 'downloadAttachment').mockResolvedValue({ blob: new Blob(['%PDF']), filename: 'notes – final.pdf' });
+    const save = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    const original = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+    URL.createObjectURL = vi.fn(() => 'blob:local');
+    try {
+      const user = userEvent.setup();
+      render(<SessionFiles turns={mapped.turns} more={false} />);
+      await user.click(screen.getByText('Files (2)'));
+      await user.click(screen.getByRole('link', { name: 'Download file' }));
+
+      expect(fetched).toHaveBeenCalledWith('/sessions/s-1/attachments/kept');
+      expect(save.mock.instances.at(-1)).toHaveProperty('download', 'notes _ final.pdf');
+    } finally {
+      if (original) Object.defineProperty(URL, 'createObjectURL', original);
+      else Reflect.deleteProperty(URL, 'createObjectURL');
+    }
+  });
+
+  it('says Not archived when the file went missing after the page loaded', async () => {
+    const mapped = attachments();
+    vi.spyOn(memoarApi, 'downloadAttachment').mockRejectedValue(new MemoarApiError(404, 'Attachment not archived', { code: 'not_archived' }));
+    const user = userEvent.setup();
+    render(<SessionFiles turns={mapped.turns} more={false} />);
+    await user.click(screen.getByText('Files (2)'));
+    await user.click(screen.getByRole('link', { name: 'Download file' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not archived');
   });
 });
 
