@@ -1,5 +1,9 @@
-import { CreateBucketCommand, DeleteObjectCommand, GetObjectCommand, HeadBucketCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import {
+  AbortMultipartUploadCommand, CompleteMultipartUploadCommand, CreateBucketCommand, CreateMultipartUploadCommand, DeleteObjectCommand,
+  GetObjectCommand, HeadBucketCommand, PutObjectCommand, S3Client, UploadPartCommand,
+} from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { MultipartUpload, wholeUpload, type MultipartPort, type ObjectUpload } from "./object-upload.js";
 
 /** How a signed download should be served, when the storage can say so. */
 export interface DownloadResponse {
@@ -29,6 +33,11 @@ export interface ObjectStorage {
    * whole. Storage without it is read with `get`. See `objectChunks`.
    */
   stream?(objectKey: string): Promise<ByteChunks>;
+  /**
+   * Writes an object as its bytes arrive, visible only once completed.
+   * Storage without it collects the bytes and puts them whole. See `startUpload`.
+   */
+  upload?(objectKey: string, contentType: string): ObjectUpload;
   /** A short-lived URL for the object. `response` is honoured where the storage supports it. */
   signedDownloadUrl(objectKey: string, expiresSeconds: number, response?: DownloadResponse): Promise<string>;
   health(): Promise<void>;
@@ -44,7 +53,7 @@ function* inChunks(bytes: Uint8Array): Generator<Uint8Array> {
 }
 
 /** An object's bytes in chunks, streamed where the storage can and in one piece where it cannot. */
-export async function objectChunks(storage: ObjectStorage, objectKey: string): Promise<ByteChunks> {
+export async function objectChunks(storage: Pick<ObjectStorage, "get" | "stream">, objectKey: string): Promise<ByteChunks> {
   return storage.stream ? storage.stream(objectKey) : [await storage.get(objectKey)];
 }
 
@@ -92,13 +101,18 @@ export class MemoryObjectStorage implements DeletableObjectStorage {
   health(): Promise<void> { return Promise.resolve(); }
 }
 
-export interface S3ClientPort {
+export interface S3ClientPort extends Partial<Omit<MultipartPort, "putObject">> {
   putObject(input: { bucket: string; key: string; body: Uint8Array; contentType: string }): Promise<void>;
   getObject(input: { bucket: string; key: string }): Promise<Uint8Array>;
   getObjectStream?(input: { bucket: string; key: string }): Promise<ByteChunks>;
   signedGetUrl(input: { bucket: string; key: string; expiresSeconds: number; response?: DownloadResponse }): Promise<string>;
   ensureBucket(bucket: string): Promise<void>;
   deleteObject(input: { bucket: string; key: string }): Promise<void>;
+}
+
+function isMultipart(client: S3ClientPort): client is S3ClientPort & MultipartPort {
+  return typeof client.createMultipartUpload === "function" && typeof client.uploadPart === "function"
+    && typeof client.completeMultipartUpload === "function" && typeof client.abortMultipartUpload === "function";
 }
 
 export class AwsS3ClientPort implements S3ClientPort {
@@ -138,6 +152,31 @@ export class AwsS3ClientPort implements S3ClientPort {
 
   async putObject(input: { bucket: string; key: string; body: Uint8Array; contentType: string }): Promise<void> {
     await this.internal.send(new PutObjectCommand({ Bucket: input.bucket, Key: input.key, Body: input.body, ContentType: input.contentType }));
+  }
+
+  async createMultipartUpload(input: { bucket: string; key: string; contentType: string }): Promise<string> {
+    const response = await this.internal.send(new CreateMultipartUploadCommand({ Bucket: input.bucket, Key: input.key, ContentType: input.contentType }));
+    if (!response.UploadId) throw new Error("multipart_upload_not_started");
+    return response.UploadId;
+  }
+
+  async uploadPart(input: { bucket: string; key: string; uploadId: string; partNumber: number; body: Uint8Array }): Promise<string> {
+    const response = await this.internal.send(new UploadPartCommand({
+      Bucket: input.bucket, Key: input.key, UploadId: input.uploadId, PartNumber: input.partNumber, Body: input.body,
+    }));
+    if (!response.ETag) throw new Error("multipart_part_without_etag");
+    return response.ETag;
+  }
+
+  async completeMultipartUpload(input: { bucket: string; key: string; uploadId: string; parts: { partNumber: number; etag: string }[] }): Promise<void> {
+    await this.internal.send(new CompleteMultipartUploadCommand({
+      Bucket: input.bucket, Key: input.key, UploadId: input.uploadId,
+      MultipartUpload: { Parts: input.parts.map((part) => ({ PartNumber: part.partNumber, ETag: part.etag })) },
+    }));
+  }
+
+  async abortMultipartUpload(input: { bucket: string; key: string; uploadId: string }): Promise<void> {
+    await this.internal.send(new AbortMultipartUploadCommand({ Bucket: input.bucket, Key: input.key, UploadId: input.uploadId }));
   }
 
   async getObject(input: { bucket: string; key: string }): Promise<Uint8Array> {
@@ -190,6 +229,11 @@ export class S3ObjectStorage implements DeletableObjectStorage {
   stream(objectKey: string): Promise<ByteChunks> {
     if (this.client.getObjectStream) return this.client.getObjectStream({ bucket: this.bucket, key: objectKey });
     return this.get(objectKey).then((bytes) => [bytes]);
+  }
+  /** In parts where the client speaks multipart, which the AWS client does, and whole otherwise. */
+  upload(objectKey: string, contentType: string): ObjectUpload {
+    const target = { bucket: this.bucket, key: objectKey, contentType };
+    return isMultipart(this.client) ? new MultipartUpload(this.client, target) : wholeUpload(this, objectKey, contentType);
   }
   signedDownloadUrl(objectKey: string, expiresSeconds: number, response?: DownloadResponse): Promise<string> {
     return this.client.signedGetUrl({ bucket: this.bucket, key: objectKey, expiresSeconds, ...(response ? { response } : {}) });

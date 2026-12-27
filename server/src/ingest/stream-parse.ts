@@ -90,7 +90,7 @@ export async function parseStreamed(chunks: ByteChunks, input: StreamParseInput)
       unchecked = 0;
       const used = heapUsed();
       if (used > budget) {
-        throw new Error(`session_too_large: reading this transcript took the heap to ${Math.round(used / MIB)} MiB, past the ${Math.round(budget / MIB)} MiB budget; give the worker more heap (NODE_OPTIONS=--max-old-space-size) and reprocess it`);
+        throw new Error(`session_too_large: reading this transcript took the heap to ${Math.round(used / MIB)} MiB, past the ${Math.round(budget / MIB)} MiB budget. Give the worker more heap (NODE_OPTIONS=--max-old-space-size) and reprocess it.`);
       }
     }
     if (reader) {

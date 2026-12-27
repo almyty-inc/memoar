@@ -4,8 +4,6 @@ import { NestFactory } from "@nestjs/core";
 import { json, type Express } from "express";
 import type { ServerResponse } from "node:http";
 import { DataSource, IsNull } from "typeorm";
-import { artifactBody } from "./ingest/artifact-body.js";
-import { maxArtifactBytes } from "./ingest/limits.js";
 import { AppModule } from "./app.module.js";
 import { AuthIdentityEntity } from "./entities.js";
 import { errorAggregator, persistErrors } from "./errors/error-aggregator.js";
@@ -38,13 +36,10 @@ export function configureApp(app: INestApplication): void {
   // Express falls back to the socket address when the hop count is 0, so an
   // untrusted deployment ignores the header entirely.
   (app.getHttpAdapter().getInstance() as Express).set("trust proxy", trustedProxyHops());
-  // body-parser decompresses a `Content-Encoding: zstd` body with Node's own
-  // zlib and counts the decompressed bytes against this limit as they stream,
-  // so a small body that expands past it is cut off with a 413.
-  app.use("/v1/ingest/artifacts", artifactBody(
-    maxArtifactBytes(),
-    Number(process.env.MEMOAR_MAX_JSONL_BYTES ?? 0),
-  ));
+  // Artifact uploads get no body parser. The ingest controller streams the
+  // body into storage, decoding a `Content-Encoding: zstd` body as it goes and
+  // counting the decoded bytes against the limit, so the API never holds a
+  // file of up to a gigabyte. See ingest/upload-body.ts.
   /*
     A manifest is metadata, not payload, but a batch of 256 artifacts with real
     capture paths in it is larger than body-parser's 100kb default — and the

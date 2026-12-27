@@ -2,6 +2,7 @@ import type { ParserRegistry, ParseResult, SessionSeed } from "../../libs/parser
 import type { RawArtifactRecord } from "../archive-store.js";
 import type { SecretPattern } from "../redaction.js";
 import type { FormatDetector, SecretFinding, SecretScanner } from "./detection.js";
+import { WHOLE_PARSE_BYTES } from "./limits.js";
 import { objectChunks, type ObjectStorage } from "./object-storage.js";
 import { parseStreamed, parsesStreamed } from "./stream-parse.js";
 
@@ -44,6 +45,11 @@ export async function readArtifact(
       seed,
     });
     if (streamed) return { result: streamed.result, findings: () => Promise.resolve(streamed.findings) };
+  }
+  if (artifact.size > WHOLE_PARSE_BYTES) {
+    // Kept, as every artifact is, so a parser that can stream it reads it later.
+    const diagnostic = `${artifact.size} bytes is past the ${WHOLE_PARSE_BYTES} bytes this format is parsed whole up to. The bytes are kept.`;
+    return { result: { kind: "unknown", diagnostic, raw: new Uint8Array(0) }, findings: () => Promise.resolve([]) };
   }
   const bytes = await readers.objects.get(artifact.objectKey);
   const format = readers.detector.detect(artifact.source, bytes);
