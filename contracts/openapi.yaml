@@ -79,6 +79,20 @@ paths:
                   connectors: { type: array, items: { type: string } }
                   connectorCount: { type: integer }
                   uploadFormats: { type: array, items: { type: string } }
+                  ingest:
+                    type: object
+                    description: >-
+                      What `PUT /ingest/artifacts/{sha256}` accepts beyond a
+                      whole uncompressed file. Absent on deployments that
+                      predate it, which a client treats as all false.
+                    required: [zstd, append, attachments, maxArtifactBytes]
+                    properties:
+                      zstd: { type: boolean }
+                      append: { type: boolean }
+                      attachments:
+                        type: boolean
+                        description: Files under `<service>-file` sources are kept and served by `GET /sessions/{sessionId}/attachments/{blockId}`.
+                      maxArtifactBytes: { type: integer, description: The largest decompressed artifact the server stores. }
   /mcp/status:
     get:
       tags: [MCP]
@@ -533,6 +547,41 @@ paths:
             encoded one.
           schema: { type: string }
           example: '%2FUsers%2F%C3%BCn%C3%AF%20%E6%97%A5%E6%9C%AC%2Fsession.jsonl'
+        - name: content-encoding
+          in: header
+          required: false
+          description: >-
+            `zstd` when the body is compressed. The path's sha256, the stored
+            bytes and every size limit refer to the decompressed content. Sent
+            only to a deployment whose `GET /capabilities` reports
+            `ingest.zstd`. A body that decompresses past
+            `ingest.maxArtifactBytes` is refused with 413.
+          schema: { type: string, enum: [zstd] }
+        - name: base
+          in: query
+          required: false
+          description: >-
+            Append upload: the sha256 of an artifact this tenant already stored
+            from the same `x-memoar-source-path`. The body holds only the bytes
+            from `offset` on, and the server stores base plus body as a new
+            artifact whose sha256 must equal the path's. Sent only when
+            `ingest.append` is reported.
+          schema: { type: string, pattern: '^[a-f0-9]{64}$' }
+        - name: offset
+          in: query
+          required: false
+          description: The length of `base` in bytes. Required with `base`.
+          schema: { type: integer, minimum: 0 }
+        - name: x-memoar-content-type
+          in: header
+          required: false
+          description: For a `<service>-file` source, the file's media type as the service gave it.
+          schema: { type: string }
+        - name: x-memoar-file-name
+          in: header
+          required: false
+          description: For a `<service>-file` source, the file's name, percent-encoded like the source path.
+          schema: { type: string }
       requestBody:
         required: true
         content:
@@ -541,6 +590,16 @@ paths:
       responses:
         '201': { description: Artifact stored }
         '208': { description: Artifact already exists }
+        '409':
+          description: >-
+            Problem code `base_mismatch`: `base` is not this tenant's artifact
+            from this source path, or is not `offset` bytes long, or base plus
+            body does not hash to the path's sha256. The client sends the
+            whole file instead.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '413': { $ref: '#/components/responses/ProblemResponse' }
         '422': { $ref: '#/components/responses/ProblemResponse' }
   /ingest/artifacts/{sha256}/status:
     get:
@@ -655,6 +714,24 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/SessionFacets' }
+  /sessions/{sessionId}/attachments/{blockId}:
+    get:
+      tags: [Sessions]
+      operationId: getSessionAttachment
+      description: >-
+        The bytes of one attachment block, by redirect to a short-lived signed
+        URL. A block's `artifactRef` names the service's own file id, and the
+        file is the one uploaded under the `<service>-file` source with that id
+        at the end of its source path. `data.archived` on the block says
+        whether it was. When it was not, the answer is 404 with problem code
+        `not_archived`: the archive never guesses a file's contents. Access
+        follows the session's, including a share link's.
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+        - { name: blockId, in: path, required: true, schema: { $ref: '#/components/schemas/Uuid' } }
+      responses:
+        '302': { description: Redirect to a short-lived download URL for the file }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
   /sessions/{sessionId}/related:
     get:
       tags: [Sessions]
@@ -2872,7 +2949,12 @@ components:
       required: [sha256, status, sessionIds, source, capturedAt]
       properties:
         sha256: { type: string }
-        status: { type: string, enum: [stored, queued, parsed, unknown_format, failed] }
+        status:
+          type: string
+          enum: [stored, queued, parsed, unknown_format, failed, stored_attachment]
+          description: >-
+            stored_attachment is a file uploaded under a `<service>-file` source:
+            kept as bytes for a session's attachment block, never parsed.
         sessionIds: { type: array, items: { $ref: '#/components/schemas/Uuid' } }
         source: { type: string }
         sourcePath: { type: [string, 'null'] }
