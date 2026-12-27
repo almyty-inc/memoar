@@ -2,27 +2,30 @@
 //! sync, pause, disconnect. Each reads and writes the service's state on disk
 //! and talks to the web view, so the window runs them on a background thread.
 //!
-//! One pass or check runs at a time across every service: concurrency 1.
+//! One pass or check runs at a time for each service. Services do not wait
+//! for one another: each has its own pacing and its own session.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use chrono::{DateTime, Utc};
 
-use super::by_id;
 use super::engine::{self, Outcome};
 use super::pacing::{Jitter, Limits, SystemClock};
 use super::service::{Service, SyncError};
 use super::sink::{QueueSink, configured_redaction};
 use super::state::{Health, ServiceDir, SyncState};
 use super::web::{Site, WebHost, WebTransport};
+use super::{by_id, services};
 use crate::paths::Paths;
 
 pub struct AccountSync {
     data_dir: PathBuf,
     config_dir: PathBuf,
     host: Option<Arc<dyn WebHost>>,
-    one_at_a_time: Mutex<()>,
+    /// One per entry of `services()`, in the same order.
+    turns: Vec<Mutex<()>>,
+    unknown_turn: Mutex<()>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -54,7 +57,8 @@ impl AccountSync {
             data_dir: paths.data_dir.clone(),
             config_dir: paths.config_dir.clone(),
             host,
-            one_at_a_time: Mutex::new(()),
+            turns: services().iter().map(|_| Mutex::new(())).collect(),
+            unknown_turn: Mutex::new(()),
         }
     }
 
@@ -62,6 +66,22 @@ impl AccountSync {
     #[must_use]
     pub fn available(&self) -> bool {
         self.host.is_some()
+    }
+
+    /// The lock of one service. Each service has its own, so a long ChatGPT
+    /// import no longer holds "Checking your Claude session…" until it ends.
+    fn turn_of(&self, id: &str) -> &Mutex<()> {
+        services()
+            .iter()
+            .position(|service| service.info().id == id)
+            .and_then(|index| self.turns.get(index))
+            .unwrap_or(&self.unknown_turn)
+    }
+
+    fn turn(&self, id: &str) -> MutexGuard<'_, ()> {
+        self.turn_of(id)
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn dir(&self, id: &str) -> ServiceDir {
@@ -191,14 +211,12 @@ impl AccountSync {
         let requested = mode != Verification::Startup;
         // A long import must not block closing another provider's sign-in.
         let _turn = if window {
-            let Ok(turn) = self.one_at_a_time.try_lock() else {
+            let Ok(turn) = self.turn_of(id).try_lock() else {
                 return Ok(self.state(id));
             };
             turn
         } else {
-            self.one_at_a_time
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+            self.turn(id)
         };
         // A sync may have entered a cooldown while we waited for the lock.
         let mut state = self.state(id);
@@ -266,10 +284,7 @@ impl AccountSync {
         if !state.due(Utc::now()) {
             return (state, Outcome::default());
         }
-        let _turn = self
-            .one_at_a_time
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _turn = self.turn(id);
         // Read again under the lock: a pass that just ended changed it.
         let mut state = self.state(id);
         if !state.due(Utc::now()) {
@@ -313,10 +328,7 @@ impl AccountSync {
     /// When the session could not be deleted.
     pub fn disconnect(&self, id: &str) -> Result<SyncState, String> {
         let service = by_id(id).ok_or("No such service")?;
-        let _turn = self
-            .one_at_a_time
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _turn = self.turn(id);
         if let Some(host) = &self.host {
             host.forget(&self.site(service))?;
         }
@@ -332,6 +344,21 @@ impl AccountSync {
 mod tests {
     use super::*;
 
+    #[test]
+    fn one_service_busy_does_not_hold_another() {
+        let root = std::env::temp_dir().join("memoar-runner-turns");
+        let paths = Paths {
+            config_dir: root.join("config"),
+            data_dir: root.join("data"),
+            home: root.clone(),
+        };
+        let sync = AccountSync::new(&paths, None);
+        let importing = sync.turn("chatgpt");
+        assert!(sync.turn_of("claude").try_lock().is_ok());
+        assert!(sync.turn_of("chatgpt").try_lock().is_err());
+        drop(importing);
+        assert!(sync.turn_of("chatgpt").try_lock().is_ok());
+    }
     #[test]
     fn a_pass_is_scheduled_after_the_interval_and_only_when_due() {
         let now = Utc::now();
