@@ -2,6 +2,8 @@
 
 Account sync brings conversations from a person's own chat accounts into memoar without exports. It runs in the desktop app. ChatGPT (chatgpt.com) and Claude (claude.ai) are supported.
 
+DeepSeek (chat.deepseek.com), Qwen (chat.qwen.ai), Kimi (www.kimi.com) and Z.ai (chat.z.ai) are implemented from the endpoints open-source exporters use, cited in each service's file. None has been checked against a real account yet, so the page marks each one unverified. Each stays opt-in like the others. Qwen and Kimi files are downloaded where their file host lets the web view read them. MiniMax is not implemented: its web API signs every request with headers the page computes.
+
 ## From the terminal
 
 Run `memoar chats connect claude` or `memoar chats connect chatgpt` to sign in through the same local window as Desktop. On macOS the command can launch Memoar from Applications. On other platforms start Desktop first. Both clients must use the same Memoar configuration and data directory. Sign-in stays in that window, including any second factor.
@@ -62,7 +64,7 @@ You can connect, pause or disconnect each service separately.
 | Status line | `account_sync/status.rs` |
 | Web views per platform | `account_sync/web/{macos,macos_window,windows,windows_view,linux}.rs`, `script.rs` |
 | The page | `src/ui/chat_accounts.rs`, state in `account_sync/control.rs` |
-| Server parsers | `server/libs/parsers/src/{chatgpt-web,claude-web,claude-web-content}.ts` |
+| Server parsers | `server/libs/parsers/src/{chatgpt-web,claude-web,claude-web-content,deepseek-web,qwen-web,kimi-web,zai-web}.ts`, shared parts in `web-session.ts` and `open-webui-history.ts` |
 
 `cargo run --example web_probe` drives the platform's web view against a local stand-in site: page load, cookies, header scripts, statuses, `Retry-After` and the sign-in window. It never contacts a real service.
 
@@ -95,7 +97,7 @@ Ranked for work and coding use first. Feasibility is from public information. No
 | Microsoft Copilot (copilot.microsoft.com) | Yes | Conversation list and messages over the site's own API with the page's token | Consumer. Endpoints undocumented. |
 | Perplexity | Yes (threads) | `rest/thread` endpoints with the session cookie | Consumer. |
 | Mistral Le Chat | Yes | The site's own API with the session cookie | |
-| DeepSeek | Yes | `api/v0/chat_session/fetch_page` and `api/v0/chat/history_messages`, bearer token from page storage | |
+| DeepSeek | Yes | `api/v0/chat_session/fetch_page` and `api/v0/chat/history_messages`, bearer token from page storage | Implemented, unverified. Files are not downloaded: their host sends no CORS headers. |
 | Grok (grok.com) | Yes | The site's own conversation API with the session cookie | Consumer, below work tools. |
 | Meta AI (meta.ai) | Yes | GraphQL with the page's tokens | Consumer, below work tools. |
 | Meta Muse (muse.ai) | Unknown | Not checked: whether its web app lists past conversations needs a signed-in US account. Chats held only in WhatsApp are out of scope. | Consumer, US only. |
