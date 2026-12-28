@@ -74,6 +74,9 @@ pub struct SyncState {
     /// The attachments of conversations stored before files were fetched
     /// have been listed.
     pub files_indexed: bool,
+    /// The attachment rules that listing used. A newer build that finds more
+    /// files lists the stored conversations again.
+    pub files_rules: u32,
 }
 
 impl SyncState {

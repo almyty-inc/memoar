@@ -4,8 +4,9 @@
 //! objects whose `url` is a same-origin path: `original_asset` is the file as
 //! uploaded, `document_asset` a PDF rendering, `preview_asset` a large image.
 //! The first one present is fetched. A thumbnail is never taken for the file.
-//! An attachment with `extracted_content` is text already in the conversation
-//! and is skipped.
+//! A files-API blob lists no asset and is read from the organization's
+//! contents path. An attachment with `extracted_content` is text already in
+//! the conversation and is skipped.
 
 use serde_json::Value;
 
@@ -15,6 +16,8 @@ use crate::account_sync::service::{Account, Request, SyncError, Transport};
 const ORIGIN: &str = "https://claude.ai";
 /// The assets that are the file itself, best first.
 const ASSETS: [&str; 3] = ["original_asset", "document_asset", "preview_asset"];
+/// Stands for the organization contents path until the account is known.
+const ORG_CONTENTS: &str = "org:contents";
 
 pub(super) struct ClaudeFiles;
 
@@ -36,6 +39,25 @@ fn asset(item: &Value) -> Option<String> {
     })
 }
 
+/// A file from Claude's files API names no asset. Its bytes sit at the same
+/// organization path the site uses as `original_asset` for uploaded images,
+/// `/api/organizations/<org>/files/<file_uuid>/contents`. A blob with a
+/// `path` lives in the code sandbox and has no copy there.
+fn files_api(item: &Value) -> Option<String> {
+    let blob = item.get("file_kind").and_then(Value::as_str) == Some("blob");
+    (blob && item.get("path").is_none()).then(|| ORG_CONTENTS.to_owned())
+}
+
+/// The request path for a file, with the organization filled in.
+fn path(file: &FileRef, account: &Account) -> Option<String> {
+    match file.path.as_deref() {
+        Some(ORG_CONTENTS) => Some(format!(
+            "/api/organizations/{}/files/{}/contents",
+            account.scope, file.id
+        )),
+        other => other.map(str::to_owned),
+    }
+}
 impl Files for ClaudeFiles {
     fn attachments(&self, conversation: &str, body: &Value) -> Vec<FileRef> {
         let mut out: Vec<FileRef> = Vec::new();
@@ -59,7 +81,7 @@ impl Files for ClaudeFiles {
                         name: text(item, "file_name"),
                         media_type: text(item, "mime_type"),
                         size: item.get("size_bytes").and_then(Value::as_u64),
-                        path: asset(item),
+                        path: asset(item).or_else(|| files_api(item)),
                     });
                 }
             }
@@ -74,10 +96,10 @@ impl Files for ClaudeFiles {
     fn download(
         &self,
         transport: &mut dyn Transport,
-        _account: &Account,
+        account: &Account,
         file: &FileRef,
     ) -> Result<Fetch, SyncError> {
-        let Some(path) = &file.path else {
+        let Some(path) = path(file, account) else {
             return Ok(Fetch::NotFetched(
                 "the service names no copy to download".to_owned(),
             ));
@@ -133,5 +155,32 @@ mod tests {
         assert_eq!(found[0].size, Some(10));
         assert_eq!(found[0].conversation, "conv");
         assert!(!ClaudeFiles.downloadable(&found[3]));
+    }
+
+    #[test]
+    fn a_files_api_blob_is_read_from_the_organization_contents_path() {
+        let body = json!({"chat_messages": [{
+            "files": [
+                {"file_uuid": "blob-1", "file_kind": "blob", "download_source": "files-api",
+                 "file_name": "notes.txt", "size_bytes": 7},
+                {"file_uuid": "sandbox", "file_kind": "blob", "path": "/mnt/user-data/x"}
+            ]
+        }]});
+
+        let found = ClaudeFiles.attachments("conv", &body);
+
+        assert_eq!(found[0].path.as_deref(), Some(ORG_CONTENTS));
+        assert!(ClaudeFiles.downloadable(&found[0]));
+        assert_eq!(
+            path(
+                &found[0],
+                &Account {
+                    scope: "org-9".to_owned()
+                }
+            )
+            .as_deref(),
+            Some("/api/organizations/org-9/files/blob-1/contents")
+        );
+        assert_eq!(found[1].path, None);
     }
 }

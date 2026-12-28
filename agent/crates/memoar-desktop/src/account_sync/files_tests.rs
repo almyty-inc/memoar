@@ -5,7 +5,7 @@
 use serde_json::json;
 
 use super::*;
-use crate::account_sync::files::FileStatus;
+use crate::account_sync::files::{FileEntry, FileRef, FileStatus};
 
 #[path = "files_refusal_tests.rs"]
 mod refusals;
@@ -273,4 +273,61 @@ fn conversations_stored_before_files_were_fetched_have_theirs_listed_once() {
     assert_eq!(outcome.files, 1);
     assert_eq!(kept.files[0].2, b"old file");
     assert!(state.files_indexed);
+}
+
+#[test]
+fn newer_file_rules_list_stored_conversations_again_and_fetch_what_had_no_copy() {
+    let mut fake = Fake::default();
+    signed_in(&mut fake);
+    chatgpt_list(&mut fake, 0, &[("old", "1")], 1);
+    let signed = format!("{SIGNED}/file-o?sig=s");
+    fake.json(
+        &format!("{API}/files/download/file-o?conversation_id=old&inline=false"),
+        &json!({"download_url": signed}),
+    );
+    fake.file(&signed, b"old file", "image/jpeg");
+    let mut state = connected();
+    state.backfilled = true;
+    state.known.insert("old".into(), "1".into());
+    // Listed by an older build, which found no copy to download.
+    state.files_indexed = true;
+    state.files.insert(
+        "file-o".into(),
+        FileEntry {
+            file: FileRef {
+                id: "file-o".into(),
+                conversation: "old".into(),
+                name: None,
+                media_type: None,
+                size: None,
+                path: None,
+            },
+            status: FileStatus::NotFetched {
+                reason: "the service names no copy to download".into(),
+            },
+        },
+    );
+    let mut kept = Kept::default();
+    kept.on_disk.insert(
+        "old".into(),
+        json!({"mapping": {"n": {"message": {"metadata": {"attachments": [
+            {"id": "file-o", "name": "photo.jpg", "mime_type": "image/jpeg"}
+        ]}}}}})
+        .to_string()
+        .into_bytes(),
+    );
+
+    let outcome = run(
+        &Chatgpt,
+        &mut fake,
+        &mut state,
+        &mut kept,
+        &FakeClock::at(5),
+        Limits::default(),
+        &mut Jitter::seeded(3),
+    );
+
+    assert_eq!(outcome.files, 1);
+    assert_eq!(status_of(&state, "file-o"), FileStatus::Fetched);
+    assert!(state.files_rules >= 1);
 }

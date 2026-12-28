@@ -65,23 +65,43 @@ pub(super) fn register(service: &dyn Service, state: &mut SyncState, id: &str, b
         return;
     };
     for file in files.attachments(id, &body) {
-        let status = if files.downloadable(&file) {
+        let downloadable = files.downloadable(&file);
+        let status = if downloadable {
             FileStatus::Pending
         } else {
             FileStatus::NotFetched {
-                reason: "the service names no copy to download".to_owned(),
+                reason: NO_COPY.to_owned(),
             }
         };
-        state
-            .files
-            .entry(file.id.clone())
-            .or_insert(FileEntry { file, status });
+        match state.files.get_mut(&file.id) {
+            // Newer rules found a copy for a file an older build could not
+            // fetch: it is fetched now.
+            Some(entry)
+                if downloadable
+                    && matches!(&entry.status, FileStatus::NotFetched { reason } if reason == NO_COPY) =>
+            {
+                *entry = FileEntry { file, status };
+            }
+            Some(_) => {}
+            None => {
+                state
+                    .files
+                    .insert(file.id.clone(), FileEntry { file, status });
+            }
+        }
     }
 }
 
-/// Lists, once, the attachments of conversations stored before files were.
+const NO_COPY: &str = "the service names no copy to download";
+
+/// The attachment rules of this build. Raise it when a service starts finding
+/// files it did not, so stored conversations are listed again.
+const FILE_RULES: u32 = 1;
+
+/// Lists the attachments of conversations stored before files were, once per
+/// version of the attachment rules.
 fn index(service: &dyn Service, state: &mut SyncState, sink: &mut dyn Sink) {
-    if state.files_indexed {
+    if state.files_indexed && state.files_rules >= FILE_RULES {
         return;
     }
     let ids: Vec<String> = state.known.keys().cloned().collect();
@@ -92,6 +112,7 @@ fn index(service: &dyn Service, state: &mut SyncState, sink: &mut dyn Sink) {
     }
     // Saved with the next checkpoint: a pass cut short lists them again.
     state.files_indexed = true;
+    state.files_rules = FILE_RULES;
 }
 
 /// What the file downloads may spend: the credits the conversations left.
