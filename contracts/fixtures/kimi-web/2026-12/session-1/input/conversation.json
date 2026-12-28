@@ -1,0 +1,77 @@
+{
+  "chatId": "d1a2b3c4-5e6f-4a7b-8c9d-0e1f2a3b4c01",
+  "messages": [
+    {
+      "id": "d1a2b3c4-0000-4000-8000-0000000000m0",
+      "parentId": "00000000-0000-0000-0000-000000000000",
+      "role": "system",
+      "createTime": "2025-12-05T08:00:00Z",
+      "childrenMessageIds": ["d1a2b3c4-0000-4000-8000-0000000000m1"]
+    },
+    {
+      "id": "d1a2b3c4-0000-4000-8000-0000000000m1",
+      "parentId": "d1a2b3c4-0000-4000-8000-0000000000m0",
+      "role": "user",
+      "status": "MESSAGE_STATUS_COMPLETED",
+      "createTime": "2025-12-05T08:00:05Z",
+      "blocks": [
+        { "id": "b1", "text": { "content": "Explain why parser fixtures must be synthetic, using the attached notes." } },
+        {
+          "id": "b2",
+          "file": {
+            "id": "kimi-file-0001",
+            "meta": { "name": "fixture-notes.pdf", "contentType": "application/pdf", "sizeBytes": "2048" },
+            "status": "FILE_STATUS_PARSED"
+          }
+        }
+      ],
+      "childrenMessageIds": ["d1a2b3c4-0000-4000-8000-0000000000m2"]
+    },
+    {
+      "id": "d1a2b3c4-0000-4000-8000-0000000000m2",
+      "parentId": "d1a2b3c4-0000-4000-8000-0000000000m1",
+      "role": "assistant",
+      "status": "MESSAGE_STATUS_COMPLETED",
+      "createTime": "2025-12-05T08:00:30Z",
+      "blocks": [
+        { "id": "b3", "think": { "content": "Fixtures are committed to the repository, so they must never hold personal data." } },
+        {
+          "id": "b4",
+          "search": {
+            "keywords": ["synthetic test data"],
+            "webPages": [
+              {
+                "title": "Synthetic data for tests",
+                "url": "https://example.invalid/synthetic-data",
+                "siteName": "Example",
+                "snippet": "Invented records keep a test corpus free of personal data."
+              }
+            ]
+          }
+        },
+        { "id": "b5", "text": { "content": "Fixtures live in the repository, so every value in them is invented and none is personal." } }
+      ],
+      "refs": { "files": [], "images": [] },
+      "childrenMessageIds": ["d1a2b3c4-0000-4000-8000-0000000000m3"]
+    },
+    {
+      "id": "d1a2b3c4-0000-4000-8000-0000000000m3",
+      "parentId": "d1a2b3c4-0000-4000-8000-0000000000m2",
+      "role": "user",
+      "createTime": "2025-12-05T08:01:00Z",
+      "blocks": [{ "id": "b6", "text": { "content": "Count the rules in the notes with a tool." } }],
+      "childrenMessageIds": ["d1a2b3c4-0000-4000-8000-0000000000m4"]
+    },
+    {
+      "id": "d1a2b3c4-0000-4000-8000-0000000000m4",
+      "parentId": "d1a2b3c4-0000-4000-8000-0000000000m3",
+      "role": "assistant",
+      "createTime": "2025-12-05T08:01:20Z",
+      "blocks": [
+        { "id": "b7", "tool": { "contents": [{ "text": "The notes list four rules for fixtures." }], "contentCount": 1 } },
+        { "id": "b8", "text": { "content": "The notes hold four rules." } }
+      ],
+      "childrenMessageIds": []
+    }
+  ]
+}

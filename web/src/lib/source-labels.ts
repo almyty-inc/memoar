@@ -35,6 +35,10 @@ export const SOURCE_LABELS: Readonly<Record<string, string>> = {
   'chatgpt-export': 'ChatGPT export',
   'chatgpt-web': 'ChatGPT',
   'claude-web': 'Claude',
+  'deepseek-web': 'DeepSeek',
+  'qwen-web': 'Qwen',
+  'kimi-web': 'Kimi',
+  'zai-web': 'Z.ai',
 };
 
 /** The source's own name, or the id when it has none — never a guess. */

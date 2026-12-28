@@ -1,0 +1,108 @@
+{
+  "id": "0191cafe-0000-7000-8000-000000000706",
+  "source": {
+    "vendor": "zhipu",
+    "tool": "zai-web",
+    "version": "2026-12",
+    "machineId": "0191cafe-0000-7000-8000-000000000001",
+    "nativeSessionId": "6f0c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e01"
+  },
+  "workspace": {
+    "path": "/memoar/no-workspace"
+  },
+  "createdAt": "2025-12-05T08:00:00.000Z",
+  "updatedAt": "2025-12-05T08:01:40.000Z",
+  "tokenTotals": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0
+  },
+  "provenance": [
+    {
+      "kind": "native",
+      "sourceId": "zai-web:2026-12:1",
+      "capturedAt": "2026-12-01T09:00:00.000Z",
+      "parserVersion": "0.1.0",
+      "details": {
+        "fixture": true
+      }
+    }
+  ],
+  "visibility": {
+    "scope": "private",
+    "ownerId": "0191cafe-0000-7000-8000-000000000002"
+  },
+  "models": [
+    "glm-4.6"
+  ],
+  "title": "Fixture review with GLM",
+  "turns": [
+    {
+      "id": "6f0c1d2e-0000-4000-8000-00000000b001",
+      "ordinal": 0,
+      "parentId": null,
+      "role": "user",
+      "createdAt": "2025-12-05T08:00:00.000Z",
+      "blocks": [
+        {
+          "id": "0191cafe-0000-7000-8000-000002000707",
+          "kind": "text",
+          "text": "List what a reviewer checks in a new parser fixture."
+        }
+      ]
+    },
+    {
+      "id": "6f0c1d2e-0000-4000-8000-00000000b002",
+      "ordinal": 1,
+      "parentId": "6f0c1d2e-0000-4000-8000-00000000b001",
+      "role": "assistant",
+      "createdAt": "2025-12-05T08:00:30.000Z",
+      "blocks": [
+        {
+          "id": "0191cafe-0000-7000-8000-000002000708",
+          "kind": "text",
+          "text": "A reviewer checks that the input is invented, that the expected output came from the parser, and that the diff was read."
+        }
+      ],
+      "model": "glm-4.6",
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "id": "6f0c1d2e-0000-4000-8000-00000000b003",
+      "ordinal": 2,
+      "parentId": "6f0c1d2e-0000-4000-8000-00000000b002",
+      "role": "user",
+      "createdAt": "2025-12-05T08:01:20.000Z",
+      "blocks": [
+        {
+          "id": "0191cafe-0000-7000-8000-000002000709",
+          "kind": "text",
+          "text": "And who acknowledges a contract change?"
+        }
+      ]
+    },
+    {
+      "id": "6f0c1d2e-0000-4000-8000-00000000b004",
+      "ordinal": 3,
+      "parentId": "6f0c1d2e-0000-4000-8000-00000000b003",
+      "role": "assistant",
+      "createdAt": "2025-12-05T08:01:40.000Z",
+      "blocks": [
+        {
+          "id": "0191cafe-0000-7000-8000-00000200070a",
+          "kind": "text",
+          "text": "Another workstream acknowledges it in the project channel before it lands."
+        }
+      ],
+      "model": "glm-4.6",
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    }
+  ]
+}

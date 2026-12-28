@@ -1,0 +1,181 @@
+{
+  "id": "0191cafe-0000-7000-8000-000000000703",
+  "source": {
+    "vendor": "deepseek",
+    "tool": "deepseek-web",
+    "version": "2026-12",
+    "machineId": "0191cafe-0000-7000-8000-000000000001",
+    "nativeSessionId": "5d0c4b3a-2e1f-4a09-8b7c-6d5e4f3a2b01"
+  },
+  "workspace": {
+    "path": "/memoar/no-workspace"
+  },
+  "createdAt": "2025-12-05T08:00:00.125Z",
+  "updatedAt": "2025-12-05T08:03:00.500Z",
+  "tokenTotals": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0
+  },
+  "provenance": [
+    {
+      "kind": "native",
+      "sourceId": "deepseek-web:2026-12:1",
+      "capturedAt": "2026-12-01T09:00:00.000Z",
+      "parserVersion": "0.1.0",
+      "details": {
+        "fixture": true
+      }
+    }
+  ],
+  "visibility": {
+    "scope": "private",
+    "ownerId": "0191cafe-0000-7000-8000-000000000002"
+  },
+  "models": [],
+  "title": "Golden file review",
+  "turns": [
+    {
+      "id": "2a80aaa8-94f9-575e-997e-997027fa89f8",
+      "ordinal": 0,
+      "parentId": null,
+      "role": "user",
+      "createdAt": "2025-12-05T08:00:00.250Z",
+      "blocks": [
+        {
+          "id": "0191cafe-0000-7000-8000-000002000704",
+          "kind": "attachment",
+          "name": "fixture-notes.txt",
+          "artifactRef": "file-0a1b2c3d-0000-4000-8000-000000000001",
+          "data": {
+            "id": "file-0a1b2c3d-0000-4000-8000-000000000001",
+            "status": "SUCCESS",
+            "file_name": "fixture-notes.txt",
+            "file_size": 120,
+            "is_image": false,
+            "model_kind": "VISION",
+            "signed_path": "/file?file_id=file-0a1b2c3d-0000-4000-8000-000000000001&state=synthetic-signature",
+            "inserted_at": 1764921599.5,
+            "updated_at": 1764921599.5
+          }
+        },
+        {
+          "id": "0191cafe-0000-7000-8000-000002000705",
+          "kind": "text",
+          "text": "Review the attached notes and tell me what a golden file should hold."
+        }
+      ]
+    },
+    {
+      "id": "13b82c4b-7c1c-5c5a-b8fe-8d85aafa8c6e",
+      "ordinal": 1,
+      "parentId": "2a80aaa8-94f9-575e-997e-997027fa89f8",
+      "role": "assistant",
+      "createdAt": "2025-12-05T08:00:30.750Z",
+      "blocks": [
+        {
+          "id": "0191cafe-0000-7000-8000-000002000706",
+          "kind": "thinking",
+          "text": "The notes describe synthetic fixtures. A golden file is the expected output for one input."
+        },
+        {
+          "id": "0191cafe-0000-7000-8000-000002000707",
+          "kind": "tool_result",
+          "name": "web_search",
+          "text": "Golden files in parser tests\nhttps://example.invalid/golden-files\nKeep the expected output beside the input and review every change to it.",
+          "data": {
+            "id": 4,
+            "type": "SEARCH",
+            "status": "FINISHED",
+            "queries": [
+              "golden file testing practice"
+            ],
+            "results": [
+              {
+                "url": "https://example.invalid/golden-files",
+                "title": "Golden files in parser tests",
+                "snippet": "Keep the expected output beside the input and review every change to it.",
+                "cite_index": 1,
+                "site_name": "Example notes",
+                "published_at": 1764000000
+              }
+            ]
+          }
+        },
+        {
+          "id": "0191cafe-0000-7000-8000-000002000708",
+          "kind": "text",
+          "text": "A golden file holds the exact output a parser should produce for one synthetic input [citation:1]."
+        }
+      ],
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "id": "0e5b802e-ab4d-5538-87b4-9cbc968e412b",
+      "ordinal": 2,
+      "parentId": "13b82c4b-7c1c-5c5a-b8fe-8d85aafa8c6e",
+      "role": "user",
+      "createdAt": "2025-12-05T08:01:40.000Z",
+      "blocks": [
+        {
+          "id": "0191cafe-0000-7000-8000-000002000709",
+          "kind": "text",
+          "text": "Should the expected output ever be edited by hand?"
+        }
+      ]
+    },
+    {
+      "id": "ba114270-c55a-53ca-8f99-b8e012d2a3d1",
+      "ordinal": 3,
+      "parentId": "0e5b802e-ab4d-5538-87b4-9cbc968e412b",
+      "role": "assistant",
+      "createdAt": "2025-12-05T08:02:00.000Z",
+      "blocks": [
+        {
+          "id": "0191cafe-0000-7000-8000-00000200070a",
+          "kind": "text",
+          "text": "No. Regenerate it from the parser, then review the diff before you commit it."
+        },
+        {
+          "id": "0191cafe-0000-7000-8000-00000200070b",
+          "kind": "text",
+          "text": "This answer was written for a synthetic fixture.",
+          "ext": {
+            "nativeKind": "TIP"
+          }
+        }
+      ],
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "id": "29ae4026-6c07-5b2c-b007-d467975f7f34",
+      "ordinal": 4,
+      "parentId": "0e5b802e-ab4d-5538-87b4-9cbc968e412b",
+      "role": "assistant",
+      "createdAt": "2025-12-05T08:03:00.000Z",
+      "blocks": [
+        {
+          "id": "0191cafe-0000-7000-8000-00000200070c",
+          "kind": "thinking",
+          "text": "The older shape keeps its reasoning beside the content."
+        },
+        {
+          "id": "0191cafe-0000-7000-8000-00000200070d",
+          "kind": "text",
+          "text": "A regenerated answer in the older flat shape: regenerate, never edit."
+        }
+      ],
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    }
+  ]
+}

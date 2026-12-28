@@ -1,0 +1,63 @@
+{
+  "id": "6f0c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e01",
+  "user_id": "00000000-0000-4000-8000-0000000000cc",
+  "title": "Fixture review with GLM",
+  "created_at": 1764921600,
+  "updated_at": 1764921700,
+  "share_id": null,
+  "archived": false,
+  "pinned": false,
+  "meta": {},
+  "folder_id": null,
+  "chat": {
+    "id": "",
+    "title": "Fixture review with GLM",
+    "models": ["glm-4.6"],
+    "history": {
+      "currentId": "6f0c1d2e-0000-4000-8000-00000000b004",
+      "messages": {
+        "6f0c1d2e-0000-4000-8000-00000000b001": {
+          "id": "6f0c1d2e-0000-4000-8000-00000000b001",
+          "parentId": null,
+          "childrenIds": ["6f0c1d2e-0000-4000-8000-00000000b002"],
+          "role": "user",
+          "content": "List what a reviewer checks in a new parser fixture.",
+          "timestamp": 1764921600,
+          "models": ["glm-4.6"]
+        },
+        "6f0c1d2e-0000-4000-8000-00000000b002": {
+          "id": "6f0c1d2e-0000-4000-8000-00000000b002",
+          "parentId": "6f0c1d2e-0000-4000-8000-00000000b001",
+          "childrenIds": ["6f0c1d2e-0000-4000-8000-00000000b003"],
+          "role": "assistant",
+          "content": "A reviewer checks that the input is invented, that the expected output came from the parser, and that the diff was read.",
+          "timestamp": 1764921630,
+          "model": "glm-4.6",
+          "done": true
+        },
+        "6f0c1d2e-0000-4000-8000-00000000b003": {
+          "id": "6f0c1d2e-0000-4000-8000-00000000b003",
+          "parentId": "6f0c1d2e-0000-4000-8000-00000000b002",
+          "childrenIds": ["6f0c1d2e-0000-4000-8000-00000000b004"],
+          "role": "user",
+          "content": "And who acknowledges a contract change?",
+          "timestamp": 1764921680,
+          "models": ["glm-4.6"]
+        },
+        "6f0c1d2e-0000-4000-8000-00000000b004": {
+          "id": "6f0c1d2e-0000-4000-8000-00000000b004",
+          "parentId": "6f0c1d2e-0000-4000-8000-00000000b003",
+          "childrenIds": [],
+          "role": "assistant",
+          "content": "Another workstream acknowledges it in the project channel before it lands.",
+          "timestamp": 1764921700,
+          "model": "glm-4.6",
+          "done": true
+        }
+      }
+    },
+    "tags": [],
+    "message_version": 1,
+    "timestamp": 1764921600123
+  }
+}

@@ -31,6 +31,10 @@ const cases = [
   // Account sync: one conversation as chatgpt.com and claude.ai answer it.
   ["chatgpt-web", "2026-12", "conversation.json"],
   ["claude-web", "2026-12", "conversation.json"],
+  ["deepseek-web", "2026-12", "conversation.json"],
+  ["qwen-web", "2026-12", "conversation.json"],
+  ["kimi-web", "2026-12", "conversation.json"],
+  ["zai-web", "2026-12", "conversation.json"],
 ] as const;
 
 /**
@@ -76,6 +80,13 @@ const VERIFIED_AGAINST_THE_TOOL: Readonly<Record<string, string>> = {
   // account sync fetches only inside the person's own signed-in session.
   "chatgpt-web": "the export's conversation object, which open-source chatgpt.com exporters read from /backend-api/conversation",
   "claude-web": "chat_conversations body as open-source claude.ai exporters read it, with rendering_mode=messages content blocks",
+  // Not captured from a live account either, and not yet checked against one.
+  // Each shape is the one an open-source exporter reads, written down with
+  // its fixtures where the exporter has them.
+  "deepseek-web": "history_messages envelope and fragments from nikolaylosev/ai-chat-exporter docs and fixtures",
+  "qwen-web": "/api/v2/chats/<id> body and content_list phases from nikolaylosev/ai-chat-exporter docs and fixtures",
+  "kimi-web": "ListMessages messages and blocks from micooz/kimi-chat-exporter lib/model.js",
+  "zai-web": "Open WebUI's ChatResponse and history tree, which Z.ai proxies post to /api/v1/chats/new",
 };
 
 /**

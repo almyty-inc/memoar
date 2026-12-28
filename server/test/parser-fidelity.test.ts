@@ -51,6 +51,21 @@ const DECLARED_DROPS: Readonly<Record<string, readonly Drop[]>> = {
   "claude-web": [
     { path: /^\[document\]\.chat_messages\[\d+\]\.parent_message_uuid$/u, reason: "The tree's root sentinel. Real parents become the turn's parentId." },
   ],
+  "deepseek-web": [],
+  "qwen-web": [
+    { path: /^\[document\]\.data\.chat\.history\.messages\.[^.]+\.(parentId|childrenIds\[\d+\])$/u, reason: "Tree links. Each becomes the turn's parentId." },
+    { path: /^\[document\]\.data\.(currentId|currentResponseIds\[\d+\]|chat\.history\.currentId|chat\.history\.currentResponseIds\[\d+\])$/u, reason: "The branch the page showed last. Every branch is kept." },
+    { path: /^\[document\]\.(request_id|data\.user_id)$/u, reason: "The answer's request id and the account's own id." },
+    { path: /^\[document\]\.data\.chat\.history\.messages\.[^.]+\.content_list\[\d+\]\.phase$/u, reason: "A phase name, which the block's kind replaces." },
+  ],
+  "kimi-web": [
+    { path: /^\[document\]\.messages\[\d+\]\.(parentId|childrenMessageIds\[\d+\])$/u, reason: "Tree links, and the nil uuid at the root. Real parents become the turn's parentId." },
+  ],
+  "zai-web": [
+    { path: /^\[document\]\.chat\.history\.messages\.[^.]+\.(parentId|childrenIds\[\d+\])$/u, reason: "Tree links. Each becomes the turn's parentId." },
+    { path: /^\[document\]\.chat\.history\.currentId$/u, reason: "The branch the page showed last. Every branch is kept." },
+    { path: /^\[document\]\.user_id$/u, reason: "The account's own id." },
+  ],
   copilot: [],
   opencode: [
     { path: /^\[session\]\.(project_id|directory)$/u, reason: "Identifiers. The directory becomes the session's workspace path." },

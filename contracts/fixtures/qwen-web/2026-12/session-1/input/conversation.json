@@ -1,0 +1,144 @@
+{
+  "success": true,
+  "request_id": "00000000-0000-4000-8000-0000000000aa",
+  "data": {
+    "id": "7c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e01",
+    "user_id": "00000000-0000-4000-8000-0000000000bb",
+    "title": "Fixture checklist in Qwen",
+    "created_at": 1764921600,
+    "updated_at": 1764921720,
+    "chat_type": "t2t",
+    "project_id": null,
+    "pinned": false,
+    "archived": false,
+    "share_id": null,
+    "folder_id": null,
+    "currentId": "7c1d2e3f-0000-4000-8000-00000000a004",
+    "currentResponseIds": ["7c1d2e3f-0000-4000-8000-00000000a004"],
+    "meta": {},
+    "models": ["qwen3-max"],
+    "chat": {
+      "history": {
+        "messages": {
+          "7c1d2e3f-0000-4000-8000-00000000a001": {
+            "id": "7c1d2e3f-0000-4000-8000-00000000a001",
+            "role": "user",
+            "content": "Write a checklist for adding a parser fixture from these notes.",
+            "parentId": null,
+            "childrenIds": ["7c1d2e3f-0000-4000-8000-00000000a002"],
+            "models": ["qwen3-max"],
+            "chat_type": "t2t",
+            "sub_chat_type": "t2t",
+            "timestamp": 1764921601,
+            "edited": false,
+            "error": null,
+            "extra": {},
+            "feature_config": { "thinking_enabled": true, "output_schema": "phase" },
+            "files": [
+              {
+                "id": "7c1d2e3f-0000-4000-8000-00000000f001",
+                "name": "fixture-notes.txt",
+                "file_type": "text/plain",
+                "type": "file",
+                "file_class": "document",
+                "size": 120,
+                "url": "https://cdn.qwenlm.ai/synthetic-user/7c1d2e3f-0000-4000-8000-00000000f001.txt?key=synthetic-signature",
+                "status": "success",
+                "showType": "file"
+              }
+            ]
+          },
+          "7c1d2e3f-0000-4000-8000-00000000a002": {
+            "id": "7c1d2e3f-0000-4000-8000-00000000a002",
+            "role": "assistant",
+            "content": "",
+            "reasoning_content": null,
+            "parentId": "7c1d2e3f-0000-4000-8000-00000000a001",
+            "childrenIds": ["7c1d2e3f-0000-4000-8000-00000000a003"],
+            "model": "qwen3-max",
+            "modelName": "Qwen3-Max",
+            "modelIdx": 0,
+            "timestamp": 1764921610,
+            "done": true,
+            "is_stop": false,
+            "error": null,
+            "content_list": [
+              {
+                "content": "",
+                "phase": "thinking_summary",
+                "status": "finished",
+                "role": "assistant",
+                "extra": {
+                  "summary_title": { "content": ["Reading the fixture notes"] },
+                  "summary_thought": { "content": ["The notes ask for synthetic inputs and reviewed outputs."] }
+                }
+              },
+              {
+                "content": "",
+                "phase": "web_search",
+                "status": "finished",
+                "role": "assistant",
+                "extra": {
+                  "web_search_info": [
+                    {
+                      "url": "https://example.invalid/fixture-guide",
+                      "title": "Writing parser fixtures",
+                      "snippet": "Invent every value and keep real names out of the corpus."
+                    }
+                  ]
+                }
+              },
+              {
+                "content": "1. Invent the input.\n2. Generate the expected output.\n3. Review the diff [[1]].",
+                "phase": "answer",
+                "status": "finished",
+                "extra": null,
+                "role": "assistant"
+              }
+            ]
+          },
+          "7c1d2e3f-0000-4000-8000-00000000a003": {
+            "id": "7c1d2e3f-0000-4000-8000-00000000a003",
+            "role": "user",
+            "content": "Run the checklist through the code interpreter as a count.",
+            "parentId": "7c1d2e3f-0000-4000-8000-00000000a002",
+            "childrenIds": ["7c1d2e3f-0000-4000-8000-00000000a004"],
+            "timestamp": 1764921700,
+            "files": []
+          },
+          "7c1d2e3f-0000-4000-8000-00000000a004": {
+            "id": "7c1d2e3f-0000-4000-8000-00000000a004",
+            "role": "assistant",
+            "content": "",
+            "parentId": "7c1d2e3f-0000-4000-8000-00000000a003",
+            "childrenIds": [],
+            "model": "qwen3-max",
+            "timestamp": 1764921720,
+            "done": true,
+            "content_list": [
+              {
+                "content": "",
+                "phase": "code_interpreter",
+                "status": "finished",
+                "role": "function",
+                "function_call": { "name": "code_interpreter", "arguments": "{\"code\": \"print(len(['invent', 'generate', 'review']))\"}" },
+                "extra": { "tool_result": "3 steps in the checklist" }
+              },
+              {
+                "content": "The checklist has three steps.",
+                "phase": "answer",
+                "status": "finished",
+                "role": "assistant"
+              }
+            ]
+          }
+        },
+        "currentId": "7c1d2e3f-0000-4000-8000-00000000a004",
+        "currentResponseIds": ["7c1d2e3f-0000-4000-8000-00000000a004"],
+        "pagination": null
+      },
+      "models": ["qwen3-max"],
+      "messages": []
+    }
+  }
+}

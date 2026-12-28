@@ -50,6 +50,12 @@ export const PARSER_VERSIONS: Readonly<Record<string, string>> = {
   // answered it.
   "chatgpt-web": "chatgpt-web:2026-12:0.2.0",
   "claude-web": "claude-web:2026-12:0.1.0",
+  // 2026-12-28: the assistants common in the West from China, from shapes in
+  // open-source exporters. Not yet checked against a real account.
+  "deepseek-web": "deepseek-web:2026-12:0.1.0",
+  "qwen-web": "qwen-web:2026-12:0.1.0",
+  "kimi-web": "kimi-web:2026-12:0.1.0",
+  "zai-web": "zai-web:2026-12:0.1.0",
 };
 
 export function parserVersion(source: string): string {
