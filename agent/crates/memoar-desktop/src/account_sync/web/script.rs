@@ -136,7 +136,9 @@ mod tests {
         let request = Request::post_form("https://example.invalid/", "a=1")
             .with_form("return \"&at=\" + globalThis.token;");
         let script = body(&request);
-        assert!(script.contains("const form = await (async () => { return \"&at=\" + globalThis.token; })();"));
+        assert!(script.contains(
+            "const form = await (async () => { return \"&at=\" + globalThis.token; })();"
+        ));
         assert!(script.contains("init.body = payload + form;"));
         assert!(script.contains("if (form === null) return JSON.stringify({ status: 401"));
         assert!(script.contains("application/x-www-form-urlencoded;charset=UTF-8"));

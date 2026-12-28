@@ -155,6 +155,7 @@ fn probe(shot: Option<String>) -> bool {
                     content_type: "application/x-www-form-urlencoded",
                 },
                 headers: None,
+                form: None,
                 binary: false,
                 anonymous: false,
             },

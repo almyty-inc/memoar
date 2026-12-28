@@ -15,6 +15,8 @@ use crate::account_sync::service::{Request, Response, TransportError};
 
 #[path = "files_tests.rs"]
 mod files_tests;
+#[path = "engine_more_services_tests.rs"]
+mod more_services;
 #[path = "pacing_tests.rs"]
 mod pacing_tests;
 #[path = "engine_stop_tests.rs"]

@@ -23,10 +23,13 @@
 pub mod chatgpt;
 pub mod claude;
 pub(crate) mod control;
+pub mod copilot;
 pub mod engine;
 pub mod file_pass;
 pub mod files;
+pub mod gemini;
 mod inventory;
+pub mod m365copilot;
 pub mod pacing;
 pub mod runner;
 pub mod service;
@@ -42,7 +45,13 @@ use service::Service;
 /// How often a connected service is read again.
 pub const PASS_INTERVAL: Duration = Duration::from_secs(30 * 60);
 
-static SERVICES: [&dyn Service; 2] = [&chatgpt::Chatgpt, &claude::Claude];
+static SERVICES: [&dyn Service; 5] = [
+    &chatgpt::Chatgpt,
+    &claude::Claude,
+    &gemini::Gemini,
+    &copilot::Copilot,
+    &m365copilot::M365Copilot,
+];
 
 /// Every service account sync can read, in the order the page lists them.
 #[must_use]
@@ -91,5 +100,14 @@ mod tests {
             assert!(is_account_source(info.file_source));
         }
         assert!(!is_account_source("claude-code"));
+    }
+
+    #[test]
+    fn services_built_from_public_sources_say_they_are_unverified() {
+        for id in ["gemini", "copilot", "m365copilot"] {
+            assert!(!by_id(id).unwrap().verified(), "{id}");
+        }
+        assert!(by_id("chatgpt").unwrap().verified());
+        assert!(by_id("claude").unwrap().verified());
     }
 }
