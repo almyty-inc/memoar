@@ -3,7 +3,7 @@ import { DataSource } from "typeorm";
 import type { SessionStore, TenantContext } from "../archive-store.js";
 import { likePattern } from "../store/postgres/runner.js";
 import { teamVisibilitySql } from "../store/team-visibility.js";
-import { excerptAround, words, type SearchCandidate, type SearchFilters } from "./backends.js";
+import { excerptAround, GUARDIAN_REVIEW_EXCLUSION_SQL, words, type SearchCandidate, type SearchFilters } from "./backends.js";
 
 export interface SemanticSearchProvider {
   search(context: TenantContext, query: string, filters: SearchFilters, limit: number): Promise<SearchCandidate[]>;
@@ -105,7 +105,7 @@ export class PostgresVectorSearchProvider implements SemanticSearchProvider {
     const rows = await this.dataSource.transaction(async (manager): Promise<{ id: string; score: string; excerpt: string }[]> => {
       await manager.query("SELECT set_config('memoar.tenant_id', $1, true)", [context.tenantId]);
       const values: unknown[] = [context.tenantId, `[${vector.join(",")}]`];
-      const conditions = ["\"tenantId\" = $1", "embedding IS NOT NULL"];
+      const conditions = ["\"tenantId\" = $1", "embedding IS NOT NULL", GUARDIAN_REVIEW_EXCLUSION_SQL];
       if (filters.agent) { values.push(filters.agent); conditions.push(`source ->> 'tool' = $${values.length}`); }
       if (filters.workspace) { values.push(likePattern(filters.workspace)); conditions.push(`workspace ->> 'path' ILIKE $${values.length}`); }
       if (filters.from) { values.push(filters.from); conditions.push(`"capturedUpdatedAt" >= $${values.length}`); }

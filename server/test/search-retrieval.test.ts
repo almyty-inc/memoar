@@ -190,3 +190,18 @@ it("keeps precise multi-word results ahead of a weak semantic overlap and adds r
   const result = await search.execute(TEST_CONTEXT, "archive parser", "hybrid");
   expect(result.candidates.map((item) => item.session.id)).toEqual(["0", "1", "2", "3", "4", "5", "6"]);
 });
+
+describe("codex approval reviews", () => {
+  it("leaves the guardian reviewer out of search and keeps other sub-agents", async () => {
+    const store = new DevArchiveStore();
+    const work = sessionWith("00000000-0000-4000-8000-0000000000a1", "clear");
+    const review = { ...sessionWith("00000000-0000-4000-8000-0000000000a2", "clear"), ext: { codex: { subagent: "guardian", parentNativeSessionId: "parent" } } };
+    const spawned = { ...sessionWith("00000000-0000-4000-8000-0000000000a3", "clear"), ext: { codex: { subagent: "thread_spawn", parentNativeSessionId: "parent" } } };
+    for (const session of [work, review, spawned]) await store.saveSession(TEST_CONTEXT, session);
+    const backend = new DeterministicLexicalBackend(store);
+
+    const found = await backend.lexical(TEST_CONTEXT, "archive parser decision", {}, 10);
+
+    expect(found.map((candidate) => candidate.session.id).sort()).toEqual([work.id, spawned.id]);
+  });
+});

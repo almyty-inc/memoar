@@ -4,7 +4,22 @@ import type { ArchivedSession, SessionHeader, SessionStore, TenantContext } from
 import { likePattern } from "../store/postgres/runner.js";
 import { isTeamVisible, teamVisibilitySql } from "../store/team-visibility.js";
 
+/**
+ * Codex runs an approval reviewer, the "guardian", as a sub-agent of the
+ * conversation it checks. Each one carries that conversation as context, so it
+ * matched almost any query, and the 319 in one real archive filled the top of
+ * the results with "Codex approval review" rows whose excerpt was the
+ * reviewer's own instructions. Search leaves them out. They stay readable under
+ * the session they reviewed.
+ */
+export const GUARDIAN_REVIEW_EXCLUSION_SQL = "COALESCE(ext -> 'codex' ->> 'subagent', '') <> 'guardian'";
 
+export function isGuardianReview(session: { ext?: unknown }): boolean {
+  const ext = session.ext;
+  if (ext === null || typeof ext !== "object") return false;
+  const codex = (ext as Record<string, unknown>).codex;
+  return codex !== null && typeof codex === "object" && (codex as Record<string, unknown>).subagent === "guardian";
+}
 export interface SearchCandidate {
   session: ArchivedSession | SessionHeader;
   score: number;
@@ -65,7 +80,8 @@ export class DeterministicLexicalBackend implements SearchBackend {
     });
     const terms = [...new Set(words(query))].sort();
     const teamId = filters.teamId;
-    const visible = teamId ? page.items.filter((session) => isTeamVisible(session.visibility, teamId)) : page.items;
+    const reviewed = page.items.filter((session) => !isGuardianReview(session));
+    const visible = teamId ? reviewed.filter((session) => isTeamVisible(session.visibility, teamId)) : reviewed;
     return visible.map((session) => {
       const text = sessionText(session);
       const documentWords = words(text);
@@ -137,7 +153,7 @@ export class PostgresFtsBackend implements SearchBackend {
     const rows = await this.dataSource.transaction(async (manager): Promise<{ id: string; score: string; highlight: string }[]> => {
       await manager.query("SELECT set_config('memoar.tenant_id', $1, true)", [context.tenantId]);
       const values: unknown[] = [context.tenantId, query];
-      const conditions = ["\"tenantId\" = $1", "(\"searchVector\" @@ websearch_to_tsquery('english', $2) OR title % $2)"];
+      const conditions = ["\"tenantId\" = $1", "(\"searchVector\" @@ websearch_to_tsquery('english', $2) OR title % $2)", GUARDIAN_REVIEW_EXCLUSION_SQL];
       if (filters.agent) { values.push(filters.agent); conditions.push(`source ->> 'tool' = $${values.length}`); }
       if (filters.workspace) { values.push(likePattern(filters.workspace)); conditions.push(`workspace ->> 'path' ILIKE $${values.length}`); }
       if (filters.from) { values.push(filters.from); conditions.push(`\"capturedUpdatedAt\" >= $${values.length}`); }
