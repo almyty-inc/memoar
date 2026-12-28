@@ -105,6 +105,7 @@ impl Service for Claude {
                 created: stamp(item.get("created_at")),
                 id: id.to_owned(),
                 updated,
+                title: None,
             });
         }
         page.next = (items.len() >= PAGE).then(|| (offset + items.len()).to_string());

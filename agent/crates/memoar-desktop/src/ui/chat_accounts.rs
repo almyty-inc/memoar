@@ -126,6 +126,12 @@ fn entry(
                 .text_size(px(BASE))
                 .text_color(l.text_2),
         )
+        .children((!service.verified).then(|| {
+            text("Unverified: built from public sources, not yet checked against a real account.")
+                .test_id(id_for("unverified", service.id))
+                .text_size(px(SMALL))
+                .text_color(l.warning)
+        }))
         .children(service.result.as_ref().map(|message| {
             text(message.clone())
                 .test_id(id_for("sync-result", service.id))

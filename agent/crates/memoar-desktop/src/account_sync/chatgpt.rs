@@ -110,6 +110,7 @@ impl Service for Chatgpt {
                 created: stamp(item.get("create_time")),
                 id: id.to_owned(),
                 updated,
+                title: None,
             });
         }
         page.next = next_offset(&body, offset, items.len());
