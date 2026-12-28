@@ -92,7 +92,7 @@ export interface RawArtifact {
   sha256: string;
   size: number;
   objectKey: string;
-  status: "stored" | "queued" | "parsed" | "unknown_format" | "failed";
+  status: "stored" | "queued" | "parsed" | "unknown_format" | "failed" | "stored_attachment";
   sourcePath?: string;
   capturedAt: string;
   diagnostic?: string;

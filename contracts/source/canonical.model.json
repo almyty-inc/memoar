@@ -375,7 +375,8 @@
               "queued",
               "parsed",
               "unknown_format",
-              "failed"
+              "failed",
+              "stored_attachment"
             ]
           },
           "sourcePath": {
