@@ -1,6 +1,6 @@
 # Account sync
 
-Account sync brings conversations from a person's own chat accounts into memoar without exports. It runs in the desktop app. ChatGPT (chatgpt.com) and Claude (claude.ai) are supported.
+Account sync brings conversations from a person's own chat accounts into memoar without exports. It runs in the desktop app. ChatGPT (chatgpt.com) and Claude (claude.ai) are supported. Gemini (gemini.google.com), Microsoft Copilot (copilot.microsoft.com) and Microsoft 365 Copilot Chat (m365.cloud.microsoft) are available but unverified: their endpoints come from open-source exporters, cited in each service's file, and have not been checked against a real account. The page marks them **Unverified** below the name. A service's `verified()` turns that off once someone has checked it.
 
 ## From the terminal
 
@@ -76,7 +76,8 @@ A service is one Rust file on the desktop and one parser on the server.
    - `account`: a cheap signed-in check. Map the service's "not signed in" answer to `SyncError::SignedOut`.
    - `list`: one page, newest change first, with a cursor for the next. Each item needs an id and a change stamp.
    - `fetch`: the conversation's bytes exactly as sent. Check only that the shape is the one the parser reads, and return `SyncError::Shape` naming the missing field otherwise.
-   - If the site sends a bearer token, write a header script (see `chatgpt.rs`) that reads it inside the page and returns the headers, or `null` when there is none.
+   - If the site sends a bearer token, write a header script (see `chatgpt.rs`) that reads it inside the page and returns the headers, or `null` when there is none. A token that goes in a form body instead takes a form script (`Request::with_form`, see `gemini.rs`), which returns the text to append.
+   - Until the endpoints were checked against a real account, return `false` from `verified()`.
    - If messages attach files, return a `Files` implementation from `files()` (see `claude_files.rs` and `chatgpt_files.rs`): the attachments a stored conversation names, and how one is downloaded.
    - Unit tests for paging and shape errors. Run a pass against a fake transport in `engine_tests.rs`.
 3. **Register it** in `SERVICES` in `account_sync/mod.rs`. The page, pacing and state come with it.
@@ -90,9 +91,9 @@ Ranked for work and coding use first. Feasibility is from public information. No
 
 | Service | Web history | Approach | Notes |
 | --- | --- | --- | --- |
-| Gemini (gemini.google.com) | Yes | `batchexecute` RPCs (`MaZiqc` to list chats, `hNvQHb` to read one) posted with the page's `SNlM0e` token | Answers are positional arrays inside a JSON string, not named fields. Needs the full app page loaded, a request body built in the page (the token is in the page), and a parser for positional data that will break silently when Google reorders it. Google may refuse sign-in in an embedded web view. Not implemented. |
-| Microsoft 365 Copilot Chat (m365.cloud.microsoft) | Yes, kept in the user's Exchange mailbox | The web app reads history from Microsoft's substrate services with MSAL tokens it keeps in page storage. A header script could read the right token. The endpoints are undocumented. | The documented route, Microsoft Graph's Copilot interaction export, needs admin consent for an application permission, so it is for an organization's admin, not a person. Conditional access may require a compliant device, which a WKWebView or WebView2 sign-in does not satisfy where policy demands it. High priority, needs a session to find the endpoints. |
-| Microsoft Copilot (copilot.microsoft.com) | Yes | Conversation list and messages over the site's own API with the page's token | Consumer. Endpoints undocumented. |
+| Gemini (gemini.google.com) | Yes | `batchexecute` RPCs (`MaZiqc` to list chats, `hNvQHb` to read one) posted with the page's `SNlM0e` token | Implemented, unverified (`gemini.rs`, `gemini-web`). A form script reads the token in the page and appends it to the body. Answers are positional arrays, and the parser will break silently when Google reorders them. Each conversation's pages are stored together with the list's title and stamp. Google may refuse sign-in in an embedded web view. No attachments. |
+| Microsoft 365 Copilot Chat (m365.cloud.microsoft) | Yes, kept in the user's Exchange mailbox | Substrate `m365Copilot/GetChats` and `GetConversation` with the Sydney token the app keeps encrypted in page storage | Implemented, unverified (`m365copilot.rs`, `m365copilot-web`). Work and school accounts only. Personal accounts need another `x-scenario`. The documented route, Microsoft Graph's Copilot interaction export, needs admin consent, so it is for an organization's admin. Conditional access may require a compliant device. No attachments. |
+| Microsoft Copilot (copilot.microsoft.com) | Yes | `/c/api/conversations` and `/c/api/conversations/<id>/history` with the page's MSAL `ChatAI` token | Implemented, unverified (`copilot.rs`, `copilot-web`). One public source reports the host now redirects to copilot.com, whose history API differs. No attachments. |
 | Perplexity | Yes (threads) | `rest/thread` endpoints with the session cookie | Consumer. |
 | Mistral Le Chat | Yes | The site's own API with the session cookie | |
 | DeepSeek | Yes | `api/v0/chat_session/fetch_page` and `api/v0/chat/history_messages`, bearer token from page storage | |

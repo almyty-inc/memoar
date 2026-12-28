@@ -33,14 +33,29 @@ pub enum ChatCommand {
 pub enum Provider {
     Chatgpt,
     Claude,
+    Gemini,
+    Copilot,
+    M365copilot,
 }
 
 impl Provider {
+    /// Every provider, in the order Desktop lists them.
+    pub const ALL: [Self; 5] = [
+        Self::Chatgpt,
+        Self::Claude,
+        Self::Gemini,
+        Self::Copilot,
+        Self::M365copilot,
+    ];
+
     #[must_use]
     pub fn id(self) -> &'static str {
         match self {
             Self::Chatgpt => "chatgpt",
             Self::Claude => "claude",
+            Self::Gemini => "gemini",
+            Self::Copilot => "copilot",
+            Self::M365copilot => "m365copilot",
         }
     }
 }
@@ -85,7 +100,7 @@ pub fn file_name(id: &str) -> String {
 }
 
 pub(crate) fn summary(paths: &RuntimePaths, queue: &OfflineQueue) -> Value {
-    let accounts=[Provider::Chatgpt,Provider::Claude].map(|provider|{
+    let accounts=Provider::ALL.map(|provider|{
         let id=provider.id();
         let dir=paths.data_dir.join("account-sync").join(id);
         let state:Value=match fs::read(dir.join("state.json")) {
