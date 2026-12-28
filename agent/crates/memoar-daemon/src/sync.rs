@@ -144,6 +144,9 @@ impl<T: SyncTransport + Sync> SyncEngine<T> {
         machine_id: &str,
         report: &mut dyn FnMut(&Progress),
     ) -> Result<SyncReport, DaemonError> {
+        // Queues written before superseded revisions were dropped on sync
+        // still hold them, so each drain clears what is left.
+        let dropped = queue.drop_superseded(None)?;
         let waiting = queue.activity()?;
         let mut tracker = Tracker::new(waiting.waiting, waiting.waiting_bytes, report);
         let mut total = SyncReport::default();
@@ -167,7 +170,7 @@ impl<T: SyncTransport + Sync> SyncEngine<T> {
         // A watch drains every few seconds, mostly finding nothing. Pruning
         // scans the queue and the blob directory, so it runs when this drain
         // settled something.
-        if total.considered > 0 {
+        if total.considered > 0 || dropped > 0 {
             total.copies = queue.prune_blobs()?;
         }
         Ok(total)

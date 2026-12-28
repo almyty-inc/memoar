@@ -168,7 +168,34 @@ impl OfflineQueue {
              WHERE sha256 = ?1 AND source_path = ?2",
             params![sha256, source_path, Utc::now().to_rfc3339()],
         )?;
+        self.drop_superseded(Some(source_path))?;
         Ok(())
+    }
+
+    /// Removes revisions of a file that a later revision has already carried
+    /// to the archive.
+    ///
+    /// A transcript that grows is queued again on every change. When an older
+    /// revision failed, for example during a network outage, it stayed in
+    /// `pending` or `retry` after a newer one was synced. It was counted as
+    /// waiting for ever, and its blob, often a hundred megabytes or more, was
+    /// never pruned. The newer revision holds the file as it is now, so the
+    /// older one has nothing left to deliver. Held rows stay, because a hold
+    /// is a decision someone made.
+    pub fn drop_superseded(&self, source_path: Option<&str>) -> Result<u64, DaemonError> {
+        let removed = self.connection.execute(
+            "DELETE FROM artifacts
+             WHERE status IN ('pending', 'retry')
+               AND (?1 IS NULL OR source_path = ?1)
+               AND EXISTS (
+                 SELECT 1 FROM artifacts AS newer
+                 WHERE newer.source_path = artifacts.source_path
+                   AND newer.status = 'synced'
+                   AND newer.queued_at > artifacts.queued_at
+               )",
+            params![source_path],
+        )?;
+        Ok(removed as u64)
     }
 
     pub fn mark_retry(
