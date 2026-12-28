@@ -1,0 +1,92 @@
+[
+  {
+    "result": {
+      "data": {
+        "json": {
+          "id": "9d4e5f60-7182-4d9e-8fa0-1b2c3d4e5fe1",
+          "title": "Masking fixtures",
+          "generatedTitle": "Masking secrets in fixtures",
+          "userTitle": null,
+          "createdAt": "2025-12-08T11:00:00.000Z",
+          "updatedAt": "2025-12-08T11:02:00.000Z",
+          "permission": "write",
+          "pinned": false,
+          "visibility": "private",
+          "projectId": null
+        }
+      }
+    }
+  },
+  {
+    "result": {
+      "data": {
+        "json": {
+          "items": [
+            {
+              "id": "9d4e5f60-7182-4d9e-8fa0-1b2c3d4e5f01",
+              "role": "user",
+              "content": "How should a fixture hide an API key it was written with?",
+              "contentChunks": null,
+              "version": 0,
+              "status": "active",
+              "createdAt": "2025-12-08T11:00:00.000Z",
+              "chatId": "9d4e5f60-7182-4d9e-8fa0-1b2c3d4e5fe1",
+              "model": null,
+              "references": null,
+              "turn": 0,
+              "parentId": null,
+              "parentVersion": null,
+              "nextVersion": null,
+              "files": [
+                { "name": "sample-config.yaml", "type": "document", "url": "https://example.invalid/blob/synthetic/sample-config.yaml" }
+              ]
+            },
+            {
+              "id": "9d4e5f60-7182-4d9e-8fa0-1b2c3d4e5f02",
+              "role": "assistant",
+              "content": "Never keep the key at all. Replace it with a placeholder before the file is saved.",
+              "contentChunks": [
+                { "type": "text", "text": "Never keep the key at all. " },
+                { "type": "reference", "referenceIds": ["r1"] },
+                { "type": "text", "text": "Replace it with a placeholder before the file is saved." },
+                { "type": "tool_call", "name": "web_search", "publicResult": { "r1": { "title": "Secrets in test data", "url": "https://example.invalid/secrets-in-tests" } } }
+              ],
+              "version": 0,
+              "status": "active",
+              "createdAt": "2025-12-08T11:01:00.000Z",
+              "chatId": "9d4e5f60-7182-4d9e-8fa0-1b2c3d4e5fe1",
+              "model": "mistral-medium-latest",
+              "references": [
+                { "id": "r1", "url": "https://example.invalid/secrets-in-tests", "title": "Secrets in test data", "source": "web" }
+              ],
+              "turn": 0,
+              "parentId": "9d4e5f60-7182-4d9e-8fa0-1b2c3d4e5f01",
+              "parentVersion": 0,
+              "nextVersion": 1,
+              "files": []
+            },
+            {
+              "id": "9d4e5f60-7182-4d9e-8fa0-1b2c3d4e5f02",
+              "role": "assistant",
+              "content": "Regenerated: mask the key with a fixed marker so the expected output stays stable.",
+              "contentChunks": null,
+              "version": 1,
+              "status": "active",
+              "createdAt": "2025-12-08T11:02:00.000Z",
+              "chatId": "9d4e5f60-7182-4d9e-8fa0-1b2c3d4e5fe1",
+              "model": "mistral-medium-latest",
+              "references": null,
+              "turn": 0,
+              "parentId": "9d4e5f60-7182-4d9e-8fa0-1b2c3d4e5f01",
+              "parentVersion": 0,
+              "prevVersion": 0,
+              "nextVersion": null,
+              "files": []
+            }
+          ],
+          "nextCursor": null
+        }
+      }
+    }
+  }
+]

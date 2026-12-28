@@ -31,6 +31,9 @@ const cases = [
   // Account sync: one conversation as chatgpt.com and claude.ai answer it.
   ["chatgpt-web", "2026-12", "conversation.json"],
   ["claude-web", "2026-12", "conversation.json"],
+  ["perplexity-web", "2026-12", "conversation.json"],
+  ["grok-web", "2026-12", "conversation.json"],
+  ["lechat-web", "2026-12", "conversation.json"],
 ] as const;
 
 /**
@@ -76,6 +79,11 @@ const VERIFIED_AGAINST_THE_TOOL: Readonly<Record<string, string>> = {
   // account sync fetches only inside the person's own signed-in session.
   "chatgpt-web": "the export's conversation object, which open-source chatgpt.com exporters read from /backend-api/conversation",
   "claude-web": "chat_conversations body as open-source claude.ai exporters read it, with rendering_mode=messages content blocks",
+  // Not captured from a live account either, and marked unverified in the
+  // desktop app until someone checks one.
+  "perplexity-web": "rest/thread body as clappingmonkey/Deplexity and byteowlz/hstry read it, with schematized blocks",
+  "grok-web": "response-node and load-responses bodies as jackwener/OpenCLI and kenn-io/agentsview read them",
+  "lechat-web": "chat.byId and message.all tRPC results as L-a-r-t/chatgpt-to-notion and vkop007/mikacli read them",
 };
 
 /**

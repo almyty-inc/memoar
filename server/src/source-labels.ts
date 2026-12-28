@@ -33,6 +33,9 @@ const LABELS: Readonly<Record<string, string>> = {
   "chatgpt-export": "ChatGPT export",
   "chatgpt-web": "ChatGPT",
   "claude-web": "Claude",
+  "perplexity-web": "Perplexity",
+  "grok-web": "Grok",
+  "lechat-web": "Le Chat",
 };
 
 /** The source's own name, or the id when it has none — never a guess. */
