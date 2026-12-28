@@ -20,6 +20,7 @@ static INFO: ServiceInfo = ServiceInfo {
     file_source: "chatgpt-web-file",
     home: "https://chatgpt.com/robots.txt",
     sign_in: "https://chatgpt.com/auth/login",
+    verified: true,
 };
 
 const BASE: &str = "https://chatgpt.com/backend-api";

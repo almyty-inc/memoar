@@ -120,6 +120,12 @@ fn entry(
                 .text_size(px(14.0))
                 .font_weight(FontWeight::SEMIBOLD),
         )
+        .children((!service.verified).then(|| {
+            text("Unverified: not yet checked against a real account")
+                .test_id(id_for("account-unverified", service.id))
+                .text_size(px(SMALL))
+                .text_color(l.warning)
+        }))
         .child(
             text(words)
                 .test_id(id_for("account-status", service.id))
