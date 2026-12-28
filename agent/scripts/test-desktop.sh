@@ -56,7 +56,9 @@ export MEMOAR_ACCOUNT_SYNC_WEBVIEW=0
 
 "$target_dir/debug/examples/stub_archive$(exe_suffix)" "$stub_address" >"$scratch/stub.log" 2>&1 &
 stub_pid=$!
-for _ in $(seq 1 50); do
+# Up to a minute: it is ready in well under a second, but on a loaded host the
+# first exec of a fresh debug binary took longer than the ten seconds this was.
+for _ in $(seq 1 300); do
   if grep -q listening "$scratch/stub.log" 2>/dev/null; then break; fi
   sleep 0.2
 done
