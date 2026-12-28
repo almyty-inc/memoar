@@ -34,10 +34,13 @@ describe("account sync parsers", () => {
     expect(registry.accountFormats()).toEqual([
       "chatgpt-web",
       "claude-web",
+      "copilot-web",
       "deepseek-web",
+      "gemini-web",
       "grok-web",
       "kimi-web",
       "lechat-web",
+      "m365copilot-web",
       "perplexity-web",
       "qwen-web",
       "zai-web",
@@ -58,6 +61,9 @@ describe("account sync parsers", () => {
     expect(sourceLabel("qwen-web")).toBe("Qwen");
     expect(sourceLabel("kimi-web")).toBe("Kimi");
     expect(sourceLabel("zai-web")).toBe("Z.ai");
+    expect(sourceLabel("gemini-web")).toBe("Gemini");
+    expect(sourceLabel("copilot-web")).toBe("Microsoft Copilot");
+    expect(sourceLabel("m365copilot-web")).toBe("Microsoft 365 Copilot");
   });
 
   it("read a chatgpt.com conversation the way the export parser reads it", () => {
@@ -79,6 +85,11 @@ describe("account sync parsers", () => {
     ["grok-web", { conversation: {}, messages: [] }, "no `responses`"],
     ["lechat-web", { items: [] }, "not a tRPC batch"],
     ["lechat-web", [{ result: { data: { json: { id: "c" } } } }], "no message `items`"],
+    ["gemini-web", { format: "gemini-web", turns: [] }, "no `pages`"],
+    ["gemini-web", { format: "gemini-web", pages: [[{ turns: 1 }]] }, "no turn list at 0"],
+    ["gemini-web", { format: "gemini-web", pages: [[[["c", "r"], null, null]]] }, "no reply at 3"],
+    ["copilot-web", { format: "copilot-web", history: { items: [] } }, "no `history.results`"],
+    ["m365copilot-web", { conversationId: "x", chats: [] }, "no `messages`"],
   ])("keeps the bytes and names the change when %s changes shape", (source, body, said) => {
     const raw = bytes(body);
     const result = registry.parse({ source, version: "2026-12", raw, seed: seed(source) });
@@ -99,6 +110,14 @@ describe("account sync parsers", () => {
       ["lechat-web", [{ result: { data: { json: { items: [], nextCursor: null } } } }]],
     ] as const) {
       expect(registry.parse({ source, version: "2026-12", raw: bytes(body), seed: seed(source) }).kind).toBe("empty");
+    }
+    const empties = [
+      ["gemini-web", { format: "gemini-web", id: "c_1", pages: [[null, null]] }],
+      ["copilot-web", { format: "copilot-web", id: "x", history: { results: [] } }],
+      ["m365copilot-web", { conversationId: "x", messages: [{ author: "bot", messageType: "Internal", text: "bookkeeping only" }] }],
+    ] as const;
+    for (const [source, body] of empties) {
+      expect(registry.parse({ source, version: "2026-12", raw: bytes(body), seed: seed(source) }).kind, source).toBe("empty");
     }
   });
 
@@ -128,6 +147,37 @@ describe("account sync parsers", () => {
       for (const answer of answers) expect(answer.parentId).toBe(question!.id);
       expect(new Set(turns.map((turn) => turn.id)).size).toBe(turns.length);
     }
+  });
+
+  it("reads Gemini's pages newest first and shows the selected draft", () => {
+    const turn = (rid: string, prompt: string, drafts: [string, string][], selected: string, seconds: number) =>
+      [["c_1", rid], null, [[prompt]], [drafts.map(([id, text]) => [id, [text]]), null, null, selected], [seconds, 0]];
+    const raw = bytes({
+      format: "gemini-web", id: "c_1", title: "t", updated: "1765000900.000000000",
+      pages: [
+        [[turn("r3", "third", [["d3", "third reply"]], "d3", 1765000300)], "next"],
+        [[turn("r2", "second", [["d2a", "draft a"], ["d2b", "draft b"]], "d2b", 1765000200), turn("r1", "first", [["d1", "first reply"]], "", 1765000100)]],
+      ],
+    });
+    const result = registry.parse({ source: "gemini-web", version: "2026-12", raw, seed: seed("gemini-web") });
+    expect(result.kind).toBe("parsed");
+    if (result.kind !== "parsed") return;
+    const session = result.sessions[0]!;
+    expect(session.turns.map((t) => t.blocks.map((b) => b.text).join())).toEqual(["first", "first reply", "second", "draft b", "third", "third reply"]);
+    expect(session.turns[1]!.parentId).toBe(session.turns[0]!.id);
+    expect(session.updatedAt).toBe(new Date(1765000900 * 1000).toISOString());
+  });
+
+  it("drops Microsoft 365 Copilot's bookkeeping messages and reads card text", () => {
+    const raw = bytes({ conversationId: "x", messages: [
+      { messageId: "1", author: "user", text: "Question" },
+      { messageId: "2", author: "bot", messageType: "InternalSearchQuery", text: "query" },
+      { messageId: "3", author: "bot", text: "", adaptiveCards: [{ body: [{ text: "From the card" }] }] },
+    ] });
+    const result = registry.parse({ source: "m365copilot-web", version: "2026-12", raw, seed: seed("m365copilot-web") });
+    expect(result.kind).toBe("parsed");
+    if (result.kind !== "parsed") return;
+    expect(result.sessions[0]!.turns.map((t) => [t.role, t.blocks[0]!.text])).toEqual([["user", "Question"], ["assistant", "From the card"]]);
   });
 
   it("keeps every claude.ai branch and links each to its parent", () => {
@@ -161,6 +211,10 @@ describe("account sync parsers", () => {
     for (const source of ["perplexity-web", "grok-web", "lechat-web"]) {
       expect(detector.detect(source, input(source))).toEqual({ source, version: "2026-12" });
       expect(detector.detect(source, bytes({ shape: "changed" }))).toEqual({ source, version: "unknown" });
+    }
+    for (const source of ["gemini-web", "copilot-web", "m365copilot-web"]) {
+      expect(detector.detect(source, input(source))).toEqual({ source, version: "2026-12" });
+      expect(detector.detect(source, bytes({ turns: [] }))).toEqual({ source, version: "unknown" });
     }
   });
 

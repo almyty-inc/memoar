@@ -59,6 +59,9 @@ export const PARSER_VERSIONS: Readonly<Record<string, string>> = {
   "qwen-web": "qwen-web:2026-12:0.1.0",
   "kimi-web": "kimi-web:2026-12:0.1.0",
   "zai-web": "zai-web:2026-12:0.1.0",
+  "gemini-web": "gemini-web:2026-12:0.1.0",
+  "copilot-web": "copilot-web:2026-12:0.1.0",
+  "m365copilot-web": "m365copilot-web:2026-12:0.1.0",
 };
 
 export function parserVersion(source: string): string {

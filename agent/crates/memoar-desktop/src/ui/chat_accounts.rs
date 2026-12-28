@@ -33,7 +33,8 @@ fn id_for(what: &str, service: &str) -> &'static str {
 }
 
 const INTRO: &str = "Connect an account to import your chats. Memoar checks your saved session first and opens a sign-in window only if needed.";
-const UNVERIFIED: &str = "Unverified: not yet checked against a real account. Some chats may not import.";
+const UNVERIFIED: &str =
+    "Unverified: not yet checked against a real account. Some chats may not import.";
 const UNAVAILABLE: &str =
     "Signing in needs macOS 14 or later, WebView2 on Windows, or WebKitGTK 6 on Linux.";
 

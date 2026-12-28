@@ -82,7 +82,9 @@ fn payload<'a>(body: &'a Value, at: usize, what: &str) -> Result<&'a Value, Sync
         .and_then(|all| all.get(at))
         .ok_or_else(|| SyncError::Shape(format!("{what} is not a tRPC batch")))?;
     if let Some(error) = entry.get("error") {
-        let status = error.pointer("/json/data/httpStatus").and_then(Value::as_u64);
+        let status = error
+            .pointer("/json/data/httpStatus")
+            .and_then(Value::as_u64);
         let code = error.pointer("/json/data/code").and_then(Value::as_str);
         if status == Some(401) || code == Some("UNAUTHORIZED") {
             return Err(SyncError::SignedOut);
@@ -152,6 +154,7 @@ impl Service for Lechat {
                 created: stamp(item.get("createdAt")),
                 id: id.to_owned(),
                 updated,
+                title: None,
             });
         }
         page.next = if items.is_empty() {
@@ -228,11 +231,16 @@ mod tests {
     fn reads_a_payload_and_names_a_signed_out_error() {
         let ok = json!([{"result": {"data": {"json": {"items": []}}}}]);
         assert!(payload(&ok, 0, "x").unwrap()["items"].is_array());
-        let out = json!([{"error": {"json": {"data": {"code": "UNAUTHORIZED", "httpStatus": 401}}}}]);
+        let out =
+            json!([{"error": {"json": {"data": {"code": "UNAUTHORIZED", "httpStatus": 401}}}}]);
         assert_eq!(payload(&out, 0, "x"), Err(SyncError::SignedOut));
-        let other = json!([{"error": {"json": {"data": {"code": "BAD_REQUEST", "httpStatus": 400}}}}]);
+        let other =
+            json!([{"error": {"json": {"data": {"code": "BAD_REQUEST", "httpStatus": 400}}}}]);
         assert!(matches!(payload(&other, 0, "x"), Err(SyncError::Shape(_))));
-        assert!(matches!(payload(&json!({}), 0, "x"), Err(SyncError::Shape(_))));
+        assert!(matches!(
+            payload(&json!({}), 0, "x"),
+            Err(SyncError::Shape(_))
+        ));
     }
 
     #[test]

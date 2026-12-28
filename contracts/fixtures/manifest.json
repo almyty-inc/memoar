@@ -258,6 +258,30 @@
       "expected": "contracts/fixtures/zai-web/2026-12/session-1/expected.canonical.json"
     },
     {
+      "source": "gemini-web",
+      "version": "2026-12",
+      "fixture": "session-1",
+      "input": "contracts/fixtures/gemini-web/2026-12/session-1/input/conversation.json",
+      "inputSha256": "167cdb936c38b258dd698e3f64a716d3047d18cf40b59432dc8545a74eae0a6b",
+      "expected": "contracts/fixtures/gemini-web/2026-12/session-1/expected.canonical.json"
+    },
+    {
+      "source": "copilot-web",
+      "version": "2026-12",
+      "fixture": "session-1",
+      "input": "contracts/fixtures/copilot-web/2026-12/session-1/input/conversation.json",
+      "inputSha256": "65c67541d50df0cc5decffad3a24a58e18268552782685ad19bcd59f907026e0",
+      "expected": "contracts/fixtures/copilot-web/2026-12/session-1/expected.canonical.json"
+    },
+    {
+      "source": "m365copilot-web",
+      "version": "2026-12",
+      "fixture": "session-1",
+      "input": "contracts/fixtures/m365copilot-web/2026-12/session-1/input/conversation.json",
+      "inputSha256": "780f0c6c80d03e85d6d307f6f8c4c906375a6f62569ea2300d017d41548d5c83",
+      "expected": "contracts/fixtures/m365copilot-web/2026-12/session-1/expected.canonical.json"
+    },
+    {
       "source": "claude-code",
       "version": "v1",
       "fixture": "rich-1",

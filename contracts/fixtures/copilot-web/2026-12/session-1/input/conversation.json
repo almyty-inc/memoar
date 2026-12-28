@@ -1,0 +1,40 @@
+{
+  "format": "copilot-web",
+  "id": "cp7Kx2",
+  "title": "Explaining tide tables",
+  "updated": "2025-12-07T10:05:00.000Z",
+  "history": {
+    "results": [
+      {
+        "id": "m1",
+        "author": { "type": "human" },
+        "createdAt": "2025-12-07T10:00:00.000Z",
+        "content": [{ "type": "text", "text": "How do I read a tide table for my local beach?" }]
+      },
+      {
+        "id": "m2",
+        "author": { "type": "ai" },
+        "createdAt": "2025-12-07T10:00:05.000Z",
+        "content": [
+          { "type": "chainOfThought", "text": "Explain the high and low water columns before the heights." },
+          { "type": "text", "text": "Each row lists the time and height of one high or low water. Heights are measured from chart datum." },
+          { "type": "citation", "title": "Tide basics from a sample guide", "url": "https://example.org/tides/basics" }
+        ]
+      },
+      {
+        "id": "m3",
+        "author": { "type": "human" },
+        "createdAt": "2025-12-07T10:04:00.000Z",
+        "content": [{ "type": "text", "text": "Can you draw a simple tide curve for one day?" }]
+      },
+      {
+        "id": "m4",
+        "author": { "type": "ai" },
+        "createdAt": "2025-12-07T10:05:00.000Z",
+        "content": [
+          { "type": "image", "url": "https://example.org/images/tide-curve.png", "prompt": "A smooth tide curve with two highs and two lows over one day" }
+        ]
+      }
+    ]
+  }
+}

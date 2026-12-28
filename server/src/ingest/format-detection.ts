@@ -236,6 +236,20 @@ function isQwenConversation(document: unknown): boolean {
   return isRecord(document) && hasHistory(document.data);
 }
 
+/**
+ * A conversation the desktop app assembled from several answers (Gemini's
+ * pages) or kept beside the list's title (Copilot): `format` names it and
+ * `key` holds what the service sent.
+ */
+function isStoredWebDocument(document: unknown, format: string, key: string): boolean {
+  return isRecord(document) && document.format === format && document[key] !== undefined && document[key] !== null;
+}
+
+/** Substrate's GetConversation answer: `conversationId` and a `messages` list. */
+function isM365CopilotConversation(document: unknown): boolean {
+  return isRecord(document) && typeof document.conversationId === "string" && Array.isArray(document.messages);
+}
+
 type Sniffer = (bytes: Uint8Array) => string | null;
 
 const lines = (test: (records: readonly JsonRecord[], bytes: Uint8Array) => boolean, version: string): Sniffer =>
@@ -261,6 +275,9 @@ const TEXT_SNIFFERS: Readonly<Record<string, Sniffer>> = {
   "qwen-web": (bytes) => (isQwenConversation(wholeJson(bytes)) ? "2026-12" : null),
   "kimi-web": (bytes) => (isKimiConversation(wholeJson(bytes)) ? "2026-12" : null),
   "zai-web": (bytes) => (hasHistory(wholeJson(bytes)) ? "2026-12" : null),
+  "gemini-web": (bytes) => (isStoredWebDocument(wholeJson(bytes), "gemini-web", "pages") ? "2026-12" : null),
+  "copilot-web": (bytes) => (isStoredWebDocument(wholeJson(bytes), "copilot-web", "history") ? "2026-12" : null),
+  "m365copilot-web": (bytes) => (isM365CopilotConversation(wholeJson(bytes)) ? "2026-12" : null),
 };
 
 export class FormatDetector {

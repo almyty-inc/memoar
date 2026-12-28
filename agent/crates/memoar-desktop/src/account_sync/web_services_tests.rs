@@ -47,7 +47,11 @@ fn perplexity_lists_threads_and_keeps_each_as_sent() {
     assert_eq!(outcome.fetched, 1);
     assert_eq!(kept.stored, [("t1".to_owned(), thread.as_bytes().to_vec())]);
     assert_eq!(state.known["t1"], "2026-12-04T10:00:00");
-    assert!(fake.sent.iter().all(|request| request.headers.is_some() || request.url.contains("/api/auth/")));
+    assert!(
+        fake.sent
+            .iter()
+            .all(|request| request.headers.is_some() || request.url.contains("/api/auth/"))
+    );
 }
 
 #[test]
@@ -56,10 +60,20 @@ fn perplexity_joins_every_entry_page_of_a_long_thread_once() {
     let first = json!({"entries": [{"uuid": "e1"}], "has_next_page": true, "next_cursor": "k"});
     let second = json!({"entries": [{"uuid": "e1"}, {"uuid": "e2"}], "has_next_page": false});
     fake.json(&format!("{PPLX}/rest/thread/t1?{PPLX_THREAD}"), &first);
-    fake.json(&format!("{PPLX}/rest/thread/t1?{PPLX_THREAD}&cursor=k"), &second);
-    let summary = Summary { created: None, id: "t1".into(), updated: "1".into() };
+    fake.json(
+        &format!("{PPLX}/rest/thread/t1?{PPLX_THREAD}&cursor=k"),
+        &second,
+    );
+    let summary = Summary {
+        created: None,
+        id: "t1".into(),
+        updated: "1".into(),
+        title: None,
+    };
 
-    let bytes = Perplexity.fetch(&mut fake, &Default::default(), &summary).unwrap();
+    let bytes = Perplexity
+        .fetch(&mut fake, &Default::default(), &summary)
+        .unwrap();
 
     let body: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(body["entries"], json!([{"uuid": "e1"}, {"uuid": "e2"}]));
@@ -69,14 +83,20 @@ fn perplexity_joins_every_entry_page_of_a_long_thread_once() {
 #[test]
 fn perplexity_reads_an_empty_session_as_signed_out() {
     let mut fake = Fake::default();
-    fake.json(&format!("{PPLX}/api/auth/session?version=2.18&source=default"), &json!({}));
+    fake.json(
+        &format!("{PPLX}/api/auth/session?version=2.18&source=default"),
+        &json!({}),
+    );
     assert_eq!(Perplexity.account(&mut fake), Err(SyncError::SignedOut));
 }
 
 const GROK: &str = "https://grok.com/rest/app-chat/conversations";
 
 fn grok_signed_in(fake: &mut Fake) {
-    fake.json("https://grok.com/api/auth/session", &json!({"status": "authenticated", "session": {"userId": "u"}}));
+    fake.json(
+        "https://grok.com/api/auth/session",
+        &json!({"status": "authenticated", "session": {"userId": "u"}}),
+    );
 }
 
 #[test]
@@ -99,8 +119,15 @@ fn grok_reads_the_response_tree_then_the_responses_and_downloads_a_file() {
             {"responseId": "r2", "sender": "assistant", "message": "hello", "parentResponseId": "r1"}
         ]}),
     );
-    fake.json(&format!("{GROK}/g1"), &json!({"conversationId": "g1", "title": "x"}));
-    fake.file("https://assets.grok.com/users/u/f1/a.txt", b"text", "text/plain");
+    fake.json(
+        &format!("{GROK}/g1"),
+        &json!({"conversationId": "g1", "title": "x"}),
+    );
+    fake.file(
+        "https://assets.grok.com/users/u/f1/a.txt",
+        b"text",
+        "text/plain",
+    );
     let mut state = connected();
 
     let (outcome, kept) = one_pass(&Grok, &mut fake, &mut state);
@@ -111,8 +138,14 @@ fn grok_reads_the_response_tree_then_the_responses_and_downloads_a_file() {
     assert_eq!(stored["conversation"]["title"], "x");
     assert_eq!(stored["responses"].as_array().unwrap().len(), 2);
     assert_eq!(stored["responseNodes"][1]["parentResponseId"], "r1");
-    let post = fake.sent.iter().find(|request| request.url.ends_with("/load-responses")).unwrap();
-    assert!(matches!(&post.method, Method::Post { body, .. } if body == r#"{"responseIds":["r1","r2"]}"#));
+    let post = fake
+        .sent
+        .iter()
+        .find(|request| request.url.ends_with("/load-responses"))
+        .unwrap();
+    assert!(
+        matches!(&post.method, Method::Post { body, .. } if body == r#"{"responseIds":["r1","r2"]}"#)
+    );
     assert_eq!(kept.files[0].0, "grok-web-file");
     assert_eq!(kept.files[0].2, b"text");
 }
@@ -120,14 +153,20 @@ fn grok_reads_the_response_tree_then_the_responses_and_downloads_a_file() {
 #[test]
 fn grok_reads_a_visitor_without_a_user_as_signed_out() {
     let mut fake = Fake::default();
-    fake.json("https://grok.com/api/auth/session", &json!({"status": "unauthenticated"}));
+    fake.json(
+        "https://grok.com/api/auth/session",
+        &json!({"status": "unauthenticated"}),
+    );
     assert_eq!(Grok.account(&mut fake), Err(SyncError::SignedOut));
     fake.status("https://grok.com/api/auth/session", 403, "");
     assert_eq!(Grok.account(&mut fake), Err(SyncError::SignedOut));
 }
 
 fn trpc(procs: &str, input: &Value) -> String {
-    format!("https://chat.mistral.ai/api/trpc/{procs}?batch=1&input={}", encode(&input.to_string()))
+    format!(
+        "https://chat.mistral.ai/api/trpc/{procs}?batch=1&input={}",
+        encode(&input.to_string())
+    )
 }
 
 fn ok(payload: Value) -> Value {
@@ -145,8 +184,14 @@ fn lechat_reads_the_chat_and_its_messages_in_one_batch() {
         &trpc("chat.last", &json!({"0": {"json": {}}})),
         &json!([ok(json!({"items": [{"id": "m1", "title": "x", "updatedAt": "2026-12-03T00:00:00.000Z"}], "nextCursor": null}))]),
     );
-    let chat = json!([ok(json!({"id": "m1", "title": "x"})), ok(json!({"items": [{"id": "a", "role": "user", "content": "hi"}], "nextCursor": null}))]);
-    let batch = trpc("chat.byId,message.all", &json!({"0": {"json": {"id": "m1"}}, "1": {"json": {"chatId": "m1"}}}));
+    let chat = json!([
+        ok(json!({"id": "m1", "title": "x"})),
+        ok(json!({"items": [{"id": "a", "role": "user", "content": "hi"}], "nextCursor": null}))
+    ]);
+    let batch = trpc(
+        "chat.byId,message.all",
+        &json!({"0": {"json": {"id": "m1"}}, "1": {"json": {"chatId": "m1"}}}),
+    );
     fake.json(&batch, &chat);
     let mut state = connected();
 
@@ -160,13 +205,35 @@ fn lechat_reads_the_chat_and_its_messages_in_one_batch() {
 #[test]
 fn lechat_appends_each_further_message_page_to_the_batch() {
     let mut fake = Fake::default();
-    let batch = trpc("chat.byId,message.all", &json!({"0": {"json": {"id": "m1"}}, "1": {"json": {"chatId": "m1"}}}));
-    fake.json(&batch, &json!([ok(json!({"id": "m1"})), ok(json!({"items": [{"id": "a"}], "nextCursor": "c2"}))]));
-    let more = trpc("message.all", &json!({"0": {"json": {"chatId": "m1", "cursor": "c2"}}}));
-    fake.json(&more, &json!([ok(json!({"items": [{"id": "b"}], "nextCursor": null}))]));
-    let summary = Summary { created: None, id: "m1".into(), updated: "1".into() };
+    let batch = trpc(
+        "chat.byId,message.all",
+        &json!({"0": {"json": {"id": "m1"}}, "1": {"json": {"chatId": "m1"}}}),
+    );
+    fake.json(
+        &batch,
+        &json!([
+            ok(json!({"id": "m1"})),
+            ok(json!({"items": [{"id": "a"}], "nextCursor": "c2"}))
+        ]),
+    );
+    let more = trpc(
+        "message.all",
+        &json!({"0": {"json": {"chatId": "m1", "cursor": "c2"}}}),
+    );
+    fake.json(
+        &more,
+        &json!([ok(json!({"items": [{"id": "b"}], "nextCursor": null}))]),
+    );
+    let summary = Summary {
+        created: None,
+        id: "m1".into(),
+        updated: "1".into(),
+        title: None,
+    };
 
-    let bytes = Lechat.fetch(&mut fake, &Default::default(), &summary).unwrap();
+    let bytes = Lechat
+        .fetch(&mut fake, &Default::default(), &summary)
+        .unwrap();
 
     let body: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(body.as_array().unwrap().len(), 3);
@@ -176,6 +243,9 @@ fn lechat_appends_each_further_message_page_to_the_batch() {
 #[test]
 fn lechat_reads_an_anonymous_session_as_signed_out() {
     let mut fake = Fake::default();
-    fake.json(&trpc("user.session", &json!({"0": {"json": {}}})), &json!([ok(json!({"user": null}))]));
+    fake.json(
+        &trpc("user.session", &json!({"0": {"json": {}}})),
+        &json!([ok(json!({"user": null}))]),
+    );
     assert_eq!(Lechat.account(&mut fake), Err(SyncError::SignedOut));
 }

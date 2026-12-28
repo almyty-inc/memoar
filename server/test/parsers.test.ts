@@ -38,6 +38,9 @@ const cases = [
   ["qwen-web", "2026-12", "conversation.json"],
   ["kimi-web", "2026-12", "conversation.json"],
   ["zai-web", "2026-12", "conversation.json"],
+  ["gemini-web", "2026-12", "conversation.json"],
+  ["copilot-web", "2026-12", "conversation.json"],
+  ["m365copilot-web", "2026-12", "conversation.json"],
 ] as const;
 
 /**
@@ -94,6 +97,9 @@ const VERIFIED_AGAINST_THE_TOOL: Readonly<Record<string, string>> = {
   "qwen-web": "/api/v2/chats/<id> body and content_list phases from nikolaylosev/ai-chat-exporter docs and fixtures",
   "kimi-web": "ListMessages messages and blocks from micooz/kimi-chat-exporter lib/model.js",
   "zai-web": "Open WebUI's ChatResponse and history tree, which Z.ai proxies post to /api/v1/chats/new",
+  "gemini-web": "hNvQHb turn positions as HanaokaYuzu/Gemini-API and kenn-io/agentsview read them",
+  "copilot-web": "c/api history results as the Greasy Fork Copilot Conversation Exporter reads them",
+  "m365copilot-web": "Substrate GetConversation messages as ganyuke/copilot-exporter and genkidama37/m365-copilot-chat-exporter read them",
 };
 
 /**

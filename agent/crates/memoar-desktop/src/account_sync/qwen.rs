@@ -111,6 +111,7 @@ fn summaries(items: &[Value]) -> Result<Vec<Summary>, SyncError> {
                 created: stamp(item.get("created_at")),
                 id: id.to_owned(),
                 updated,
+                title: None,
             })
         })
         .collect()

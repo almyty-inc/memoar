@@ -8,6 +8,9 @@ import { ClaudeCodeV1Parser } from "./claude-code.js";
 import { ClaudeWebParser } from "./claude-web.js";
 import { CodexRolloutV1Parser } from "./codex.js";
 import { CopilotV1Parser } from "./copilot.js";
+import { CopilotWebParser } from "./copilot-web.js";
+import { GeminiWebParser } from "./gemini-web.js";
+import { M365CopilotWebParser } from "./m365copilot-web.js";
 import { CrushV1Parser } from "./crush.js";
 import { CursorV3Parser } from "./cursor.js";
 import { DeepseekWebParser } from "./deepseek-web.js";
@@ -52,6 +55,9 @@ const ACCOUNT_FORMATS = new Set([
   "qwen-web",
   "kimi-web",
   "zai-web",
+  "gemini-web",
+  "copilot-web",
+  "m365copilot-web",
 ]);
 
 function noParser(source: string, version: string, raw: Uint8Array): ParseResult {
@@ -96,6 +102,9 @@ export class ParserRegistry {
     new QwenWebParser(),
     new KimiWebParser(),
     new ZaiWebParser(),
+    new GeminiWebParser(),
+    new CopilotWebParser(),
+    new M365CopilotWebParser(),
     new OpencodeV1Parser(),
     new CopilotV1Parser(),
     // Roo keeps the Cline task format. Kilo writes it too, and opencode's

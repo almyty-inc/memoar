@@ -165,6 +165,7 @@ mod tests {
             created: None,
             id: "c1".to_owned(),
             updated: "1".to_owned(),
+            title: None,
         };
 
         sink.store(&chatgpt(), &summary, b"{\"mapping\":{}}")

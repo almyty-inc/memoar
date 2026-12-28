@@ -67,6 +67,7 @@ pub(super) fn rpc(method: &str, body: &Value) -> Request {
             content_type: "application/json",
         },
         headers: Some(HEADERS),
+        form: None,
         binary: false,
         anonymous: false,
     }
@@ -108,6 +109,7 @@ fn page_of(body: &Value, first: bool) -> Result<Page, SyncError> {
             id: id.to_owned(),
             updated: updated(chat)
                 .ok_or_else(|| SyncError::Shape("a listed chat has no `updateTime`".to_owned()))?,
+            title: None,
         });
     }
     // RFC 3339 times in UTC sort as text.

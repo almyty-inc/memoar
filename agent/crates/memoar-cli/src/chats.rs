@@ -34,6 +34,12 @@ pub enum Provider {
     Chatgpt,
     Claude,
     /// Not yet checked against a real account.
+    Gemini,
+    /// Microsoft Copilot. Not yet checked against a real account.
+    Copilot,
+    /// Microsoft 365 Copilot. Not yet checked against a real account.
+    M365copilot,
+    /// Not yet checked against a real account.
     Perplexity,
     /// Not yet checked against a real account.
     Grok,
@@ -51,9 +57,12 @@ pub enum Provider {
 
 impl Provider {
     /// Every provider, in the order Desktop lists them.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 12] = [
         Self::Chatgpt,
         Self::Claude,
+        Self::Gemini,
+        Self::Copilot,
+        Self::M365copilot,
         Self::Perplexity,
         Self::Grok,
         Self::Lechat,
@@ -68,6 +77,9 @@ impl Provider {
         match self {
             Self::Chatgpt => "chatgpt",
             Self::Claude => "claude",
+            Self::Gemini => "gemini",
+            Self::Copilot => "copilot",
+            Self::M365copilot => "m365copilot",
             Self::Perplexity => "perplexity",
             Self::Grok => "grok",
             Self::Lechat => "lechat",

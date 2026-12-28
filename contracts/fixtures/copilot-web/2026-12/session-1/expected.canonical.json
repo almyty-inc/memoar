@@ -1,0 +1,126 @@
+{
+  "id": "0191cafe-0000-7000-8000-000000000712",
+  "source": {
+    "vendor": "microsoft",
+    "tool": "copilot-web",
+    "version": "2026-12",
+    "machineId": "0191cafe-0000-7000-8000-000000000001",
+    "nativeSessionId": "cp7Kx2"
+  },
+  "workspace": {
+    "path": "/memoar/no-workspace"
+  },
+  "createdAt": "2025-12-07T10:00:00.000Z",
+  "updatedAt": "2025-12-07T10:05:00.000Z",
+  "title": "Explaining tide tables",
+  "models": [],
+  "tokenTotals": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0
+  },
+  "provenance": [
+    {
+      "kind": "native",
+      "sourceId": "copilot-web:2026-12:1",
+      "capturedAt": "2026-12-01T09:00:00.000Z",
+      "parserVersion": "0.1.0",
+      "details": {
+        "fixture": true
+      }
+    }
+  ],
+  "visibility": {
+    "scope": "private",
+    "ownerId": "0191cafe-0000-7000-8000-000000000002"
+  },
+  "turns": [
+    {
+      "id": "95fcecae-9689-5d9d-8ba1-221c696f7f0f",
+      "ordinal": 0,
+      "parentId": null,
+      "role": "user",
+      "createdAt": "2025-12-07T10:00:00.000Z",
+      "blocks": [
+        {
+          "id": "0191cafe-0000-7000-8000-000002000713",
+          "kind": "text",
+          "text": "How do I read a tide table for my local beach?"
+        }
+      ]
+    },
+    {
+      "id": "a98442fb-de77-539f-b52c-cceacea1d26c",
+      "ordinal": 1,
+      "parentId": "95fcecae-9689-5d9d-8ba1-221c696f7f0f",
+      "role": "assistant",
+      "createdAt": "2025-12-07T10:00:05.000Z",
+      "blocks": [
+        {
+          "id": "0191cafe-0000-7000-8000-000002000714",
+          "kind": "thinking",
+          "text": "Explain the high and low water columns before the heights."
+        },
+        {
+          "id": "0191cafe-0000-7000-8000-000002000715",
+          "kind": "text",
+          "text": "Each row lists the time and height of one high or low water. Heights are measured from chart datum."
+        },
+        {
+          "id": "0191cafe-0000-7000-8000-000002000716",
+          "kind": "text",
+          "name": "Tide basics from a sample guide",
+          "text": "https://example.org/tides/basics",
+          "data": {
+            "type": "citation",
+            "title": "Tide basics from a sample guide",
+            "url": "https://example.org/tides/basics"
+          }
+        }
+      ],
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "id": "ecb69c5c-8e85-5823-a11d-ab8f339bc7c1",
+      "ordinal": 2,
+      "parentId": "a98442fb-de77-539f-b52c-cceacea1d26c",
+      "role": "user",
+      "createdAt": "2025-12-07T10:04:00.000Z",
+      "blocks": [
+        {
+          "id": "0191cafe-0000-7000-8000-000002000717",
+          "kind": "text",
+          "text": "Can you draw a simple tide curve for one day?"
+        }
+      ]
+    },
+    {
+      "id": "7e3ac9f4-4267-5449-bd44-9b12b227b06e",
+      "ordinal": 3,
+      "parentId": "ecb69c5c-8e85-5823-a11d-ab8f339bc7c1",
+      "role": "assistant",
+      "createdAt": "2025-12-07T10:05:00.000Z",
+      "blocks": [
+        {
+          "id": "0191cafe-0000-7000-8000-000002000718",
+          "kind": "attachment",
+          "mimeType": "image/*",
+          "text": "A smooth tide curve with two highs and two lows over one day",
+          "data": {
+            "type": "image",
+            "url": "https://example.org/images/tide-curve.png",
+            "prompt": "A smooth tide curve with two highs and two lows over one day"
+          }
+        }
+      ],
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    }
+  ]
+}

@@ -52,6 +52,11 @@ pub struct Request {
     /// request. Returns headers, a failed session Response, or `null` for a
     /// signed-out session. The token and session body never reach Rust.
     pub headers: Option<&'static str>,
+    /// The body of an async JavaScript function the web view runs after the
+    /// header script, in the same page, for a POST. Returns text appended to
+    /// the body: a form field the page keeps, such as Gemini's request token,
+    /// which then never reaches Rust either.
+    pub form: Option<&'static str>,
     /// Read the body as bytes. The web view hands them over base64-encoded,
     /// since a script can only return text, and `Response::bytes` decodes them.
     pub binary: bool,
@@ -67,14 +72,34 @@ impl Request {
             url: url.into(),
             method: Method::Get,
             headers: None,
+            form: None,
             binary: false,
             anonymous: false,
+        }
+    }
+
+    /// A form POST: `body` as `application/x-www-form-urlencoded`.
+    #[must_use]
+    pub fn post_form(url: impl Into<String>, body: impl Into<String>) -> Self {
+        Self {
+            method: Method::Post {
+                body: body.into(),
+                content_type: "application/x-www-form-urlencoded;charset=UTF-8",
+            },
+            ..Self::get(url)
         }
     }
 
     #[must_use]
     pub fn with_headers(mut self, script: &'static str) -> Self {
         self.headers = Some(script);
+        self
+    }
+
+    /// Appends what `script` returns, run in the page, to a POST body.
+    #[must_use]
+    pub fn with_form(mut self, script: &'static str) -> Self {
+        self.form = Some(script);
         self
     }
 
@@ -177,6 +202,10 @@ pub struct Summary {
     /// The service's own last-change stamp, compared as text. A conversation
     /// whose stamp differs from the one kept is fetched again.
     pub updated: String,
+    /// The title, for a service whose conversation itself does not carry
+    /// one (Gemini): `fetch` writes it next to the conversation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
 }
 
 /// One page of the list, newest change first.

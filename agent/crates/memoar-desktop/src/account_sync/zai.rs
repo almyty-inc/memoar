@@ -79,6 +79,7 @@ fn page_of(body: &Value, number: usize) -> Result<Page, SyncError> {
             created: stamp(item.get("created_at")),
             id: id.to_owned(),
             updated,
+            title: None,
         });
     }
     page.next = (!items.is_empty()).then(|| (number + 1).to_string());

@@ -130,6 +130,7 @@ impl Service for Grok {
                 created: stamp(item.get("createTime")),
                 id: id.to_owned(),
                 updated,
+                title: None,
             });
         }
         // OpenCLI also stops on a token that repeats.
@@ -162,6 +163,7 @@ impl Service for Grok {
                     content_type: "application/json",
                 },
                 headers: None,
+                form: None,
                 binary: false,
                 anonymous: false,
             },

@@ -16,6 +16,7 @@ use crate::account_sync::service::{Method, Request, Response, TransportError};
 pub fn body(request: &Request) -> String {
     let literal = |text: &str| serde_json::to_string(text).unwrap_or_else(|_| "\"\"".to_owned());
     let headers = request.headers.unwrap_or("return {};");
+    let form = request.form.unwrap_or("return \"\";");
     let (method, payload, content_type) = match &request.method {
         Method::Get => ("GET", "null".to_owned(), "null".to_owned()),
         Method::Post { body, content_type } => ("POST", literal(body), literal(content_type)),
@@ -38,7 +39,14 @@ pub fn body(request: &Request) -> String {
   if (extra === null) return JSON.stringify({{ status: 401, body: "", retryAfter: null }});
   const init = {{ method: "{method}", credentials: {credentials}, headers: Object.assign({{ Accept: {accept} }}, extra) }};
   const payload = {payload};
-  if (payload !== null) {{ init.body = payload; init.headers["Content-Type"] = {content_type}; }}
+  if (payload !== null) {{
+    const form = await (async () => {{ {form} }})();
+    if (form instanceof Response) {{
+      return JSON.stringify({{ status: form.status, body: "", retryAfter: retryAfter(form) }});
+    }}
+    if (form === null) return JSON.stringify({{ status: 401, body: "", retryAfter: null }});
+    init.body = payload + form; init.headers["Content-Type"] = {content_type};
+  }}
   const response = await fetch({url}, init);
   if ({binary} && response.ok) {{
     const bytes = new Uint8Array(await response.arrayBuffer());
@@ -112,6 +120,7 @@ mod tests {
                 content_type: "application/x-www-form-urlencoded",
             },
             headers: None,
+            form: None,
             binary: false,
             anonymous: false,
         };
@@ -119,6 +128,20 @@ mod tests {
         assert!(script.contains(r#"fetch("https://example.invalid/a\"b", init)"#));
         assert!(script.contains(r#"const payload = "x=\"1\"";"#));
         assert!(script.contains(r#"method: "POST""#));
+        assert!(script.contains("const form = await (async () => { return \"\"; })();"));
+    }
+
+    #[test]
+    fn a_form_script_appends_to_the_body_in_the_page() {
+        let request = Request::post_form("https://example.invalid/", "a=1")
+            .with_form("return \"&at=\" + globalThis.token;");
+        let script = body(&request);
+        assert!(script.contains(
+            "const form = await (async () => { return \"&at=\" + globalThis.token; })();"
+        ));
+        assert!(script.contains("init.body = payload + form;"));
+        assert!(script.contains("if (form === null) return JSON.stringify({ status: 401"));
+        assert!(script.contains("application/x-www-form-urlencoded;charset=UTF-8"));
     }
 
     #[test]

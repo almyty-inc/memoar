@@ -68,6 +68,7 @@ fn list_request(offset: usize) -> Request {
             content_type: "application/json",
         },
         headers: Some(HEADERS),
+        form: None,
         binary: false,
         anonymous: false,
     }
@@ -158,6 +159,7 @@ impl Service for Perplexity {
                 created: None,
                 id: id.to_owned(),
                 updated,
+                title: None,
             });
         }
         let more = items
@@ -215,7 +217,11 @@ mod tests {
     #[test]
     fn lists_by_offset_with_the_app_headers() {
         let request = list_request(100);
-        assert!(request.url.ends_with("/rest/thread/list_ask_threads?version=2.18&source=default"));
+        assert!(
+            request
+                .url
+                .ends_with("/rest/thread/list_ask_threads?version=2.18&source=default")
+        );
         let Method::Post { body, .. } = &request.method else {
             panic!("the list is a POST");
         };

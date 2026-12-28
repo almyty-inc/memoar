@@ -75,6 +75,13 @@ const DECLARED_DROPS: Readonly<Record<string, readonly Drop[]>> = {
     { path: /^\[document\]\.chat\.history\.currentId$/u, reason: "The branch the page showed last. Every branch is kept." },
     { path: /^\[document\]\.user_id$/u, reason: "The account's own id." },
   ],
+  "gemini-web": [
+    { path: /^\[document\]\.updated$/u, reason: "The list's `seconds.nanos` change stamp. It becomes the session's updatedAt." },
+  ],
+  "copilot-web": [],
+  "m365copilot-web": [
+    { path: /^\[document\]\.messages\[\d+\]\.messageType$/u, reason: "A type tag. Bookkeeping types (search queries, suggestions, loaders) drop their message, the rest are chat." },
+  ],
   copilot: [],
   opencode: [
     { path: /^\[session\]\.(project_id|directory)$/u, reason: "Identifiers. The directory becomes the session's workspace path." },

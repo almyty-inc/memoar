@@ -42,6 +42,9 @@ export const SOURCE_LABELS: Readonly<Record<string, string>> = {
   'qwen-web': 'Qwen',
   'kimi-web': 'Kimi',
   'zai-web': 'Z.ai',
+  'gemini-web': 'Gemini',
+  'copilot-web': 'Microsoft Copilot',
+  'm365copilot-web': 'Microsoft 365 Copilot',
 };
 
 /** The source's own name, or the id when it has none — never a guess. */

@@ -141,6 +141,7 @@ fn page_of(biz: &Value) -> Result<Page, SyncError> {
                 created: stamp(item.get("inserted_at")),
                 id: id.to_owned(),
                 updated,
+                title: None,
             },
         ));
     }
