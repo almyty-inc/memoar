@@ -31,7 +31,7 @@ const bytes = (value: unknown) => new Uint8Array(Buffer.from(JSON.stringify(valu
 
 describe("account sync parsers", () => {
   it("are neither machine connectors nor upload formats", () => {
-    expect(registry.accountFormats()).toEqual(["chatgpt-web", "claude-web"]);
+    expect(registry.accountFormats()).toEqual(["chatgpt-web", "claude-web", "grok-web", "lechat-web", "perplexity-web"]);
     for (const source of registry.accountFormats()) {
       expect(registry.connectors()).not.toContain(source);
       expect(registry.uploadFormats()).not.toContain(source);
@@ -41,6 +41,9 @@ describe("account sync parsers", () => {
   it("name each service for people", () => {
     expect(sourceLabel("chatgpt-web")).toBe("ChatGPT");
     expect(sourceLabel("claude-web")).toBe("Claude");
+    expect(sourceLabel("perplexity-web")).toBe("Perplexity");
+    expect(sourceLabel("grok-web")).toBe("Grok");
+    expect(sourceLabel("lechat-web")).toBe("Le Chat");
   });
 
   it("read a chatgpt.com conversation the way the export parser reads it", () => {
@@ -58,6 +61,10 @@ describe("account sync parsers", () => {
     ["chatgpt-web", { title: "x", items: [] }, "no `mapping`"],
     ["claude-web", { uuid: "x", messages: [] }, "no `chat_messages`"],
     ["chatgpt-web", "not an object", "not a JSON object"],
+    ["perplexity-web", { threads: [] }, "no `entries`"],
+    ["grok-web", { conversation: {}, messages: [] }, "no `responses`"],
+    ["lechat-web", { items: [] }, "not a tRPC batch"],
+    ["lechat-web", [{ result: { data: { json: { id: "c" } } } }], "no message `items`"],
   ])("keeps the bytes and names the change when %s changes shape", (source, body, said) => {
     const raw = bytes(body);
     const result = registry.parse({ source, version: "2026-12", raw, seed: seed(source) });
@@ -72,6 +79,41 @@ describe("account sync parsers", () => {
     const claude = registry.parse({ source: "claude-web", version: "2026-12", raw: bytes({ uuid: "u", chat_messages: [] }), seed: seed("claude-web") });
     expect(chatgpt.kind).toBe("empty");
     expect(claude.kind).toBe("empty");
+    for (const [source, body] of [
+      ["perplexity-web", { entries: [] }],
+      ["grok-web", { conversation: null, responses: [] }],
+      ["lechat-web", [{ result: { data: { json: { items: [], nextCursor: null } } } }]],
+    ] as const) {
+      expect(registry.parse({ source, version: "2026-12", raw: bytes(body), seed: seed(source) }).kind).toBe("empty");
+    }
+  });
+
+  it("reads a perplexity.ai answer from its FINAL step when the thread has no blocks", () => {
+    const answer = JSON.stringify({ answer: "An answer kept in the steps.", web_results: [{ name: "A source", url: "https://example.invalid/s" }] });
+    const text = JSON.stringify([{ step_type: "INITIAL_QUERY", content: {} }, { step_type: "FINAL", content: { answer } }]);
+    const raw = bytes({ entries: [{ uuid: "e", query_str: "A question?", text, created_us: 1764997200000000 }] });
+    const result = registry.parse({ source: "perplexity-web", version: "2026-12", raw, seed: seed("perplexity-web") });
+    expect(result.kind).toBe("parsed");
+    if (result.kind !== "parsed") return;
+    const [asked, answered] = result.sessions[0]!.turns;
+    expect(asked!.createdAt).toBe("2025-12-06T05:00:00.000Z");
+    expect(answered!.blocks.map((block) => block.kind)).toEqual(["text", "tool_result"]);
+    expect(answered!.blocks[0]!.text).toBe("An answer kept in the steps.");
+    expect(answered!.parentId).toBe(asked!.id);
+  });
+
+  it("keeps every grok.com branch and every Le Chat version, each linked to its parent", () => {
+    const grok = registry.parse({ source: "grok-web", version: "2026-12", raw: input("grok-web"), seed: seed("grok-web") });
+    const lechat = registry.parse({ source: "lechat-web", version: "2026-12", raw: input("lechat-web"), seed: seed("lechat-web") });
+    expect(grok.kind).toBe("parsed");
+    expect(lechat.kind).toBe("parsed");
+    if (grok.kind !== "parsed" || lechat.kind !== "parsed") return;
+    for (const turns of [grok.sessions[0]!.turns, lechat.sessions[0]!.turns]) {
+      const [question, ...answers] = turns;
+      expect(answers).toHaveLength(2);
+      for (const answer of answers) expect(answer.parentId).toBe(question!.id);
+      expect(new Set(turns.map((turn) => turn.id)).size).toBe(turns.length);
+    }
   });
 
   it("keeps every claude.ai branch and links each to its parent", () => {
@@ -102,5 +144,9 @@ describe("account sync parsers", () => {
     expect(detector.detect("chatgpt-web", input("chatgpt-web"))).toEqual({ source: "chatgpt-web", version: "2026-12" });
     expect(detector.detect("claude-web", input("claude-web"))).toEqual({ source: "claude-web", version: "2026-12" });
     expect(detector.detect("claude-web", bytes({ uuid: "u", turns: [] }))).toEqual({ source: "claude-web", version: "unknown" });
+    for (const source of ["perplexity-web", "grok-web", "lechat-web"]) {
+      expect(detector.detect(source, input(source))).toEqual({ source, version: "2026-12" });
+      expect(detector.detect(source, bytes({ shape: "changed" }))).toEqual({ source, version: "unknown" });
+    }
   });
 });

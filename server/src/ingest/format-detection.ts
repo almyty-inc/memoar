@@ -195,6 +195,25 @@ function isClaudeConversation(document: unknown): boolean {
   return isRecord(document) && typeof document.uuid === "string" && Array.isArray(document.chat_messages);
 }
 
+/** A perplexity.ai thread: a list of `entries`. */
+function isPerplexityThread(document: unknown): boolean {
+  return isRecord(document) && Array.isArray(document.entries);
+}
+
+/** What account sync keeps of a grok.com conversation: its `responses`. */
+function isGrokConversation(document: unknown): boolean {
+  return isRecord(document) && Array.isArray(document.responses);
+}
+
+/** A chat.mistral.ai tRPC batch with a message list in one of its results. */
+function isLechatBatch(document: unknown): boolean {
+  return Array.isArray(document) && (document as unknown[]).some((entry) => {
+    const result = isRecord(entry) && isRecord(entry.result) ? entry.result : null;
+    const data = result && isRecord(result.data) ? result.data : null;
+    return data !== null && isRecord(data.json) && Array.isArray(data.json.items);
+  });
+}
+
 type Sniffer = (bytes: Uint8Array) => string | null;
 
 const lines = (test: (records: readonly JsonRecord[], bytes: Uint8Array) => boolean, version: string): Sniffer =>
@@ -213,6 +232,9 @@ const TEXT_SNIFFERS: Readonly<Record<string, Sniffer>> = {
   // its bytes kept, to be parsed again once a parser reads the new shape.
   "chatgpt-web": (bytes) => (isChatgptConversation(wholeJson(bytes)) ? "2026-12" : null),
   "claude-web": (bytes) => (isClaudeConversation(wholeJson(bytes)) ? "2026-12" : null),
+  "perplexity-web": (bytes) => (isPerplexityThread(wholeJson(bytes)) ? "2026-12" : null),
+  "grok-web": (bytes) => (isGrokConversation(wholeJson(bytes)) ? "2026-12" : null),
+  "lechat-web": (bytes) => (isLechatBatch(wholeJson(bytes)) ? "2026-12" : null),
 };
 
 export class FormatDetector {

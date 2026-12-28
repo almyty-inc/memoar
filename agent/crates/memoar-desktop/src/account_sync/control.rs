@@ -35,6 +35,8 @@ pub(crate) enum Activity {
 pub struct ServiceView {
     pub id: &'static str,
     pub name: &'static str,
+    /// False until the service was checked against a real account.
+    pub verified: bool,
     pub state: SyncState,
     pub(crate) activity: Activity,
     pub(crate) result: Option<String>,
@@ -66,6 +68,7 @@ fn initial() -> Vec<ServiceView> {
         .map(|service| ServiceView {
             id: service.info().id,
             name: service.info().name,
+            verified: service.info().verified,
             state: SyncState::default(),
             activity: Activity::Idle,
             result: None,

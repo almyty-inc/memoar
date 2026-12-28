@@ -1,0 +1,162 @@
+{
+  "id": "0191cafe-0000-7000-8000-000000000703",
+  "source": {
+    "vendor": "perplexity",
+    "tool": "perplexity-web",
+    "version": "2026-12",
+    "machineId": "0191cafe-0000-7000-8000-000000000001",
+    "nativeSessionId": "6a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2ce1"
+  },
+  "workspace": {
+    "path": "/memoar/no-workspace"
+  },
+  "createdAt": "2025-12-06T09:00:00.000Z",
+  "updatedAt": "2025-12-06T09:02:10.000Z",
+  "title": "Golden files for parser tests",
+  "models": [
+    "pplx_pro"
+  ],
+  "tokenTotals": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0
+  },
+  "provenance": [
+    {
+      "kind": "native",
+      "sourceId": "perplexity-web:2026-12:1",
+      "capturedAt": "2026-12-01T09:00:00.000Z",
+      "parserVersion": "0.1.0",
+      "details": {
+        "fixture": true
+      }
+    }
+  ],
+  "visibility": {
+    "scope": "private",
+    "ownerId": "0191cafe-0000-7000-8000-000000000002"
+  },
+  "turns": [
+    {
+      "id": "9443135e-2eb4-51e4-ba6b-f1ec0e31187e",
+      "ordinal": 0,
+      "parentId": null,
+      "role": "user",
+      "createdAt": "2025-12-06T09:00:00.000Z",
+      "blocks": [
+        {
+          "id": "0191cafe-0000-7000-8000-000002000704",
+          "kind": "text",
+          "text": "How do golden files keep parser tests honest?"
+        },
+        {
+          "id": "0191cafe-0000-7000-8000-000002000705",
+          "kind": "attachment",
+          "name": "checklist.txt",
+          "data": {
+            "url": "https://example.invalid/uploads/synthetic/checklist.txt"
+          }
+        }
+      ]
+    },
+    {
+      "id": "6a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c01",
+      "ordinal": 1,
+      "parentId": "9443135e-2eb4-51e4-ba6b-f1ec0e31187e",
+      "role": "assistant",
+      "createdAt": "2025-12-06T09:00:20.000Z",
+      "blocks": [
+        {
+          "id": "0191cafe-0000-7000-8000-000002000706",
+          "kind": "text",
+          "text": "A golden file records the expected output once, so a later change to the parser shows up as a diff you have to review."
+        },
+        {
+          "id": "0191cafe-0000-7000-8000-000002000707",
+          "kind": "tool_result",
+          "name": "web_results",
+          "text": "Golden file testing explained\nhttps://example.invalid/golden-files\nCompare a run against a stored expected output.",
+          "data": {
+            "progress": "DONE",
+            "web_results": [
+              {
+                "name": "Golden file testing explained",
+                "url": "https://example.invalid/golden-files",
+                "snippet": "Compare a run against a stored expected output.",
+                "is_attachment": false
+              }
+            ]
+          }
+        },
+        {
+          "id": "0191cafe-0000-7000-8000-000002000708",
+          "kind": "tool_result",
+          "name": "plan",
+          "data": {
+            "intended_usage": "plan",
+            "plan_block": {
+              "progress": "DONE",
+              "goals": [
+                {
+                  "id": "g1",
+                  "description": "Search for golden file testing practice",
+                  "final": true
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "ext": {
+        "mode": "COPILOT",
+        "searchFocus": "internet",
+        "relatedQueries": [
+          "What belongs in a fixture manifest?",
+          "How to review an expected output diff"
+        ]
+      },
+      "model": "pplx_pro",
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "id": "13534e44-1c4a-5377-a069-390f6dad9b68",
+      "ordinal": 2,
+      "parentId": "6a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c01",
+      "role": "user",
+      "createdAt": "2025-12-06T09:02:00.000Z",
+      "blocks": [
+        {
+          "id": "0191cafe-0000-7000-8000-000002000709",
+          "kind": "text",
+          "text": "And when should the expected output be regenerated?"
+        }
+      ]
+    },
+    {
+      "id": "6a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c02",
+      "ordinal": 3,
+      "parentId": "13534e44-1c4a-5377-a069-390f6dad9b68",
+      "role": "assistant",
+      "createdAt": "2025-12-06T09:02:10.000Z",
+      "blocks": [
+        {
+          "id": "0191cafe-0000-7000-8000-00000200070a",
+          "kind": "text",
+          "text": "Only after a deliberate parser change, and only with the diff reviewed line by line."
+        }
+      ],
+      "ext": {
+        "mode": "CONCISE"
+      },
+      "model": "pplx_pro",
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    }
+  ]
+}

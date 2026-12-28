@@ -1,0 +1,60 @@
+{
+  "status": "success",
+  "entries": [
+    {
+      "uuid": "6a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c01",
+      "backend_uuid": "6a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c11",
+      "context_uuid": "6a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2ce1",
+      "query_str": "How do golden files keep parser tests honest?",
+      "display_model": "pplx_pro",
+      "mode": "COPILOT",
+      "search_focus": "internet",
+      "status": "COMPLETED",
+      "thread_title": "Golden files for parser tests",
+      "thread_url_slug": "golden-files-for-parser-tests-synthetic",
+      "entry_created_datetime": "2025-12-06T09:00:00.000000",
+      "entry_updated_datetime": "2025-12-06T09:00:20.000000",
+      "related_queries": ["What belongs in a fixture manifest?", "How to review an expected output diff"],
+      "attachments": ["https://example.invalid/uploads/synthetic/checklist.txt"],
+      "blocks": [
+        {
+          "intended_usage": "ask_text_0_markdown",
+          "markdown_block": { "progress": "DONE", "answer": "A golden file records the expected output once, so a later change to the parser shows up as a diff you have to review.", "chunks": ["A golden file records the expected output once, ", "so a later change to the parser shows up as a diff you have to review."] }
+        },
+        {
+          "intended_usage": "web_results",
+          "web_result_block": { "progress": "DONE", "web_results": [
+            { "name": "Golden file testing explained", "url": "https://example.invalid/golden-files", "snippet": "Compare a run against a stored expected output.", "is_attachment": false }
+          ] }
+        },
+        {
+          "intended_usage": "plan",
+          "plan_block": { "progress": "DONE", "goals": [{ "id": "g1", "description": "Search for golden file testing practice", "final": true }] }
+        }
+      ]
+    },
+    {
+      "uuid": "6a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c02",
+      "backend_uuid": "6a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c12",
+      "context_uuid": "6a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2ce1",
+      "query_str": "And when should the expected output be regenerated?",
+      "display_model": "pplx_pro",
+      "mode": "CONCISE",
+      "status": "COMPLETED",
+      "thread_title": "Golden files for parser tests",
+      "thread_url_slug": "golden-files-for-parser-tests-synthetic",
+      "entry_created_datetime": "2025-12-06T09:02:00.000000",
+      "entry_updated_datetime": "2025-12-06T09:02:10.000000",
+      "related_queries": [],
+      "blocks": [
+        {
+          "intended_usage": "ask_text",
+          "markdown_block": { "progress": "DONE", "answer": "Only after a deliberate parser change, and only with the diff reviewed line by line." }
+        }
+      ]
+    }
+  ],
+  "has_next_page": false,
+  "next_cursor": null,
+  "thread_metadata": { "title": "Golden files for parser tests", "created_at": "2025-12-06T09:00:00.000000", "updated_at": "2025-12-06T09:02:10.000000", "mode": "COPILOT" }
+}

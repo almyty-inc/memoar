@@ -1,0 +1,70 @@
+{
+  "conversation": {
+    "conversationId": "7b2c3d4e-5f60-4b7c-9d8e-9f0a1b2c3de1",
+    "title": "Fixture manifest ordering",
+    "starred": false,
+    "createTime": "2025-12-07T10:00:00.000Z",
+    "modifyTime": "2025-12-07T10:03:00.000Z",
+    "temporary": false
+  },
+  "responseNodes": [
+    { "responseId": "7b2c3d4e-5f60-4b7c-9d8e-9f0a1b2c3d01", "sender": "human" },
+    { "responseId": "7b2c3d4e-5f60-4b7c-9d8e-9f0a1b2c3d02", "sender": "assistant", "parentResponseId": "7b2c3d4e-5f60-4b7c-9d8e-9f0a1b2c3d01" },
+    { "responseId": "7b2c3d4e-5f60-4b7c-9d8e-9f0a1b2c3d03", "sender": "assistant", "parentResponseId": "7b2c3d4e-5f60-4b7c-9d8e-9f0a1b2c3d01" }
+  ],
+  "responses": [
+    {
+      "responseId": "7b2c3d4e-5f60-4b7c-9d8e-9f0a1b2c3d01",
+      "message": "Should the fixture manifest be sorted by source or by version?",
+      "sender": "human",
+      "createTime": "2025-12-07T10:00:00.000Z",
+      "partial": false,
+      "query": "",
+      "webSearchResults": [],
+      "generatedImageUrls": [],
+      "fileAttachments": ["8c3d4e5f-6071-4c8d-8e9f-0a1b2c3d4e01"],
+      "fileAttachmentsMetadata": [
+        { "fileMetadataId": "8c3d4e5f-6071-4c8d-8e9f-0a1b2c3d4e01", "fileName": "manifest-draft.json", "fileMimeType": "application/json", "fileUri": "users/synthetic/8c3d4e5f/manifest-draft.json" }
+      ],
+      "steps": [],
+      "cardAttachmentsJson": []
+    },
+    {
+      "responseId": "7b2c3d4e-5f60-4b7c-9d8e-9f0a1b2c3d02",
+      "parentResponseId": "7b2c3d4e-5f60-4b7c-9d8e-9f0a1b2c3d01",
+      "message": "Sort by source first, then by version, so a new version lands next to the old one.",
+      "sender": "assistant",
+      "createTime": "2025-12-07T10:01:00.000Z",
+      "model": "grok-4",
+      "partial": false,
+      "webSearchResults": [
+        { "url": "https://example.invalid/manifest-order", "title": "Ordering test fixtures", "preview": "Group fixtures by the tool that wrote them." }
+      ],
+      "generatedImageUrls": ["users/synthetic/generated/manifest-diagram.png"],
+      "fileAttachmentsMetadata": [],
+      "steps": [
+        {
+          "tags": [],
+          "text": ["The person wants a stable order for review diffs."],
+          "toolUsageCards": [{ "toolUsageCardId": "card-1", "webSearch": { "args": { "query": "ordering test fixture manifests" } } }],
+          "toolUsageResults": [{ "toolUsageCardId": "card-1", "webSearchResults": { "results": [{ "title": "Ordering test fixtures" }] } }]
+        }
+      ],
+      "cardAttachmentsJson": ["{\"cardType\":\"citation_card\",\"id\":\"c1\",\"url\":\"https://example.invalid/manifest-order\"}"]
+    },
+    {
+      "responseId": "7b2c3d4e-5f60-4b7c-9d8e-9f0a1b2c3d03",
+      "parentResponseId": "7b2c3d4e-5f60-4b7c-9d8e-9f0a1b2c3d01",
+      "message": "A retried answer: sort by version only when one source has many versions.",
+      "sender": "assistant",
+      "createTime": "2025-12-07T10:03:00.000Z",
+      "model": "grok-4",
+      "partial": false,
+      "webSearchResults": [],
+      "generatedImageUrls": [],
+      "fileAttachmentsMetadata": [],
+      "steps": [],
+      "cardAttachmentsJson": []
+    }
+  ]
+}

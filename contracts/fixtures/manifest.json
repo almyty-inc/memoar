@@ -202,6 +202,30 @@
       "expected": "contracts/fixtures/claude-web/2026-12/session-1/expected.canonical.json"
     },
     {
+      "source": "perplexity-web",
+      "version": "2026-12",
+      "fixture": "session-1",
+      "input": "contracts/fixtures/perplexity-web/2026-12/session-1/input/conversation.json",
+      "inputSha256": "e15c6b9670719a64f0b34bcf7074528b814d80e7f3228197db3eaec8945d93a2",
+      "expected": "contracts/fixtures/perplexity-web/2026-12/session-1/expected.canonical.json"
+    },
+    {
+      "source": "grok-web",
+      "version": "2026-12",
+      "fixture": "session-1",
+      "input": "contracts/fixtures/grok-web/2026-12/session-1/input/conversation.json",
+      "inputSha256": "aa920a76dc69a759d3d062d782d5184f675acb0feb5a76801d2021c67a34e320",
+      "expected": "contracts/fixtures/grok-web/2026-12/session-1/expected.canonical.json"
+    },
+    {
+      "source": "lechat-web",
+      "version": "2026-12",
+      "fixture": "session-1",
+      "input": "contracts/fixtures/lechat-web/2026-12/session-1/input/conversation.json",
+      "inputSha256": "2e39069eb2ea9ad7e06f02a5cbd739c3d41d07564020c990ae26556257302039",
+      "expected": "contracts/fixtures/lechat-web/2026-12/session-1/expected.canonical.json"
+    },
+    {
       "source": "claude-code",
       "version": "v1",
       "fixture": "rich-1",

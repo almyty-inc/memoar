@@ -153,6 +153,7 @@ mod tests {
             file_source: "chatgpt-web-file",
             home: "https://chatgpt.com/",
             sign_in: "https://chatgpt.com/",
+            verified: true,
         }
     }
 

@@ -51,6 +51,15 @@ const DECLARED_DROPS: Readonly<Record<string, readonly Drop[]>> = {
   "claude-web": [
     { path: /^\[document\]\.chat_messages\[\d+\]\.parent_message_uuid$/u, reason: "The tree's root sentinel. Real parents become the turn's parentId." },
   ],
+  "perplexity-web": [
+    { path: /^\[document\]\.entries\[\d+\]\.(backend_uuid|context_uuid|thread_url_slug|thread_title)$/u, reason: "Identifiers and the thread's title and slug repeated on every entry. The first entry's context id names the session and its title is the session's." },
+    { path: /^\[document\]\.thread_metadata\.title$/u, reason: "The session's title." },
+    { path: /^\[document\]\.entries\[\d+\]\.blocks\[\d+\]\.intended_usage$/u, reason: "The tag of the block chosen as the answer's text. Every other block keeps it as its name." },
+  ],
+  "grok-web": [],
+  "lechat-web": [
+    { path: /^\[document\]\[\d+\]\.result\.data\.json\.(title|generatedTitle)$/u, reason: "The titles the site does not show: the session keeps userTitle, then generatedTitle, then title." },
+  ],
   copilot: [],
   opencode: [
     { path: /^\[session\]\.(project_id|directory)$/u, reason: "Identifiers. The directory becomes the session's workspace path." },
