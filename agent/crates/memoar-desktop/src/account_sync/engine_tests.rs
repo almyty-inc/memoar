@@ -19,6 +19,8 @@ mod files_tests;
 mod pacing_tests;
 #[path = "engine_stop_tests.rs"]
 mod stop;
+#[path = "web_services_tests.rs"]
+mod web_services;
 
 /// Answers by URL, and records every URL asked for.
 #[derive(Default)]

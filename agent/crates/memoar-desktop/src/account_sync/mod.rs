@@ -1,5 +1,6 @@
 //! Account sync: conversations from a person's own chat accounts (ChatGPT,
-//! Claude) into the archive, without exports.
+//! Claude, and unverified Perplexity, Grok and Le Chat) into the archive,
+//! without exports.
 //!
 //! The person signs in to the service in a small native window holding the
 //! platform's own web view ([`web`]). Sync then asks the same endpoints the
@@ -26,8 +27,11 @@ pub(crate) mod control;
 pub mod engine;
 pub mod file_pass;
 pub mod files;
+pub mod grok;
 mod inventory;
+pub mod lechat;
 pub mod pacing;
+pub mod perplexity;
 pub mod runner;
 pub mod service;
 pub mod sink;
@@ -42,7 +46,13 @@ use service::Service;
 /// How often a connected service is read again.
 pub const PASS_INTERVAL: Duration = Duration::from_secs(30 * 60);
 
-static SERVICES: [&dyn Service; 2] = [&chatgpt::Chatgpt, &claude::Claude];
+static SERVICES: [&dyn Service; 5] = [
+    &chatgpt::Chatgpt,
+    &claude::Claude,
+    &perplexity::Perplexity,
+    &grok::Grok,
+    &lechat::Lechat,
+];
 
 /// Every service account sync can read, in the order the page lists them.
 #[must_use]
