@@ -20,6 +20,7 @@ static INFO: ServiceInfo = ServiceInfo {
     file_source: "claude-web-file",
     home: "https://claude.ai/robots.txt",
     sign_in: "https://claude.ai/login",
+    verified: true,
 };
 
 const BASE: &str = "https://claude.ai/api/organizations";

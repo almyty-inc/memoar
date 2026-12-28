@@ -26,6 +26,10 @@ pub struct ServiceInfo {
     pub home: &'static str,
     /// Where the sign-in window starts.
     pub sign_in: &'static str,
+    /// Whether the endpoints were checked against a real signed-in account.
+    /// An unverified service reads what open-source exporters say the site
+    /// answers, and the page says so next to its name.
+    pub verified: bool,
 }
 
 /// How a request is sent.
