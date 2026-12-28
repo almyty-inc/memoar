@@ -19,15 +19,41 @@ use super::service::{Account, Service, SyncError, Transport};
 use super::state::SyncState;
 
 /// The media type to record: the one the download answered with, unless it
-/// only says "bytes", then the one the conversation listed.
-fn media_type(answered: Option<&str>, listed: Option<&str>) -> Option<String> {
-    let generic =
-        |value: &str| value.trim().is_empty() || value.starts_with("application/octet-stream");
+/// says nothing specific, then the one the conversation listed, then the one
+/// the bytes show. "Nothing specific" covers plain bytes and the multipart
+/// type some file hosts echo back from the request that uploaded the file.
+fn media_type(answered: Option<&str>, listed: Option<&str>, bytes: &[u8]) -> Option<String> {
+    let generic = |value: &str| {
+        let value = value.trim().to_ascii_lowercase();
+        value.is_empty()
+            || value.starts_with("application/octet-stream")
+            || value.starts_with("multipart/")
+    };
     answered
         .filter(|value| !generic(value))
         .or(listed.filter(|value| !generic(value)))
-        .or(answered)
+        .or_else(|| sniffed(bytes))
+        .or(answered.filter(|value| !value.trim().starts_with("multipart/")))
+        .or(answered.map(|_| "application/octet-stream"))
         .map(str::to_owned)
+}
+
+/// The media type the first bytes of a file declare, for the common formats.
+fn sniffed(bytes: &[u8]) -> Option<&'static str> {
+    const SIGNATURES: &[(&[u8], &str)] = &[
+        (b"\x89PNG\r\n\x1a\n", "image/png"),
+        (b"\xff\xd8\xff", "image/jpeg"),
+        (b"GIF87a", "image/gif"),
+        (b"GIF89a", "image/gif"),
+        (b"%PDF-", "application/pdf"),
+    ];
+    if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return Some("image/webp");
+    }
+    SIGNATURES
+        .iter()
+        .find(|(signature, _)| bytes.starts_with(signature))
+        .map(|(_, media)| *media)
 }
 
 /// Lists the attachments of one stored conversation into the state.
@@ -129,8 +155,11 @@ pub(super) fn download(
                 if bytes.len() as u64 > MAX_FILE_BYTES {
                     too_large()
                 } else {
-                    let content_type =
-                        media_type(content_type.as_deref(), entry.file.media_type.as_deref());
+                    let content_type = media_type(
+                        content_type.as_deref(),
+                        entry.file.media_type.as_deref(),
+                        &bytes,
+                    );
                     let download = Download {
                         file: &entry.file,
                         bytes: &bytes,
@@ -181,17 +210,46 @@ mod tests {
     #[test]
     fn the_listed_media_type_stands_in_for_a_generic_answer() {
         assert_eq!(
-            media_type(Some("image/png"), Some("image/jpeg")).as_deref(),
+            media_type(Some("image/png"), Some("image/jpeg"), b"").as_deref(),
             Some("image/png")
         );
         assert_eq!(
-            media_type(Some("application/octet-stream"), Some("application/pdf")).as_deref(),
+            media_type(
+                Some("application/octet-stream"),
+                Some("application/pdf"),
+                b""
+            )
+            .as_deref(),
             Some("application/pdf")
         );
         assert_eq!(
-            media_type(Some("application/octet-stream"), None).as_deref(),
+            media_type(Some("application/octet-stream"), None, b"").as_deref(),
             Some("application/octet-stream")
         );
-        assert_eq!(media_type(None, None), None);
+        assert_eq!(media_type(None, None, b""), None);
+    }
+
+    #[test]
+    fn the_bytes_name_the_type_when_the_service_only_echoes_its_upload() {
+        // ChatGPT's file host answers with the type of the request that
+        // uploaded the file, such as multipart/form-data.
+        let jpeg = [0xff, 0xd8, 0xff, 0xe0, 0, 0x10, b'J', b'F', b'I', b'F'];
+        assert_eq!(
+            media_type(Some("multipart/form-data"), None, &jpeg).as_deref(),
+            Some("image/jpeg")
+        );
+        let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+        assert_eq!(
+            media_type(Some("application/octet-stream"), None, png).as_deref(),
+            Some("image/png")
+        );
+        assert_eq!(
+            media_type(None, Some("multipart/form-data"), b"%PDF-1.7").as_deref(),
+            Some("application/pdf")
+        );
+        assert_eq!(
+            media_type(Some("multipart/form-data"), None, b"plain words").as_deref(),
+            Some("application/octet-stream")
+        );
     }
 }
