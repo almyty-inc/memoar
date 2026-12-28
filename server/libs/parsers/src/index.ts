@@ -8,6 +8,9 @@ import { ClaudeCodeV1Parser } from "./claude-code.js";
 import { ClaudeWebParser } from "./claude-web.js";
 import { CodexRolloutV1Parser } from "./codex.js";
 import { CopilotV1Parser } from "./copilot.js";
+import { CopilotWebParser } from "./copilot-web.js";
+import { GeminiWebParser } from "./gemini-web.js";
+import { M365CopilotWebParser } from "./m365copilot-web.js";
 import { CrushV1Parser } from "./crush.js";
 import { CursorV3Parser } from "./cursor.js";
 import { GooseV1Parser } from "./goose.js";
@@ -35,7 +38,13 @@ const UPLOAD_FORMATS = new Set(["canonical-bundle", "cass-export", "chatgpt-expo
  * service (account sync). Not a store on the machine, and not a file a person
  * uploads either.
  */
-const ACCOUNT_FORMATS = new Set(["chatgpt-web", "claude-web"]);
+const ACCOUNT_FORMATS = new Set([
+  "chatgpt-web",
+  "claude-web",
+  "gemini-web",
+  "copilot-web",
+  "m365copilot-web",
+]);
 
 function noParser(source: string, version: string, raw: Uint8Array): ParseResult {
   return { kind: "unknown", diagnostic: `No parser for ${source}@${version}. Raw bytes were preserved.`, raw };
@@ -72,6 +81,9 @@ export class ParserRegistry {
     new ChatgptExportParser(),
     new ChatgptWebParser(),
     new ClaudeWebParser(),
+    new GeminiWebParser(),
+    new CopilotWebParser(),
+    new M365CopilotWebParser(),
     new OpencodeV1Parser(),
     new CopilotV1Parser(),
     // Roo keeps the Cline task format. Kilo writes it too, and opencode's

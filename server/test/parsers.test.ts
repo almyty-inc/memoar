@@ -31,6 +31,9 @@ const cases = [
   // Account sync: one conversation as chatgpt.com and claude.ai answer it.
   ["chatgpt-web", "2026-12", "conversation.json"],
   ["claude-web", "2026-12", "conversation.json"],
+  ["gemini-web", "2026-12", "conversation.json"],
+  ["copilot-web", "2026-12", "conversation.json"],
+  ["m365copilot-web", "2026-12", "conversation.json"],
 ] as const;
 
 /**
@@ -76,6 +79,11 @@ const VERIFIED_AGAINST_THE_TOOL: Readonly<Record<string, string>> = {
   // account sync fetches only inside the person's own signed-in session.
   "chatgpt-web": "the export's conversation object, which open-source chatgpt.com exporters read from /backend-api/conversation",
   "claude-web": "chat_conversations body as open-source claude.ai exporters read it, with rendering_mode=messages content blocks",
+  // Unverified against a live account, like the two above. The desktop app
+  // marks these services unverified until someone checks one.
+  "gemini-web": "hNvQHb turn positions as HanaokaYuzu/Gemini-API and kenn-io/agentsview read them",
+  "copilot-web": "c/api history results as the Greasy Fork Copilot Conversation Exporter reads them",
+  "m365copilot-web": "Substrate GetConversation messages as ganyuke/copilot-exporter and genkidama37/m365-copilot-chat-exporter read them",
 };
 
 /**

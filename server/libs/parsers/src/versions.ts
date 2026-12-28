@@ -50,6 +50,11 @@ export const PARSER_VERSIONS: Readonly<Record<string, string>> = {
   // answered it.
   "chatgpt-web": "chatgpt-web:2026-12:0.2.0",
   "claude-web": "claude-web:2026-12:0.1.0",
+  // 2026-12-28: Gemini and Microsoft Copilot account sync, unverified against
+  // a real account.
+  "gemini-web": "gemini-web:2026-12:0.1.0",
+  "copilot-web": "copilot-web:2026-12:0.1.0",
+  "m365copilot-web": "m365copilot-web:2026-12:0.1.0",
 };
 
 export function parserVersion(source: string): string {

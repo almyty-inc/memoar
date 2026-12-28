@@ -1,0 +1,109 @@
+{
+  "id": "0191cafe-0000-7000-8000-000000000711",
+  "source": {
+    "vendor": "google",
+    "tool": "gemini-web",
+    "version": "2026-12",
+    "machineId": "0191cafe-0000-7000-8000-000000000001",
+    "nativeSessionId": "c_5e1f2a"
+  },
+  "workspace": {
+    "path": "/memoar/no-workspace"
+  },
+  "createdAt": "2025-12-06T05:46:40.000Z",
+  "updatedAt": "2025-12-06T05:51:40.000Z",
+  "title": "Packing list for a rainy hike",
+  "models": [],
+  "tokenTotals": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0
+  },
+  "provenance": [
+    {
+      "kind": "native",
+      "sourceId": "gemini-web:2026-12:1",
+      "capturedAt": "2026-12-01T09:00:00.000Z",
+      "parserVersion": "0.1.0",
+      "details": {
+        "fixture": true
+      }
+    }
+  ],
+  "visibility": {
+    "scope": "private",
+    "ownerId": "0191cafe-0000-7000-8000-000000000002"
+  },
+  "turns": [
+    {
+      "id": "1b4578ac-fb61-5347-8ef7-008a1e64cbcc",
+      "ordinal": 0,
+      "parentId": null,
+      "role": "user",
+      "createdAt": "2025-12-06T05:46:40.000Z",
+      "blocks": [
+        {
+          "id": "0191cafe-0000-7000-8000-000002000712",
+          "kind": "text",
+          "text": "What should I pack for a rainy day hike?"
+        }
+      ]
+    },
+    {
+      "id": "fd174387-9398-5715-9b14-69a70bcf27ef",
+      "ordinal": 1,
+      "parentId": "1b4578ac-fb61-5347-8ef7-008a1e64cbcc",
+      "role": "assistant",
+      "createdAt": "2025-12-06T05:46:40.000Z",
+      "blocks": [
+        {
+          "id": "0191cafe-0000-7000-8000-000002000713",
+          "kind": "text",
+          "text": "Bring a waterproof shell, spare socks, a warm layer and a dry bag for your phone."
+        }
+      ],
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "id": "47ddaaf5-a4aa-5f03-ab82-86b31eff11b6",
+      "ordinal": 2,
+      "parentId": "fd174387-9398-5715-9b14-69a70bcf27ef",
+      "role": "user",
+      "createdAt": "2025-12-06T05:50:00.500Z",
+      "blocks": [
+        {
+          "id": "0191cafe-0000-7000-8000-000002000714",
+          "kind": "text",
+          "text": "Are trekking poles worth it in the rain?"
+        }
+      ]
+    },
+    {
+      "id": "d048eea8-e271-55df-b5b3-49ea10943026",
+      "ordinal": 3,
+      "parentId": "47ddaaf5-a4aa-5f03-ab82-86b31eff11b6",
+      "role": "assistant",
+      "createdAt": "2025-12-06T05:50:00.500Z",
+      "blocks": [
+        {
+          "id": "0191cafe-0000-7000-8000-000002000715",
+          "kind": "thinking",
+          "text": "The person asks whether poles help on wet ground, so focus on grip and descents."
+        },
+        {
+          "id": "0191cafe-0000-7000-8000-000002000716",
+          "kind": "text",
+          "text": "Yes. Trekking poles give you extra grip on wet, slippery trails and help on muddy descents."
+        }
+      ],
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    }
+  ]
+}

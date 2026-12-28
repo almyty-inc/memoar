@@ -35,6 +35,9 @@ export const SOURCE_LABELS: Readonly<Record<string, string>> = {
   'chatgpt-export': 'ChatGPT export',
   'chatgpt-web': 'ChatGPT',
   'claude-web': 'Claude',
+  'gemini-web': 'Gemini',
+  'copilot-web': 'Microsoft Copilot',
+  'm365copilot-web': 'Microsoft 365 Copilot',
 };
 
 /** The source's own name, or the id when it has none — never a guess. */

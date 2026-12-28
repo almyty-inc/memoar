@@ -51,6 +51,13 @@ const DECLARED_DROPS: Readonly<Record<string, readonly Drop[]>> = {
   "claude-web": [
     { path: /^\[document\]\.chat_messages\[\d+\]\.parent_message_uuid$/u, reason: "The tree's root sentinel. Real parents become the turn's parentId." },
   ],
+  "gemini-web": [
+    { path: /^\[document\]\.updated$/u, reason: "The list's `seconds.nanos` change stamp. It becomes the session's updatedAt." },
+  ],
+  "copilot-web": [],
+  "m365copilot-web": [
+    { path: /^\[document\]\.messages\[\d+\]\.messageType$/u, reason: "A type tag. Bookkeeping types (search queries, suggestions, loaders) drop their message, the rest are chat." },
+  ],
   copilot: [],
   opencode: [
     { path: /^\[session\]\.(project_id|directory)$/u, reason: "Identifiers. The directory becomes the session's workspace path." },

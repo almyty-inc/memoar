@@ -1,0 +1,113 @@
+{
+  "id": "0191cafe-0000-7000-8000-000000000713",
+  "source": {
+    "vendor": "microsoft",
+    "tool": "m365copilot-web",
+    "version": "2026-12",
+    "machineId": "0191cafe-0000-7000-8000-000000000001",
+    "nativeSessionId": "m365c-81f3"
+  },
+  "workspace": {
+    "path": "/memoar/no-workspace"
+  },
+  "createdAt": "2025-12-07T09:33:20.000Z",
+  "updatedAt": "2025-12-07T09:34:20.000Z",
+  "title": "Quarterly report outline",
+  "models": [],
+  "tokenTotals": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0
+  },
+  "provenance": [
+    {
+      "kind": "native",
+      "sourceId": "m365copilot-web:2026-12:1",
+      "capturedAt": "2026-12-01T09:00:00.000Z",
+      "parserVersion": "0.1.0",
+      "details": {
+        "fixture": true
+      }
+    }
+  ],
+  "visibility": {
+    "scope": "private",
+    "ownerId": "0191cafe-0000-7000-8000-000000000002"
+  },
+  "turns": [
+    {
+      "id": "8ba04d44-cd04-58c6-8b4f-2a8024a661cf",
+      "ordinal": 0,
+      "parentId": null,
+      "role": "user",
+      "createdAt": "2025-12-07T09:33:20.000Z",
+      "blocks": [
+        {
+          "id": "0191cafe-0000-7000-8000-000002000714",
+          "kind": "text",
+          "text": "Draft an outline for a quarterly team report."
+        }
+      ]
+    },
+    {
+      "id": "50c2f9c8-2d73-51c8-b933-ce62dffc958f",
+      "ordinal": 1,
+      "parentId": "8ba04d44-cd04-58c6-8b4f-2a8024a661cf",
+      "role": "assistant",
+      "createdAt": "2025-12-07T09:33:30.000Z",
+      "blocks": [
+        {
+          "id": "0191cafe-0000-7000-8000-000002000715",
+          "kind": "text",
+          "text": "1. Highlights\n2. Metrics against goals\n3. Risks and blockers\n4. Next steps",
+          "data": {
+            "sourceAttributions": [
+              {
+                "sourceType": "CITATION",
+                "providerDisplayName": "Report template sample",
+                "seeMoreUrl": "https://example.org/templates/report"
+              }
+            ]
+          }
+        }
+      ],
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "id": "b039d090-32d0-58e6-967a-afc48d8c9da8",
+      "ordinal": 2,
+      "parentId": "50c2f9c8-2d73-51c8-b933-ce62dffc958f",
+      "role": "user",
+      "createdAt": "2025-12-07T09:34:00.000Z",
+      "blocks": [
+        {
+          "id": "0191cafe-0000-7000-8000-000002000716",
+          "kind": "text",
+          "text": "Add a section for hiring plans."
+        }
+      ]
+    },
+    {
+      "id": "0fb264fc-d337-5ac7-8fb0-fb290da19850",
+      "ordinal": 3,
+      "parentId": "b039d090-32d0-58e6-967a-afc48d8c9da8",
+      "role": "assistant",
+      "createdAt": "2025-12-07T09:34:20.000Z",
+      "blocks": [
+        {
+          "id": "0191cafe-0000-7000-8000-000002000717",
+          "kind": "text",
+          "text": "Added: 5. Hiring plans, with open roles and target start dates."
+        }
+      ],
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    }
+  ]
+}

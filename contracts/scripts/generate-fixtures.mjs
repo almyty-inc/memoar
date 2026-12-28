@@ -96,6 +96,9 @@ const handwritten = [
   { source: "claude-code", version: "v1", slug: "subagent-1", input: "session.jsonl" },
   { source: "chatgpt-web", version: "2026-12", slug: "session-1", input: "conversation.json" },
   { source: "claude-web", version: "2026-12", slug: "session-1", input: "conversation.json" },
+  { source: "gemini-web", version: "2026-12", slug: "session-1", input: "conversation.json" },
+  { source: "copilot-web", version: "2026-12", slug: "session-1", input: "conversation.json" },
+  { source: "m365copilot-web", version: "2026-12", slug: "session-1", input: "conversation.json" },
 ];
 for (const fixture of handwritten) {
   const directory = resolve(fixturesRoot, fixture.source, fixture.version, fixture.slug);

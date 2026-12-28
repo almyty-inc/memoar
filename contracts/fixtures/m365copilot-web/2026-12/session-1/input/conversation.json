@@ -1,0 +1,69 @@
+{
+  "conversationId": "m365c-81f3",
+  "chatName": "Quarterly report outline",
+  "createTimeUtc": 1765100000000,
+  "updateTimeUtc": 1765100060000,
+  "messages": [
+    {
+      "messageId": "a1",
+      "requestId": "q1",
+      "author": "user",
+      "text": "Draft an outline for a quarterly team report.",
+      "createdAt": "2025-12-07T09:33:20.000Z",
+      "messageType": "Chat",
+      "turnCount": 0
+    },
+    {
+      "messageId": "a2",
+      "requestId": "q1",
+      "author": "bot",
+      "text": "team report",
+      "createdAt": "2025-12-07T09:33:22.000Z",
+      "messageType": "InternalSearchQuery",
+      "turnCount": 1
+    },
+    {
+      "messageId": "a3",
+      "requestId": "q1",
+      "author": "bot",
+      "text": "1. Highlights\n2. Metrics against goals\n3. Risks and blockers\n4. Next steps",
+      "createdAt": "2025-12-07T09:33:30.000Z",
+      "adaptiveCards": [
+        {
+          "type": "AdaptiveCard",
+          "version": "1.0",
+          "body": [{ "type": "TextBlock", "text": "1. Highlights\n2. Metrics against goals\n3. Risks and blockers\n4. Next steps", "wrap": true }]
+        }
+      ],
+      "sourceAttributions": [
+        { "sourceType": "CITATION", "providerDisplayName": "Report template sample", "seeMoreUrl": "https://example.org/templates/report" }
+      ],
+      "contentOrigin": "officeweb",
+      "turnCount": 1
+    },
+    {
+      "messageId": "a4",
+      "requestId": "q2",
+      "author": "user",
+      "text": "Add a section for hiring plans.",
+      "createdAt": "2025-12-07T09:34:00.000Z",
+      "messageType": "Chat",
+      "turnCount": 2
+    },
+    {
+      "messageId": "a5",
+      "requestId": "q2",
+      "author": "bot",
+      "text": "",
+      "createdAt": "2025-12-07T09:34:20.000Z",
+      "adaptiveCards": [
+        {
+          "type": "AdaptiveCard",
+          "version": "1.0",
+          "body": [{ "type": "TextBlock", "text": "Added: 5. Hiring plans, with open roles and target start dates.", "wrap": true }]
+        }
+      ],
+      "turnCount": 3
+    }
+  ]
+}
