@@ -38,6 +38,10 @@ export const SOURCE_LABELS: Readonly<Record<string, string>> = {
   'perplexity-web': 'Perplexity',
   'grok-web': 'Grok',
   'lechat-web': 'Le Chat',
+  'deepseek-web': 'DeepSeek',
+  'qwen-web': 'Qwen',
+  'kimi-web': 'Kimi',
+  'zai-web': 'Z.ai',
 };
 
 /** The source's own name, or the id when it has none — never a guess. */

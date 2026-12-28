@@ -1,6 +1,6 @@
 //! Account sync: conversations from a person's own chat accounts (ChatGPT,
-//! Claude, and unverified Perplexity, Grok and Le Chat) into the archive,
-//! without exports.
+//! Claude, and unverified Perplexity, Grok, Le Chat, DeepSeek, Qwen, Kimi and
+//! Z.ai) into the archive, without exports.
 //!
 //! The person signs in to the service in a small native window holding the
 //! platform's own web view ([`web`]). Sync then asks the same endpoints the
@@ -24,20 +24,24 @@
 pub mod chatgpt;
 pub mod claude;
 pub(crate) mod control;
+pub mod deepseek;
 pub mod engine;
 pub mod file_pass;
 pub mod files;
 pub mod grok;
 mod inventory;
+pub mod kimi;
 pub mod lechat;
 pub mod pacing;
 pub mod perplexity;
+pub mod qwen;
 pub mod runner;
 pub mod service;
 pub mod sink;
 pub mod state;
 pub mod status;
 pub mod web;
+pub mod zai;
 
 use std::time::Duration;
 
@@ -46,12 +50,16 @@ use service::Service;
 /// How often a connected service is read again.
 pub const PASS_INTERVAL: Duration = Duration::from_secs(30 * 60);
 
-static SERVICES: [&dyn Service; 5] = [
+static SERVICES: [&dyn Service; 9] = [
     &chatgpt::Chatgpt,
     &claude::Claude,
     &perplexity::Perplexity,
     &grok::Grok,
     &lechat::Lechat,
+    &deepseek::Deepseek,
+    &qwen::Qwen,
+    &kimi::Kimi,
+    &zai::Zai,
 ];
 
 /// Every service account sync can read, in the order the page lists them.
@@ -101,5 +109,23 @@ mod tests {
             assert!(is_account_source(info.file_source));
         }
         assert!(!is_account_source("claude-code"));
+    }
+
+    #[test]
+    fn services_not_checked_against_a_real_account_say_so() {
+        for id in ["chatgpt", "claude"] {
+            assert!(by_id(id).is_some_and(|s| s.info().verified), "{id}");
+        }
+        for id in [
+            "perplexity",
+            "grok",
+            "lechat",
+            "deepseek",
+            "qwen",
+            "kimi",
+            "zai",
+        ] {
+            assert!(by_id(id).is_some_and(|s| !s.info().verified), "{id}");
+        }
     }
 }

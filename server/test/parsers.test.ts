@@ -34,6 +34,10 @@ const cases = [
   ["perplexity-web", "2026-12", "conversation.json"],
   ["grok-web", "2026-12", "conversation.json"],
   ["lechat-web", "2026-12", "conversation.json"],
+  ["deepseek-web", "2026-12", "conversation.json"],
+  ["qwen-web", "2026-12", "conversation.json"],
+  ["kimi-web", "2026-12", "conversation.json"],
+  ["zai-web", "2026-12", "conversation.json"],
 ] as const;
 
 /**
@@ -80,10 +84,16 @@ const VERIFIED_AGAINST_THE_TOOL: Readonly<Record<string, string>> = {
   "chatgpt-web": "the export's conversation object, which open-source chatgpt.com exporters read from /backend-api/conversation",
   "claude-web": "chat_conversations body as open-source claude.ai exporters read it, with rendering_mode=messages content blocks",
   // Not captured from a live account either, and marked unverified in the
-  // desktop app until someone checks one.
+  // desktop app until someone checks one. Each shape is the one an
+  // open-source exporter reads, written down with its fixtures where the
+  // exporter has them.
   "perplexity-web": "rest/thread body as clappingmonkey/Deplexity and byteowlz/hstry read it, with schematized blocks",
   "grok-web": "response-node and load-responses bodies as jackwener/OpenCLI and kenn-io/agentsview read them",
   "lechat-web": "chat.byId and message.all tRPC results as L-a-r-t/chatgpt-to-notion and vkop007/mikacli read them",
+  "deepseek-web": "history_messages envelope and fragments from nikolaylosev/ai-chat-exporter docs and fixtures",
+  "qwen-web": "/api/v2/chats/<id> body and content_list phases from nikolaylosev/ai-chat-exporter docs and fixtures",
+  "kimi-web": "ListMessages messages and blocks from micooz/kimi-chat-exporter lib/model.js",
+  "zai-web": "Open WebUI's ChatResponse and history tree, which Z.ai proxies post to /api/v1/chats/new",
 };
 
 /**

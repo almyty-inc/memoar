@@ -214,6 +214,28 @@ function isLechatBatch(document: unknown): boolean {
   });
 }
 
+/** chat.deepseek.com's answer: `data.biz_data.chat_messages` inside its envelope. */
+function isDeepseekConversation(document: unknown): boolean {
+  const data = isRecord(document) && isRecord(document.data) ? document.data : null;
+  return !!data && isRecord(data.biz_data) && Array.isArray(data.biz_data.chat_messages);
+}
+
+/** Open WebUI's chat, which Qwen and Z.ai kept: `chat.history.messages`. */
+function hasHistory(document: unknown): boolean {
+  const chat = isRecord(document) && isRecord(document.chat) ? document.chat : null;
+  return !!chat && isRecord(chat.history) && isRecord(chat.history.messages);
+}
+
+/** Kimi's pages of `ListMessages` as the desktop app joins them. */
+function isKimiConversation(document: unknown): boolean {
+  return isRecord(document) && typeof document.chatId === "string" && Array.isArray(document.messages);
+}
+
+/** chat.qwen.ai's answer: the Open WebUI chat under `data`. */
+function isQwenConversation(document: unknown): boolean {
+  return isRecord(document) && hasHistory(document.data);
+}
+
 type Sniffer = (bytes: Uint8Array) => string | null;
 
 const lines = (test: (records: readonly JsonRecord[], bytes: Uint8Array) => boolean, version: string): Sniffer =>
@@ -235,6 +257,10 @@ const TEXT_SNIFFERS: Readonly<Record<string, Sniffer>> = {
   "perplexity-web": (bytes) => (isPerplexityThread(wholeJson(bytes)) ? "2026-12" : null),
   "grok-web": (bytes) => (isGrokConversation(wholeJson(bytes)) ? "2026-12" : null),
   "lechat-web": (bytes) => (isLechatBatch(wholeJson(bytes)) ? "2026-12" : null),
+  "deepseek-web": (bytes) => (isDeepseekConversation(wholeJson(bytes)) ? "2026-12" : null),
+  "qwen-web": (bytes) => (isQwenConversation(wholeJson(bytes)) ? "2026-12" : null),
+  "kimi-web": (bytes) => (isKimiConversation(wholeJson(bytes)) ? "2026-12" : null),
+  "zai-web": (bytes) => (hasHistory(wholeJson(bytes)) ? "2026-12" : null),
 };
 
 export class FormatDetector {

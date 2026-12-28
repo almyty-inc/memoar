@@ -31,7 +31,17 @@ const bytes = (value: unknown) => new Uint8Array(Buffer.from(JSON.stringify(valu
 
 describe("account sync parsers", () => {
   it("are neither machine connectors nor upload formats", () => {
-    expect(registry.accountFormats()).toEqual(["chatgpt-web", "claude-web", "grok-web", "lechat-web", "perplexity-web"]);
+    expect(registry.accountFormats()).toEqual([
+      "chatgpt-web",
+      "claude-web",
+      "deepseek-web",
+      "grok-web",
+      "kimi-web",
+      "lechat-web",
+      "perplexity-web",
+      "qwen-web",
+      "zai-web",
+    ]);
     for (const source of registry.accountFormats()) {
       expect(registry.connectors()).not.toContain(source);
       expect(registry.uploadFormats()).not.toContain(source);
@@ -44,6 +54,10 @@ describe("account sync parsers", () => {
     expect(sourceLabel("perplexity-web")).toBe("Perplexity");
     expect(sourceLabel("grok-web")).toBe("Grok");
     expect(sourceLabel("lechat-web")).toBe("Le Chat");
+    expect(sourceLabel("deepseek-web")).toBe("DeepSeek");
+    expect(sourceLabel("qwen-web")).toBe("Qwen");
+    expect(sourceLabel("kimi-web")).toBe("Kimi");
+    expect(sourceLabel("zai-web")).toBe("Z.ai");
   });
 
   it("read a chatgpt.com conversation the way the export parser reads it", () => {
@@ -147,6 +161,54 @@ describe("account sync parsers", () => {
     for (const source of ["perplexity-web", "grok-web", "lechat-web"]) {
       expect(detector.detect(source, input(source))).toEqual({ source, version: "2026-12" });
       expect(detector.detect(source, bytes({ shape: "changed" }))).toEqual({ source, version: "unknown" });
+    }
+  });
+
+  // DeepSeek, Qwen, Kimi and Z.ai: shapes from open-source exporters, not yet
+  // checked against a real account.
+  it.each([
+    ["deepseek-web", { code: 0, data: { biz_data: { chat_session: {} } } }, "no `data.biz_data.chat_messages`"],
+    ["qwen-web", { success: true, data: { chat: { messages: [] } } }, "no `data.chat.history.messages`"],
+    ["kimi-web", { chatId: "c", items: [] }, "no `messages`"],
+    ["zai-web", { id: "z", chat: { messages: [] } }, "no `chat.history.messages`"],
+  ])("keeps the bytes and names the change when %s changes shape", (source, body, said) => {
+    const raw = bytes(body);
+    const result = registry.parse({ source, version: "2026-12", raw, seed: seed(source) });
+    expect(result.kind).toBe("unknown");
+    if (result.kind !== "unknown") return;
+    expect(result.diagnostic).toContain(said);
+    expect(result.raw).toBe(raw);
+    expect(new FormatDetector().detect(source, raw)).toEqual({ source, version: "unknown" });
+    expect(new FormatDetector().detect(source, input(source))).toEqual({ source, version: "2026-12" });
+  });
+
+  it("reads DeepSeek's older flat messages and links a regenerated answer to the same question", () => {
+    const result = registry.parse({ source: "deepseek-web", version: "2026-12", raw: input("deepseek-web"), seed: seed("deepseek-web") });
+    expect(result.kind).toBe("parsed");
+    if (result.kind !== "parsed") return;
+    const turns = result.sessions[0]!.turns;
+    expect(turns.at(-1)!.blocks.map((block) => block.kind)).toEqual(["thinking", "text"]);
+    expect(turns.at(-1)!.parentId).toBe(turns.at(-2)!.parentId);
+  });
+
+  it("links a Kimi message past the empty system message to the root", () => {
+    const result = registry.parse({ source: "kimi-web", version: "2026-12", raw: input("kimi-web"), seed: seed("kimi-web") });
+    expect(result.kind).toBe("parsed");
+    if (result.kind !== "parsed") return;
+    const turns = result.sessions[0]!.turns;
+    expect(turns[0]!.parentId).toBeNull();
+    expect(turns.every((turn) => turn.parentId === null || turns.some((other) => other.id === turn.parentId))).toBe(true);
+  });
+
+  it("calls a DeepSeek, Qwen, Kimi or Z.ai conversation with no message empty", () => {
+    const empty: [string, unknown][] = [
+      ["deepseek-web", { code: 0, data: { biz_data: { chat_messages: [] } } }],
+      ["qwen-web", { success: true, data: { chat: { history: { messages: {} } } } }],
+      ["kimi-web", { chatId: "c", messages: [{ id: "s", role: "system" }] }],
+      ["zai-web", { id: "z", chat: { history: { messages: {} } } }],
+    ];
+    for (const [source, body] of empty) {
+      expect(registry.parse({ source, version: "2026-12", raw: bytes(body), seed: seed(source) }).kind).toBe("empty");
     }
   });
 });

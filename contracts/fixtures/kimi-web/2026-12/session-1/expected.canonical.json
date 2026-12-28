@@ -1,0 +1,158 @@
+{
+  "id": "0191cafe-0000-7000-8000-000000000705",
+  "source": {
+    "vendor": "moonshot",
+    "tool": "kimi-web",
+    "version": "2026-12",
+    "machineId": "0191cafe-0000-7000-8000-000000000001",
+    "nativeSessionId": "d1a2b3c4-5e6f-4a7b-8c9d-0e1f2a3b4c01"
+  },
+  "workspace": {
+    "path": "/memoar/no-workspace"
+  },
+  "createdAt": "2025-12-05T08:00:05.000Z",
+  "updatedAt": "2025-12-05T08:01:20.000Z",
+  "title": "Kimi conversation",
+  "tokenTotals": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0
+  },
+  "provenance": [
+    {
+      "kind": "native",
+      "sourceId": "kimi-web:2026-12:1",
+      "capturedAt": "2026-12-01T09:00:00.000Z",
+      "parserVersion": "0.1.0",
+      "details": {
+        "fixture": true
+      }
+    }
+  ],
+  "visibility": {
+    "scope": "private",
+    "ownerId": "0191cafe-0000-7000-8000-000000000002"
+  },
+  "models": [],
+  "turns": [
+    {
+      "id": "6ecb9f49-ae91-5731-948c-ddf67d557cc3",
+      "ordinal": 0,
+      "parentId": null,
+      "role": "user",
+      "createdAt": "2025-12-05T08:00:05.000Z",
+      "blocks": [
+        {
+          "id": "0191cafe-0000-7000-8000-000002000706",
+          "kind": "text",
+          "text": "Explain why parser fixtures must be synthetic, using the attached notes."
+        },
+        {
+          "id": "0191cafe-0000-7000-8000-000002000707",
+          "kind": "attachment",
+          "name": "fixture-notes.pdf",
+          "mimeType": "application/pdf",
+          "artifactRef": "kimi-file-0001",
+          "data": {
+            "id": "kimi-file-0001",
+            "meta": {
+              "name": "fixture-notes.pdf",
+              "contentType": "application/pdf",
+              "sizeBytes": "2048"
+            },
+            "status": "FILE_STATUS_PARSED"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ae191696-4e2d-58d0-b51e-a732a1cd8705",
+      "ordinal": 1,
+      "parentId": "6ecb9f49-ae91-5731-948c-ddf67d557cc3",
+      "role": "assistant",
+      "createdAt": "2025-12-05T08:00:30.000Z",
+      "blocks": [
+        {
+          "id": "0191cafe-0000-7000-8000-000002000708",
+          "kind": "thinking",
+          "text": "Fixtures are committed to the repository, so they must never hold personal data."
+        },
+        {
+          "id": "0191cafe-0000-7000-8000-000002000709",
+          "kind": "tool_result",
+          "name": "search",
+          "text": "Synthetic data for tests\nhttps://example.invalid/synthetic-data\nInvented records keep a test corpus free of personal data.",
+          "data": {
+            "keywords": [
+              "synthetic test data"
+            ],
+            "webPages": [
+              {
+                "title": "Synthetic data for tests",
+                "url": "https://example.invalid/synthetic-data",
+                "siteName": "Example",
+                "snippet": "Invented records keep a test corpus free of personal data."
+              }
+            ]
+          }
+        },
+        {
+          "id": "0191cafe-0000-7000-8000-00000200070a",
+          "kind": "text",
+          "text": "Fixtures live in the repository, so every value in them is invented and none is personal."
+        }
+      ],
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    },
+    {
+      "id": "2b5f55ca-880b-5d10-b47f-6763932ef16d",
+      "ordinal": 2,
+      "parentId": "ae191696-4e2d-58d0-b51e-a732a1cd8705",
+      "role": "user",
+      "createdAt": "2025-12-05T08:01:00.000Z",
+      "blocks": [
+        {
+          "id": "0191cafe-0000-7000-8000-00000200070b",
+          "kind": "text",
+          "text": "Count the rules in the notes with a tool."
+        }
+      ]
+    },
+    {
+      "id": "354fab53-60ec-5f52-bba9-c418bf6c6850",
+      "ordinal": 3,
+      "parentId": "2b5f55ca-880b-5d10-b47f-6763932ef16d",
+      "role": "assistant",
+      "createdAt": "2025-12-05T08:01:20.000Z",
+      "blocks": [
+        {
+          "id": "0191cafe-0000-7000-8000-00000200070c",
+          "kind": "tool_result",
+          "name": "tool",
+          "text": "The notes list four rules for fixtures.",
+          "data": {
+            "contents": [
+              {
+                "text": "The notes list four rules for fixtures."
+              }
+            ],
+            "contentCount": 1
+          }
+        },
+        {
+          "id": "0191cafe-0000-7000-8000-00000200070d",
+          "kind": "text",
+          "text": "The notes hold four rules."
+        }
+      ],
+      "tokens": {
+        "input": 0,
+        "output": 0
+      }
+    }
+  ]
+}

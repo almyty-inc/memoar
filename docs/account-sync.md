@@ -2,7 +2,7 @@
 
 Account sync brings conversations from a person's own chat accounts into memoar without exports. It runs in the desktop app. ChatGPT (chatgpt.com) and Claude (claude.ai) are supported.
 
-Perplexity (perplexity.ai threads), Grok (grok.com) and Le Chat (chat.mistral.ai) are also listed, marked unverified. Their endpoints come from open-source exporters, cited in each adapter, and were not checked against a real account. The page says so under each one. Set `verified: true` in a service's `ServiceInfo` once a real account has synced through it. Only Grok fetches attachment files, from `assets.grok.com`. The CLI names them `perplexity`, `grok` and `lechat`.
+Perplexity (perplexity.ai threads), Grok (grok.com), Le Chat (chat.mistral.ai), DeepSeek (chat.deepseek.com), Qwen (chat.qwen.ai), Kimi (www.kimi.com) and Z.ai (chat.z.ai) are also listed, marked unverified. Their endpoints come from open-source exporters, cited in each adapter, and were not checked against a real account. The page says so under each one. Each stays opt-in like the others. Set `verified: true` in a service's `ServiceInfo` once a real account has synced through it. Grok fetches attachment files from `assets.grok.com`. Qwen and Kimi files are downloaded where their file host lets the web view read them. DeepSeek files are not downloaded: their host sends no CORS headers. The CLI names them `perplexity`, `grok`, `lechat`, `deepseek`, `qwen`, `kimi` and `zai`. MiniMax is not implemented: its web API signs every request with headers the page computes.
 
 ## From the terminal
 
@@ -64,7 +64,7 @@ You can connect, pause or disconnect each service separately.
 | Status line | `account_sync/status.rs` |
 | Web views per platform | `account_sync/web/{macos,macos_window,windows,windows_view,linux}.rs`, `script.rs` |
 | The page | `src/ui/chat_accounts.rs`, state in `account_sync/control.rs` |
-| Server parsers | `server/libs/parsers/src/{chatgpt-web,claude-web,claude-web-content,perplexity-web,grok-web,lechat-web}.ts` |
+| Server parsers | `server/libs/parsers/src/{chatgpt-web,claude-web,claude-web-content,perplexity-web,grok-web,lechat-web,deepseek-web,qwen-web,kimi-web,zai-web}.ts`, shared parts in `web-session.ts` and `open-webui-history.ts` |
 | Unverified services' passes against a fake transport | `account_sync/web_services_tests.rs` |
 
 `cargo run --example web_probe` drives the platform's web view against a local stand-in site: page load, cookies, header scripts, statuses, `Retry-After` and the sign-in window. It never contacts a real service.
@@ -96,6 +96,5 @@ Ranked for work and coding use first. Feasibility is from public information. No
 | Gemini (gemini.google.com) | Yes | `batchexecute` RPCs (`MaZiqc` to list chats, `hNvQHb` to read one) posted with the page's `SNlM0e` token | Answers are positional arrays inside a JSON string, not named fields. Needs the full app page loaded, a request body built in the page (the token is in the page), and a parser for positional data that will break silently when Google reorders it. Google may refuse sign-in in an embedded web view. Not implemented. |
 | Microsoft 365 Copilot Chat (m365.cloud.microsoft) | Yes, kept in the user's Exchange mailbox | The web app reads history from Microsoft's substrate services with MSAL tokens it keeps in page storage. A header script could read the right token. The endpoints are undocumented. | The documented route, Microsoft Graph's Copilot interaction export, needs admin consent for an application permission, so it is for an organization's admin, not a person. Conditional access may require a compliant device, which a WKWebView or WebView2 sign-in does not satisfy where policy demands it. High priority, needs a session to find the endpoints. |
 | Microsoft Copilot (copilot.microsoft.com) | Yes | Conversation list and messages over the site's own API with the page's token | Consumer. Endpoints undocumented. |
-| DeepSeek | Yes | `api/v0/chat_session/fetch_page` and `api/v0/chat/history_messages`, bearer token from page storage | |
 | Meta AI (meta.ai) | Yes | GraphQL with the page's tokens | Consumer, below work tools. |
 | Meta Muse (muse.ai) | Unknown | Not checked: whether its web app lists past conversations needs a signed-in US account. Chats held only in WhatsApp are out of scope. | Consumer, US only. |

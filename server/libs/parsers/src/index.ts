@@ -10,15 +10,19 @@ import { CodexRolloutV1Parser } from "./codex.js";
 import { CopilotV1Parser } from "./copilot.js";
 import { CrushV1Parser } from "./crush.js";
 import { CursorV3Parser } from "./cursor.js";
+import { DeepseekWebParser } from "./deepseek-web.js";
 import { GooseV1Parser } from "./goose.js";
 import { GrokWebParser } from "./grok-web.js";
 import { KiloParser } from "./kilo.js";
+import { KimiWebParser } from "./kimi-web.js";
 import { LechatWebParser } from "./lechat-web.js";
 import { OpencodeV1Parser } from "./opencode.js";
 import { PerplexityWebParser } from "./perplexity-web.js";
+import { QwenWebParser } from "./qwen-web.js";
 import { withTokenTotals } from "./tokens.js";
 import { isLineParser, type JsonLinesSessionBuilder, type ParseRequest, type ParseResult, type SessionSeed, type VersionedParser } from "./types.js";
 import { ZedV1Parser } from "./zed.js";
+import { ZaiWebParser } from "./zai-web.js";
 
 export * from "./types.js";
 export { isSqliteBytes } from "./sqlite.js";
@@ -38,7 +42,17 @@ const UPLOAD_FORMATS = new Set(["canonical-bundle", "cass-export", "chatgpt-expo
  * service (account sync). Not a store on the machine, and not a file a person
  * uploads either.
  */
-const ACCOUNT_FORMATS = new Set(["chatgpt-web", "claude-web", "perplexity-web", "grok-web", "lechat-web"]);
+const ACCOUNT_FORMATS = new Set([
+  "chatgpt-web",
+  "claude-web",
+  "perplexity-web",
+  "grok-web",
+  "lechat-web",
+  "deepseek-web",
+  "qwen-web",
+  "kimi-web",
+  "zai-web",
+]);
 
 function noParser(source: string, version: string, raw: Uint8Array): ParseResult {
   return { kind: "unknown", diagnostic: `No parser for ${source}@${version}. Raw bytes were preserved.`, raw };
@@ -78,6 +92,10 @@ export class ParserRegistry {
     new PerplexityWebParser(),
     new GrokWebParser(),
     new LechatWebParser(),
+    new DeepseekWebParser(),
+    new QwenWebParser(),
+    new KimiWebParser(),
+    new ZaiWebParser(),
     new OpencodeV1Parser(),
     new CopilotV1Parser(),
     // Roo keeps the Cline task format. Kilo writes it too, and opencode's

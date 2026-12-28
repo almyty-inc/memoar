@@ -226,6 +226,38 @@
       "expected": "contracts/fixtures/lechat-web/2026-12/session-1/expected.canonical.json"
     },
     {
+      "source": "deepseek-web",
+      "version": "2026-12",
+      "fixture": "session-1",
+      "input": "contracts/fixtures/deepseek-web/2026-12/session-1/input/conversation.json",
+      "inputSha256": "1919b478b77c798781d649b457f3504d3b965df7dddf54e8958dcab8bbdc770d",
+      "expected": "contracts/fixtures/deepseek-web/2026-12/session-1/expected.canonical.json"
+    },
+    {
+      "source": "qwen-web",
+      "version": "2026-12",
+      "fixture": "session-1",
+      "input": "contracts/fixtures/qwen-web/2026-12/session-1/input/conversation.json",
+      "inputSha256": "abc2614faa72d7ca7b540a4dc60af7fc62e7e3a3a95fc0d97e2df2dbb5de7a86",
+      "expected": "contracts/fixtures/qwen-web/2026-12/session-1/expected.canonical.json"
+    },
+    {
+      "source": "kimi-web",
+      "version": "2026-12",
+      "fixture": "session-1",
+      "input": "contracts/fixtures/kimi-web/2026-12/session-1/input/conversation.json",
+      "inputSha256": "17cbd99ac1157398d16b01f5d0b7fa6483c432b4601a23cf4edee1cf26050292",
+      "expected": "contracts/fixtures/kimi-web/2026-12/session-1/expected.canonical.json"
+    },
+    {
+      "source": "zai-web",
+      "version": "2026-12",
+      "fixture": "session-1",
+      "input": "contracts/fixtures/zai-web/2026-12/session-1/input/conversation.json",
+      "inputSha256": "68ee52cc8fd3d7f228567be4f448bd024fd4279b543376d4a9b8b0f7360ad5ee",
+      "expected": "contracts/fixtures/zai-web/2026-12/session-1/expected.canonical.json"
+    },
+    {
       "source": "claude-code",
       "version": "v1",
       "fixture": "rich-1",

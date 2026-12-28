@@ -33,19 +33,34 @@ pub enum ChatCommand {
 pub enum Provider {
     Chatgpt,
     Claude,
+    /// Not yet checked against a real account.
     Perplexity,
+    /// Not yet checked against a real account.
     Grok,
+    /// Le Chat. Not yet checked against a real account.
     Lechat,
+    /// Not yet checked against a real account.
+    Deepseek,
+    /// Not yet checked against a real account.
+    Qwen,
+    /// Not yet checked against a real account.
+    Kimi,
+    /// Z.ai. Not yet checked against a real account.
+    Zai,
 }
 
 impl Provider {
-    /// Every provider, in the order status lists them.
-    pub const ALL: [Self; 5] = [
+    /// Every provider, in the order Desktop lists them.
+    pub const ALL: [Self; 9] = [
         Self::Chatgpt,
         Self::Claude,
         Self::Perplexity,
         Self::Grok,
         Self::Lechat,
+        Self::Deepseek,
+        Self::Qwen,
+        Self::Kimi,
+        Self::Zai,
     ];
 
     #[must_use]
@@ -56,6 +71,10 @@ impl Provider {
             Self::Perplexity => "perplexity",
             Self::Grok => "grok",
             Self::Lechat => "lechat",
+            Self::Deepseek => "deepseek",
+            Self::Qwen => "qwen",
+            Self::Kimi => "kimi",
+            Self::Zai => "zai",
         }
     }
 }

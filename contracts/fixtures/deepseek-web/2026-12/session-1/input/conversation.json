@@ -1,0 +1,146 @@
+{
+  "code": 0,
+  "msg": "",
+  "data": {
+    "biz_code": 0,
+    "biz_msg": "",
+    "biz_data": {
+      "chat_session": {
+        "id": "5d0c4b3a-2e1f-4a09-8b7c-6d5e4f3a2b01",
+        "seq_id": 100001,
+        "agent": "chat",
+        "character": null,
+        "title": "Golden file review",
+        "title_type": "SYSTEM",
+        "version": 5,
+        "current_message_id": 4,
+        "pinned": false,
+        "model_type": "default",
+        "is_empty": false,
+        "inserted_at": 1764921600.125,
+        "updated_at": 1764921780.5
+      },
+      "chat_messages": [
+        {
+          "message_id": 1,
+          "parent_id": null,
+          "model": "",
+          "role": "USER",
+          "thinking_enabled": false,
+          "ban_edit": false,
+          "ban_regenerate": false,
+          "status": "FINISHED",
+          "accumulated_token_usage": 0,
+          "inserted_at": 1764921600.25,
+          "search_enabled": true,
+          "feedback": null,
+          "incomplete_message": null,
+          "fragments": [
+            {
+              "id": 1,
+              "type": "FILE",
+              "files": [
+                {
+                  "id": "file-0a1b2c3d-0000-4000-8000-000000000001",
+                  "status": "SUCCESS",
+                  "file_name": "fixture-notes.txt",
+                  "file_size": 120,
+                  "is_image": false,
+                  "model_kind": "VISION",
+                  "signed_path": "/file?file_id=file-0a1b2c3d-0000-4000-8000-000000000001&state=synthetic-signature",
+                  "inserted_at": 1764921599.5,
+                  "updated_at": 1764921599.5
+                }
+              ]
+            },
+            {
+              "id": 2,
+              "type": "REQUEST",
+              "content": "Review the attached notes and tell me what a golden file should hold."
+            }
+          ]
+        },
+        {
+          "message_id": 2,
+          "parent_id": 1,
+          "model": "",
+          "role": "ASSISTANT",
+          "thinking_enabled": true,
+          "status": "FINISHED",
+          "accumulated_token_usage": 412,
+          "inserted_at": 1764921630.75,
+          "search_enabled": true,
+          "fragments": [
+            {
+              "id": 3,
+              "type": "THINK",
+              "content": "The notes describe synthetic fixtures. A golden file is the expected output for one input.",
+              "elapsed_secs": 2.4,
+              "references": [],
+              "stage_id": 1
+            },
+            {
+              "id": 4,
+              "type": "SEARCH",
+              "status": "FINISHED",
+              "queries": ["golden file testing practice"],
+              "results": [
+                {
+                  "url": "https://example.invalid/golden-files",
+                  "title": "Golden files in parser tests",
+                  "snippet": "Keep the expected output beside the input and review every change to it.",
+                  "cite_index": 1,
+                  "site_name": "Example notes",
+                  "published_at": 1764000000
+                }
+              ]
+            },
+            {
+              "id": 5,
+              "type": "RESPONSE",
+              "content": "A golden file holds the exact output a parser should produce for one synthetic input [citation:1].",
+              "references": [],
+              "stage_id": 1
+            }
+          ]
+        },
+        {
+          "message_id": 3,
+          "parent_id": 2,
+          "model": "",
+          "role": "USER",
+          "status": "FINISHED",
+          "inserted_at": 1764921700.0,
+          "fragments": [
+            { "id": 6, "type": "REQUEST", "content": "Should the expected output ever be edited by hand?" }
+          ]
+        },
+        {
+          "message_id": 4,
+          "parent_id": 3,
+          "model": "",
+          "role": "ASSISTANT",
+          "status": "FINISHED",
+          "inserted_at": 1764921720.0,
+          "fragments": [
+            { "id": 7, "type": "RESPONSE", "content": "No. Regenerate it from the parser, then review the diff before you commit it." },
+            { "id": 8, "type": "TIP", "content": "This answer was written for a synthetic fixture.", "style": "INFO", "hide_on_wip": false }
+          ]
+        },
+        {
+          "message_id": 5,
+          "parent_id": 3,
+          "model": "",
+          "role": "ASSISTANT",
+          "status": "FINISHED",
+          "inserted_at": 1764921780.0,
+          "content": "A regenerated answer in the older flat shape: regenerate, never edit.",
+          "thinking_content": "The older shape keeps its reasoning beside the content.",
+          "fragments": []
+        }
+      ],
+      "cache_control": "REPLACE",
+      "cache_reset_at": 1764925200
+    }
+  }
+}

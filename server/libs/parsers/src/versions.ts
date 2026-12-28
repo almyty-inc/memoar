@@ -55,6 +55,10 @@ export const PARSER_VERSIONS: Readonly<Record<string, string>> = {
   "perplexity-web": "perplexity-web:2026-12:0.1.0",
   "grok-web": "grok-web:2026-12:0.1.0",
   "lechat-web": "lechat-web:2026-12:0.1.0",
+  "deepseek-web": "deepseek-web:2026-12:0.1.0",
+  "qwen-web": "qwen-web:2026-12:0.1.0",
+  "kimi-web": "kimi-web:2026-12:0.1.0",
+  "zai-web": "zai-web:2026-12:0.1.0",
 };
 
 export function parserVersion(source: string): string {

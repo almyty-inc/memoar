@@ -39,7 +39,7 @@ pub enum Command {
     Logout(LogoutArgs),
     /// Show this computer's configuration, queue, and detected sources. Offline.
     Status,
-    /// Connect and sync ChatGPT, Claude, Perplexity, Grok or Le Chat using Memoar Desktop's local browser profile.
+    /// Connect and sync chat accounts (ChatGPT, Claude, Perplexity, Grok, Le Chat, DeepSeek, Qwen, Kimi, Z.ai) using Memoar Desktop's local browser profile.
     Chats {
         #[command(subcommand)]
         command: crate::chats::ChatCommand,
