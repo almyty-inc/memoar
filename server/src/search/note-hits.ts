@@ -1,5 +1,6 @@
 import type { AnnotationStore, SessionHeader, SessionStore, TenantContext } from "../archive-store.js";
 import { excerptAround, words, type SearchCandidate, type SearchFilters } from "./backends.js";
+import { workspaceMatches } from "../store/context.js";
 
 /** What a search row says when a note on the session matched. */
 export interface NoteHit {
@@ -19,7 +20,7 @@ export type NoteSearchStore = Pick<AnnotationStore, "searchNotes" | "noteCounts"
 
 function withinFilters(session: SessionHeader, filters: SearchFilters): boolean {
   if (filters.agent && session.source.tool !== filters.agent) return false;
-  if (filters.workspace && !session.workspace.path.toLocaleLowerCase("en-US").includes(filters.workspace.toLocaleLowerCase("en-US"))) return false;
+  if (filters.workspace && !workspaceMatches(session.workspace.path, [filters.workspace])) return false;
   if (filters.from && new Date(session.updatedAt) < filters.from) return false;
   return !(filters.to && new Date(session.updatedAt) > filters.to);
 }

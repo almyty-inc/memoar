@@ -1,7 +1,7 @@
 import { PotionEmbeddingProvider } from "./potion.js";
 import { DataSource } from "typeorm";
 import type { SessionStore, TenantContext } from "../archive-store.js";
-import { likePattern } from "../store/postgres/runner.js";
+import { likePattern, workspaceMatchSql } from "../store/postgres/runner.js";
 import { teamVisibilitySql } from "../store/team-visibility.js";
 import { excerptAround, GUARDIAN_REVIEW_EXCLUSION_SQL, words, type SearchCandidate, type SearchFilters } from "./backends.js";
 
@@ -107,7 +107,7 @@ export class PostgresVectorSearchProvider implements SemanticSearchProvider {
       const values: unknown[] = [context.tenantId, `[${vector.join(",")}]`];
       const conditions = ["\"tenantId\" = $1", "embedding IS NOT NULL", GUARDIAN_REVIEW_EXCLUSION_SQL];
       if (filters.agent) { values.push(filters.agent); conditions.push(`source ->> 'tool' = $${values.length}`); }
-      if (filters.workspace) { values.push(likePattern(filters.workspace)); conditions.push(`workspace ->> 'path' ILIKE $${values.length}`); }
+      if (filters.workspace) { values.push(likePattern(filters.workspace)); conditions.push(workspaceMatchSql("workspace ->> 'path'", `$${values.length}`, [filters.workspace])); }
       if (filters.from) { values.push(filters.from); conditions.push(`"capturedUpdatedAt" >= $${values.length}`); }
       if (filters.to) { values.push(filters.to); conditions.push(`"capturedUpdatedAt" <= $${values.length}`); }
       if (filters.teamId) { values.push(filters.teamId); conditions.push(teamVisibilitySql(values.length)); }

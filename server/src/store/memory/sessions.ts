@@ -9,7 +9,7 @@ import { copy, key, type MemoryTables } from "./tables.js";
 import { headerOf } from "../session-header.js";
 import type { LineageRow } from "../lineage.js";
 import { digestTurn, statsFromDigests, type SessionStats } from "../session-stats.js";
-import { workspaceTerms } from "../context.js";
+import { workspaceMatches, workspaceTerms } from "../context.js";
 
 export class MemorySessionStore implements SessionStore {
   constructor(private readonly tables: MemoryTables) {}
@@ -85,12 +85,12 @@ export class MemorySessionStore implements SessionStore {
   async listSessions(context: TenantContext, filter: SessionFilter): Promise<SessionPage> {
     const cursor = filter.cursor ? Buffer.from(filter.cursor, "base64url").toString("utf8") : null;
     // Any of the terms, each a case-insensitive substring, as ILIKE '%term%' reads in Postgres.
-    const workspaces = workspaceTerms(filter).map((term) => term.toLowerCase());
+    const workspaces = workspaceTerms(filter);
     const items = [...this.tables.sessions.entries()]
       .filter(([entryKey]) => entryKey.startsWith(`${context.tenantId}:`))
       .map(([, session]) => session)
       .filter((session) => !filter.agent || session.source.tool === filter.agent)
-      .filter((session) => workspaces.length === 0 || workspaces.some((term) => session.workspace.path.toLowerCase().includes(term)))
+      .filter((session) => workspaces.length === 0 || workspaceMatches(session.workspace.path, workspaces))
       .filter((session) => !filter.machineId || session.source.machineId === filter.machineId)
       .filter((session) => !filter.model || session.models.includes(filter.model))
       .filter((session) => !filter.from || new Date(session.updatedAt) >= filter.from)

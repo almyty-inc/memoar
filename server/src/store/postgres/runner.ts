@@ -6,6 +6,21 @@ export function likePattern(query: string): string {
   return `%${query.replace(/[\\%_]/gu, (character) => `\\${character}`)}%`;
 }
 
+/**
+ * The paths a session gets when it has no project: web chats and imports.
+ * A workspace filter matches part of a path, so "memoar" matched every web
+ * chat through "/memoar/no-workspace". They match only a filter that names
+ * them, one starting with "/memoar/".
+ */
+const PLACEHOLDER_WORKSPACES = "('/memoar/no-workspace', '/memoar/imports')";
+
+/** The condition that a workspace path matches the filter terms at the given parameter. */
+export function workspaceMatchSql(column: string, parameter: string, terms: readonly string[]): string {
+  const match = `${column} ILIKE ${parameter}`;
+  if (terms.some((term) => term.toLowerCase().startsWith("/memoar/"))) return match;
+  return `(${match} AND ${column} NOT IN ${PLACEHOLDER_WORKSPACES})`;
+}
+
 export class TenantScope {
   static apply<T extends ObjectLiteral>(
     query: SelectQueryBuilder<T>,

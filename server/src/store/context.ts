@@ -68,6 +68,19 @@ export function workspaceTerms(filter: Pick<SessionFilter, "workspace">): string
   return terms.filter((term) => term !== "");
 }
 
+const PLACEHOLDER_WORKSPACES = new Set(["/memoar/no-workspace", "/memoar/imports"]);
+
+/**
+ * Whether a workspace path matches any of the filter terms, each a
+ * case-insensitive substring. The paths of sessions without a project match
+ * only a term starting with "/memoar/", as `workspaceMatchSql` reads in Postgres.
+ */
+export function workspaceMatches(path: string, terms: readonly string[]): boolean {
+  const lowered = terms.map((term) => term.toLowerCase());
+  if (PLACEHOLDER_WORKSPACES.has(path) && !lowered.some((term) => term.startsWith("/memoar/"))) return false;
+  return lowered.some((term) => path.toLowerCase().includes(term));
+}
+
 export interface SessionPage {
   items: ArchivedSession[];
   /** How many sessions match the filter, not how many this page holds. */
