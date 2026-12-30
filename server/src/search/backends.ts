@@ -100,6 +100,12 @@ export class DeterministicLexicalBackend implements SearchBackend {
 const CANDIDATE_FACTOR = 8;
 const MINIMUM_CANDIDATES = 200;
 /**
+ * The most matches whose document is ranked. Ranking decompresses each
+ * matching document, about four milliseconds apiece for a long session, so a
+ * one-word query matching a thousand sessions took four seconds to rank.
+ */
+const RANKED_MATCHES = 200;
+/**
  * How much of a search document the excerpt reads, starting a little before
  * the first literal hit. ts_headline parses all the text it is given, and a
  * long session's document runs to almost a megabyte: on dev, excerpts from
@@ -153,7 +159,7 @@ export class PostgresFtsBackend implements SearchBackend {
     const rows = await this.dataSource.transaction(async (manager): Promise<{ id: string; score: string; highlight: string }[]> => {
       await manager.query("SELECT set_config('memoar.tenant_id', $1, true)", [context.tenantId]);
       const values: unknown[] = [context.tenantId, query];
-      const conditions = ["\"tenantId\" = $1", "(\"searchVector\" @@ websearch_to_tsquery('english', $2) OR title % $2)", GUARDIAN_REVIEW_EXCLUSION_SQL];
+      const conditions = ["\"tenantId\" = $1", GUARDIAN_REVIEW_EXCLUSION_SQL];
       if (filters.agent) { values.push(filters.agent); conditions.push(`source ->> 'tool' = $${values.length}`); }
       if (filters.workspace) { values.push(likePattern(filters.workspace)); conditions.push(`workspace ->> 'path' ILIKE $${values.length}`); }
       if (filters.from) { values.push(filters.from); conditions.push(`\"capturedUpdatedAt\" >= $${values.length}`); }
@@ -172,17 +178,32 @@ export class PostgresFtsBackend implements SearchBackend {
       const candidateLimitIndex = values.length;
       values.push(limit);
       const pageLimitIndex = values.length;
+      values.push(RANKED_MATCHES);
+      const rankedIndex = values.length;
       // The literal words find where the excerpt window starts. A stemmed hit
       // with no literal match ("migrating" for "migration") falls back to the
       // start of the document, which is where ts_headline would look first.
+      // Pushed last: the excerpt query below names it as the last parameter.
       values.push([...new Set(words(query))]);
+      // The document match and the title match are separate branches, so the
+      // full-text branch can use its GIN index: an OR with the trigram test
+      // made Postgres scan and decompress every search document instead, about
+      // nine seconds on a 4,000-session archive. Ranking still has to read each
+      // matching document, so only the most recent matches are ranked.
       const raw: unknown = await manager.query(`
-        WITH candidates AS (
-          SELECT id, title, "capturedUpdatedAt",
-            ts_rank_cd("searchVector", websearch_to_tsquery('english', $2)) AS rank
-          FROM sessions
-          WHERE ${conditions.join(" AND ")}
-          ORDER BY rank DESC, "capturedUpdatedAt" DESC, id ASC
+        WITH matched AS (
+          SELECT id, "capturedUpdatedAt" FROM sessions
+           WHERE ${conditions.join(" AND ")} AND "searchVector" @@ websearch_to_tsquery('english', $2)
+          UNION
+          SELECT id, "capturedUpdatedAt" FROM sessions
+           WHERE ${conditions.join(" AND ")} AND title % $2
+        ), recent AS (
+          SELECT id FROM matched ORDER BY "capturedUpdatedAt" DESC, id ASC LIMIT $${rankedIndex}
+        ), candidates AS (
+          SELECT s.id, s.title, s."capturedUpdatedAt",
+            ts_rank_cd(s."searchVector", websearch_to_tsquery('english', $2)) AS rank
+          FROM recent JOIN sessions s ON s.id = recent.id AND s."tenantId" = $1
+          ORDER BY rank DESC, s."capturedUpdatedAt" DESC, s.id ASC
           LIMIT $${candidateLimitIndex}
         ), page AS (
           SELECT id, "capturedUpdatedAt", rank + similarity(title, $2) AS score
