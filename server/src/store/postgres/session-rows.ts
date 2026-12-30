@@ -1,6 +1,7 @@
 import type { EntityManager, EntitySchema, ObjectLiteral } from "typeorm";
 import { ContentBlockEntity, TurnEntity, type ContentBlockRow, type TurnRow } from "../../entities.js";
 import type { ArchivedSession } from "../context.js";
+import { headerOf } from "../session-header.js";
 
 /**
  * Bind parameters per insert statement.
@@ -126,4 +127,20 @@ async function insertInBatches<T extends ObjectLiteral>(manager: EntityManager, 
       .updateEntity(false)
       .execute();
   }
+}
+/**
+ * Stores the numbers a list row shows, computed from the session the save
+ * already holds. The list then reads one row per session instead of counting
+ * every turn and scanning every block on each request.
+ */
+export async function storeListStats(manager: EntityManager, tenantId: string, session: ArchivedSession): Promise<void> {
+  const header = headerOf(session);
+  await manager.query(
+    `INSERT INTO session_list_stats ("sessionId", "tenantId", "turnCount", "firstTurnAt", "lastTurnAt", "activeSeconds", "compactions")
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
+     ON CONFLICT ("sessionId") DO UPDATE SET "tenantId" = EXCLUDED."tenantId", "turnCount" = EXCLUDED."turnCount",
+       "firstTurnAt" = EXCLUDED."firstTurnAt", "lastTurnAt" = EXCLUDED."lastTurnAt",
+       "activeSeconds" = EXCLUDED."activeSeconds", "compactions" = EXCLUDED."compactions"`,
+    [session.id, tenantId, header.turnCount, header.firstTurnAt, header.lastTurnAt, header.activeSeconds, header.compactions],
+  );
 }

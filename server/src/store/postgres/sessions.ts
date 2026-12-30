@@ -10,9 +10,9 @@ import { scopeCollidingIds, separateRepeatedIds } from "../turn-identity.js";
 import { assembleSession } from "./assemble.js";
 import { rowIdsHeldElsewhere, rowIdsStoredHere } from "./row-ids.js";
 import { boundedSearchDocument } from "./search-document.js";
-import { insertSessionRows } from "./session-rows.js";
+import { insertSessionRows, storeListStats } from "./session-rows.js";
 import type { LineageRow } from "../lineage.js";
-import { sessionFacets, sessionHeaders, sessionLineageRows, sessionRowPage } from "./session-list.js";
+import { sessionFacets, sessionHeaders, sessionLineageRows, sessionListRows, sessionRowPage } from "./session-list.js";
 import type { SessionStats } from "../session-stats.js";
 import { sessionStats } from "./session-stats.js";
 import { TenantRunner } from "./runner.js";
@@ -85,6 +85,7 @@ export class PostgresSessionStore implements SessionStore {
         ext: session.ext ?? null,
       }));
       await insertSessionRows(manager, context.tenantId, session);
+      await storeListStats(manager, context.tenantId, session);
     });
   }
 
@@ -268,7 +269,7 @@ export class PostgresSessionStore implements SessionStore {
   async getSessionHeaders(context: TenantContext, sessionIds: readonly string[]): Promise<SessionHeader[]> {
     if (sessionIds.length === 0) return [];
     return this.runner.inTenant(context, async (manager) => {
-      const rows = await manager.getRepository(SessionEntity).find({ where: { tenantId: context.tenantId, id: In([...new Set(sessionIds)]) } });
+      const rows = await sessionListRows(manager, context, sessionIds);
       const byId = new Map((await sessionHeaders(manager, context, rows)).map((header) => [header.id, header]));
       // The caller's ranking order, without ids that no longer exist.
       return sessionIds.map((id) => byId.get(id)).filter((header): header is SessionHeader => header !== undefined);

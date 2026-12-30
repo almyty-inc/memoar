@@ -12,9 +12,20 @@ export interface SessionRowPage {
   nextCursor: string | null;
 }
 
+/**
+ * The columns a list row is built from. The search document, its vector and
+ * the embedding run to megabytes for a long session and a list never shows
+ * them, so a page of thirty such sessions no longer reads and parses them.
+ */
+const LIST_COLUMNS = [
+  "id", "tenantId", "source", "workspace", "capturedCreatedAt", "capturedUpdatedAt", "title", "summary",
+  "models", "tokenTotals", "provenance", "visibility", "ext", "redactionStatus", "createdAt", "updatedAt",
+].map((column) => `session.${column}`);
+
 /** One page of session rows in list order, with the total the filter matches. */
 export async function sessionRowPage(manager: EntityManager, context: TenantContext, filter: SessionFilter): Promise<SessionRowPage> {
   const query = TenantScope.apply(manager.getRepository(SessionEntity).createQueryBuilder("session"), "session", context)
+    .select(LIST_COLUMNS)
     .orderBy("session.capturedUpdatedAt", "DESC")
     .addOrderBy("session.id", "DESC");
   if (filter.agent) query.andWhere("session.source ->> 'tool' = :agent", { agent: filter.agent });
@@ -46,6 +57,14 @@ export async function sessionRowPage(manager: EntityManager, context: TenantCont
   return { rows: pageRows, total, nextCursor: hasNext && last ? encodeCursor(last.capturedUpdatedAt, last.id) : null };
 }
 
+/** The list columns of the named sessions, in no particular order. */
+export function sessionListRows(manager: EntityManager, context: TenantContext, ids: readonly string[]): Promise<SessionRow[]> {
+  return TenantScope.apply(manager.getRepository(SessionEntity).createQueryBuilder("session"), "session", context)
+    .select(LIST_COLUMNS)
+    .andWhere("session.id = ANY(CAST(:ids AS uuid[]))", { ids: [...new Set(ids)] })
+    .getMany();
+}
+
 /** Every agent and project the tenant has sessions from: two grouped counts. */
 export async function sessionFacets(manager: EntityManager, context: TenantContext): Promise<SessionFacetCounts> {
   const [sources, workspaces] = await Promise.all([
@@ -74,16 +93,17 @@ interface TurnStats {
   first: Date | null;
   last: Date | null;
   active: number | null;
+  compactions: number;
 }
 
 /**
- * The list rows for a page: one grouped query over turns, and one over the
- * system blocks that mark a compaction. No other block is read.
+ * Counts a session's turns and compaction turns from its rows. The list reads
+ * the numbers the save stored instead and comes here only for a session saved
+ * before they were stored, so a long session no longer costs every list page.
  */
-export async function sessionHeaders(manager: EntityManager, context: TenantContext, rows: readonly SessionRow[]): Promise<SessionHeader[]> {
-  if (rows.length === 0) return [];
-  const ids = rows.map((row) => row.id);
-  const stats: TurnStats[] = await manager.query(
+async function countedStats(manager: EntityManager, context: TenantContext, ids: readonly string[]): Promise<TurnStats[]> {
+  if (ids.length === 0) return [];
+  const stats: Omit<TurnStats, "compactions">[] = await manager.query(
     `SELECT "sessionId", count(*)::int AS turns, min(at) AS first, max(at) AS last,
             round(COALESCE(sum(extract(epoch FROM gap)) FILTER (WHERE gap <= make_interval(secs => $3)), 0))::int AS active
        FROM (SELECT "sessionId", "capturedAt" AS at,
@@ -99,8 +119,23 @@ export async function sessionHeaders(manager: EntityManager, context: TenantCont
       GROUP BY "sessionId"`,
     [context.tenantId, ids, COMPACTION_BLOCK_NAMES],
   );
-  const bySession = new Map(stats.map((stat) => [stat.sessionId, stat]));
   const compacted = new Map(compactions.map((row) => [row.sessionId, row.compactions]));
+  return stats.map((stat) => ({ ...stat, compactions: compacted.get(stat.sessionId) ?? 0 }));
+}
+
+/** The list rows for a page: one read of the stored numbers, one row per session. */
+export async function sessionHeaders(manager: EntityManager, context: TenantContext, rows: readonly SessionRow[]): Promise<SessionHeader[]> {
+  if (rows.length === 0) return [];
+  const ids = rows.map((row) => row.id);
+  const stored: TurnStats[] = await manager.query(
+    `SELECT "sessionId", "turnCount" AS turns, "firstTurnAt" AS first, "lastTurnAt" AS last,
+            "activeSeconds" AS active, compactions
+       FROM session_list_stats WHERE "tenantId" = $1 AND "sessionId" = ANY($2::uuid[])`,
+    [context.tenantId, ids],
+  );
+  const known = new Set(stored.map((stat) => stat.sessionId));
+  const stats = [...stored, ...await countedStats(manager, context, ids.filter((id) => !known.has(id)))];
+  const bySession = new Map(stats.map((stat) => [stat.sessionId, stat]));
   return rows.map((row) => {
     const stat = bySession.get(row.id);
     return {
@@ -109,7 +144,7 @@ export async function sessionHeaders(manager: EntityManager, context: TenantCont
       firstTurnAt: stat?.first ? new Date(stat.first).toISOString() : null,
       lastTurnAt: stat?.last ? new Date(stat.last).toISOString() : null,
       activeSeconds: stat?.active ?? 0,
-      compactions: compacted.get(row.id) ?? 0,
+      compactions: stat?.compactions ?? 0,
     };
   });
 }

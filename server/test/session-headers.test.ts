@@ -146,3 +146,29 @@ for (const implementation of implementations) {
     });
   });
 }
+
+/**
+ * The list reads the numbers the save stored, so a page of long sessions no
+ * longer counts every turn. A session saved before they were stored has no
+ * row, and the list still counts it rather than showing zeros.
+ */
+(usePostgres ? describe : describe.skip)("stored list numbers", () => {
+  it("are written by the save and stand in for counting, with counting as the fallback", async () => {
+    const store = new PostgresArchiveStore(dataSource!);
+    const id = "0191cafe-0000-7000-8000-0000a0000001";
+    await store.saveSession(carol, session(id, "2026-08-10T00:00:00.000Z", [0, 5, 47]));
+    const expected = headerOf((await store.getSession(carol, id))!);
+
+    const stored: { turnCount: number; activeSeconds: number }[] = await dataSource!.query(
+      `SELECT "turnCount", "activeSeconds" FROM session_list_stats WHERE "sessionId" = $1`, [id],
+    );
+    expect(stored).toEqual([{ turnCount: 3, activeSeconds: 300 }]);
+    expect((await store.getSessionHeaders(carol, [id]))[0]).toEqual(expected);
+
+    await dataSource!.query(`DELETE FROM session_list_stats WHERE "sessionId" = $1`, [id]);
+    expect((await store.getSessionHeaders(carol, [id]))[0], "a session saved before the numbers were stored").toEqual(expected);
+
+    await store.saveSession(carol, session(id, "2026-08-11T00:00:00.000Z", [0, 1]));
+    expect((await store.getSessionHeaders(carol, [id]))[0]!.turnCount, "a later save replaces the numbers").toBe(2);
+  });
+});
