@@ -2,10 +2,11 @@ import { PotionEmbeddingProvider } from "./potion.js";
 import { DataSource } from "typeorm";
 import type { SessionStore, TenantContext } from "../archive-store.js";
 import { excerptAround, words, type SearchCandidate, type SearchFilters } from "./backends.js";
+import { hasUnindexedSessions } from "./indexed-tenants.js";
 import { passageExcerpt } from "./passages/excerpt.js";
 import { parseQuery } from "./passages/terms.js";
-import { minimumSimilarity, passageSemantic, sessionSemantic, type SemanticHit } from "./passage-semantic.js";
-import { UNINDEXED_SESSIONS_SQL } from "./session-filters.js";
+import { minimumSimilarity, passageSemantic, SESSION_VECTOR_DIMENSIONS, sessionSemantic, type SemanticHit } from "./passage-semantic.js";
+import { unembeddedSessionsSql } from "./session-filters.js";
 
 export interface SemanticSearchProvider {
   search(context: TenantContext, query: string, filters: SearchFilters, limit: number): Promise<SearchCandidate[]>;
@@ -115,8 +116,7 @@ export class PostgresVectorSearchProvider implements SemanticSearchProvider {
       // The session-level vectors have the original fixed dimension. A
       // provider of another dimension has only passage vectors.
       if (this.embeddings.dimensions !== SESSION_VECTOR_DIMENSIONS) return fromPassages;
-      const [{ unindexed }] = await manager.query<[{ unindexed: boolean }]>(UNINDEXED_SESSIONS_SQL, [context.tenantId]);
-      if (!unindexed) return fromPassages;
+      if (!await hasUnindexedSessions(manager, context.tenantId, "vectors", unembeddedSessionsSql(SESSION_VECTOR_DIMENSIONS))) return fromPassages;
       const fromSessions = await sessionSemantic(manager, context.tenantId, literal, filters, limit, minimum);
       return [...fromPassages, ...fromSessions]
         .sort((left, right) => right.score - left.score || left.id.localeCompare(right.id))
@@ -136,6 +136,3 @@ export class PostgresVectorSearchProvider implements SemanticSearchProvider {
     return candidates;
   }
 }
-
-/** The dimension of the session-level vector column of the initial schema. */
-const SESSION_VECTOR_DIMENSIONS = 768;

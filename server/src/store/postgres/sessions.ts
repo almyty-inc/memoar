@@ -5,7 +5,7 @@ import { uuidV7 } from "../../ids.js";
 import type { ArchivedSession, SessionFacetCounts, SessionFilter, SessionHeader, SessionHeaderPage, SessionPage, SessionTurnPage, TenantContext } from "../context.js";
 import type { PassageEmbedder, PassageIndexStore, SessionParse, SessionStore } from "../interfaces.js";
 import { embeddingKey, embedSessionPassages, passageBacklog } from "./passage-embeddings.js";
-import { reindexSessionPassages, storePassages, storeVocabulary } from "./passages.js";
+import { reindexSessionPassages, storePassages } from "./passages.js";
 import { firstUnheld, pathIdentity, proposalList, SESSION_LINK } from "../identity-proposal.js";
 import { withoutNulBytes } from "../nul-bytes.js";
 import { scopeCollidingIds, separateRepeatedIds } from "../turn-identity.js";
@@ -51,7 +51,7 @@ export class PostgresSessionStore implements SessionStore, PassageIndexStore {
     // Once, before anything reads it, so every column below — and the search
     // document derived from the blocks — gets the cleaned text.
     const cleaned = withoutNulBytes(captured);
-    const written = await this.runner.inTenant(context, async (manager) => {
+    await this.runner.inTenant(context, async (manager) => {
       await manager.query("SELECT pg_advisory_xact_lock(hashtextextended($1 || ':' || $2, 0))", [context.tenantId, cleaned.id]);
       const sessionRepository = manager.getRepository(SessionEntity);
       const turnRepository = manager.getRepository(TurnEntity);
@@ -88,9 +88,8 @@ export class PostgresSessionStore implements SessionStore, PassageIndexStore {
       }));
       await insertSessionRows(manager, context.tenantId, session);
       await storeListStats(manager, context.tenantId, session);
-      return storePassages(manager, context.tenantId, session.id, session);
+      await storePassages(manager, context.tenantId, session.id, session);
     });
-    await storeVocabulary(this.runner, context, written);
   }
 
   reindexPassages(context: TenantContext, sessionId: string): Promise<void> {

@@ -26,12 +26,13 @@ export const MOST_PASSAGES = 6_000;
 
 /**
  * Characters each block kind contributes. Prose is what people search for and
- * is taken nearly whole. Of tool output and reasoning only the head, which
+ * is taken whole up to a quarter of a million characters, so a line deep in a
+ * pasted log is still found. Of tool output and reasoning only the head, which
  * names the command, the file or the error, so a session's tool output does
  * not crowd its conversation out of the index.
  */
 export const BLOCK_CHARACTERS: Readonly<Record<string, number>> = {
-  text: 12_000,
+  text: 250_000,
   thinking: 600,
   tool_result: 400,
   tool_call: 300,

@@ -39,3 +39,18 @@ export const UNINDEXED_SESSIONS_SQL = `SELECT EXISTS (
 
 /** The condition, on an unaliased `sessions`, that a session has no passages yet. */
 export const WITHOUT_PASSAGES_SQL = "NOT EXISTS (SELECT 1 FROM session_passages p WHERE p.\"sessionId\" = sessions.id)";
+
+/**
+ * The condition that a session has no passage vectors of this dimension. A
+ * save writes passages before the pipeline embeds them, and passages saved
+ * before a provider was set have none, so for semantic search a session with
+ * passages is not yet indexed.
+ */
+export function withoutPassageVectorsSql(dimensions: number, alias = "sessions"): string {
+  return `NOT EXISTS (SELECT 1 FROM session_passages p WHERE p."sessionId" = ${alias}.id AND p."embeddingDims" = ${Math.trunc(dimensions)})`;
+}
+
+/** Whether any session of the tenant lacks passage vectors of this dimension. */
+export function unembeddedSessionsSql(dimensions: number): string {
+  return `SELECT EXISTS (SELECT 1 FROM sessions s WHERE s."tenantId" = $1 AND ${withoutPassageVectorsSql(dimensions, "s")}) AS unindexed`;
+}

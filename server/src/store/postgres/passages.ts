@@ -41,80 +41,51 @@ function* batches(rows: readonly PassageRow[]): Generator<PassageRow[]> {
  * The agent uploads a growing transcript again every time it grows, so a save
  * mostly repeats the passages of the last one and adds a few at the end. A
  * passage whose text and session line are unchanged keeps its row, and with it
- * its vector, so only new passages are embedded again. Returns the ids of the
- * rows written.
+ * its vector, so only new passages are embedded again.
+ *
+ * Two statements whatever the session holds: one deletes the rows whose
+ * ordinal and hash are not in the new set, and one inserts the passages whose
+ * ordinal is then free, computing a tsvector only for those. The insert also
+ * adds their words to the archive's vocabulary for the misspelling fallback:
+ * words only, since digits are mostly hashes and ids, in sorted order so two
+ * saves adding the same new word wait for each other and never deadlock.
  */
-export async function storePassages(manager: EntityManager, tenantId: string, sessionId: string, session: PassageSource): Promise<string[]> {
+export async function storePassages(manager: EntityManager, tenantId: string, sessionId: string, session: PassageSource): Promise<void> {
   const rows = rowsOf(session);
-  const stored: { ordinal: number; contentHash: string }[] = await manager.query(
-    `SELECT ordinal, "contentHash" FROM session_passages WHERE "tenantId" = $1 AND "sessionId" = $2`, [tenantId, sessionId]);
-  const kept = new Map(stored.map((row) => [row.ordinal, row.contentHash]));
-  const changed = rows.filter((row) => kept.get(row.ordinal) !== row.hash);
-  if (changed.length === 0 && stored.length === rows.length) return [];
-  await manager.query(
-    `DELETE FROM session_passages WHERE "tenantId" = $1 AND "sessionId" = $2 AND (ordinal >= $3 OR ordinal = ANY($4::int[]))`,
-    [tenantId, sessionId, rows.length, changed.map((row) => row.ordinal)],
-  );
-  const ids: string[] = [];
-  for (const batch of batches(changed)) {
-    const inserted: { id: string }[] = await manager.query(`
-      INSERT INTO session_passages ("sessionId", "tenantId", ordinal, "turnStart", "turnEnd", text, tsv, "contentHash", "builderVersion")
-      SELECT $1, $2, x.ordinal, x.start, x.finish, x.text, to_tsvector('simple', x.indexed), x.hash, $3
-        FROM unnest($4::int[], $5::int[], $6::int[], $7::text[], $8::text[], $9::text[]) AS x(ordinal, start, finish, text, indexed, hash)
-      RETURNING id
+  await manager.query(`
+    DELETE FROM session_passages p
+     WHERE p."tenantId" = $1 AND p."sessionId" = $2
+       AND (p.ordinal, p."contentHash") NOT IN (SELECT * FROM unnest($3::int[], $4::text[]))
+  `, [tenantId, sessionId, rows.map((row) => row.ordinal), rows.map((row) => row.hash)]);
+  for (const batch of batches(rows)) {
+    await manager.query(`
+      WITH inserted AS (
+        INSERT INTO session_passages ("sessionId", "tenantId", ordinal, "turnStart", "turnEnd", text, tsv, "contentHash", "builderVersion")
+        SELECT $1, $2, x.ordinal, x.start, x.finish, x.text, to_tsvector('simple', x.indexed), x.hash, $3
+          FROM unnest($4::int[], $5::int[], $6::int[], $7::text[], $8::text[], $9::text[]) AS x(ordinal, start, finish, text, indexed, hash)
+         WHERE NOT EXISTS (SELECT 1 FROM session_passages e WHERE e."sessionId" = $1 AND e.ordinal = x.ordinal)
+        RETURNING tsv
+      )
+      INSERT INTO passage_terms ("tenantId", term)
+      SELECT DISTINCT $2::uuid, word FROM inserted CROSS JOIN LATERAL unnest(tsvector_to_array(inserted.tsv)) AS word
+       WHERE length(word) BETWEEN 4 AND 32 AND word !~ '[0-9]'
+       ORDER BY 2
+      ON CONFLICT DO NOTHING
     `, [
       sessionId, tenantId, PASSAGE_BUILDER_VERSION,
       batch.map((row) => row.ordinal), batch.map((row) => row.turnStart), batch.map((row) => row.turnEnd),
       batch.map((row) => row.text), batch.map((row) => row.indexed), batch.map((row) => row.hash),
     ]);
-    ids.push(...inserted.map((row) => String(row.id)));
-  }
-  return ids;
-}
-
-/**
- * Adds the words of new passages to the archive's vocabulary, for the
- * misspelling fallback. Words only: no digits, which are mostly hashes and
- * ids, and nothing a misspelling fallback would ever suggest. In sorted order,
- * so two saves adding the same new words wait for each other and never
- * deadlock.
- */
-export async function storeTerms(manager: EntityManager, tenantId: string, passageIds: readonly string[]): Promise<void> {
-  if (passageIds.length === 0) return;
-  await manager.query(`
-    INSERT INTO passage_terms ("tenantId", term)
-    SELECT DISTINCT $1::uuid, word
-      FROM session_passages p CROSS JOIN LATERAL unnest(tsvector_to_array(p.tsv)) AS word
-     WHERE p."tenantId" = $1 AND p.id = ANY($2::bigint[])
-       AND length(word) BETWEEN 4 AND 32 AND word ~ '^[a-z]+$'
-     ORDER BY 2
-    ON CONFLICT DO NOTHING
-  `, [tenantId, passageIds]);
-}
-
-/**
- * The words of new passages, in their own transaction after the save. The
- * vocabulary only serves the misspelling fallback, so a failure to extend it
- * must not fail the save, and holding its row locks inside the save would make
- * concurrent saves of different sessions wait on shared new words.
- */
-export async function storeVocabulary(runner: TenantRunner, context: TenantContext, passageIds: readonly string[]): Promise<void> {
-  if (passageIds.length === 0) return;
-  try {
-    await runner.inTenant(context, (manager) => storeTerms(manager, context.tenantId, passageIds));
-  } catch {
-    // Search still matches every word. Only suggestions for misspellings miss these.
   }
 }
 
 /** Builds a stored session's passages again, under the same lock as a save. */
 export async function reindexSessionPassages(runner: TenantRunner, context: TenantContext, sessionId: string): Promise<void> {
-  const written = await runner.inTenant(context, async (manager) => {
+  await runner.inTenant(context, async (manager) => {
     await manager.query("SELECT pg_advisory_xact_lock(hashtextextended($1 || ':' || $2, 0))", [context.tenantId, sessionId]);
     const source = await storedPassageSource(manager, context.tenantId, sessionId);
-    return source ? storePassages(manager, context.tenantId, sessionId, source) : [];
+    if (source) await storePassages(manager, context.tenantId, sessionId, source);
   });
-  await storeVocabulary(runner, context, written);
 }
 
 /**

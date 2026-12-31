@@ -12,11 +12,17 @@ export interface PassageHit {
 }
 
 /**
- * The most matching passages one search ranks. Matching passages are small
- * and inline, so ranking is cheap, but a common word matches most of an
- * archive, and ranking all of it is the part that grows with the archive.
+ * The most matching passages one search ranks. A word in every passage of a
+ * 300,000-passage archive took 0.4 s to rank at 20,000 and 1.3 s with an agent
+ * filter, most of it reading rows. A query that matches more than this is too
+ * broad for its ranking to mean much, and a narrower one is ranked whole.
  */
-const MATCHED_PASSAGES = 20_000;
+const MATCHED_PASSAGES = 4_000;
+/**
+ * The most passages counted for a term's rarity. Counting reads rows too, and
+ * past this many a term is common, whatever the exact number.
+ */
+const COUNTED_PASSAGES = 2_000;
 /** How much each further matching passage of a session adds: a little, on a log scale. */
 const SPREAD_BONUS = 0.05;
 /** How much a title that resembles the query adds. */
@@ -96,12 +102,12 @@ async function termWeights(manager: EntityManager, tenantId: string, parsed: Par
            ) capped) AS df,
            greatest((SELECT reltuples FROM pg_class WHERE oid = 'session_passages'::regclass), 1) AS total
       FROM unnest($2::text[]) AS w(q)
-  `, [tenantId, queries, MATCHED_PASSAGES]);
+  `, [tenantId, queries, COUNTED_PASSAGES]);
   const counted = rows.map((row) => ({ q: row.q, df: Number(row.df), total: Math.max(Number(row.total), Number(row.df)) }))
     .filter((row) => row.df > 0);
   if (counted.length === 0) return null;
   const weights = counted.map((row) => Math.log(1 + (row.total - row.df + 0.5) / (row.df + 0.5)));
-  const rare = counted.filter((row) => row.df < MATCHED_PASSAGES);
+  const rare = counted.filter((row) => row.df < COUNTED_PASSAGES);
   const matching = (rare.length > 0 ? rare : counted).map((row) => row.q);
   return { tsquery: matching.join(" | "), queries: counted.map((row) => row.q), weights };
 }

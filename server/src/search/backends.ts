@@ -2,6 +2,7 @@ import type { Passage } from "./evidence.js";
 import { DataSource } from "typeorm";
 import type { ArchivedSession, SessionHeader, SessionStore, TenantContext } from "../archive-store.js";
 import { isTeamVisible } from "../store/team-visibility.js";
+import { hasUnindexedSessions } from "./indexed-tenants.js";
 import { passageExcerpt } from "./passages/excerpt.js";
 import { passageLexical } from "./passage-lexical.js";
 import { UNINDEXED_SESSIONS_SQL, type SearchFilters } from "./session-filters.js";
@@ -141,8 +142,7 @@ export class PostgresFtsBackend implements SearchBackend {
         highlight: hit.text ? passageExcerpt(hit.text, lexemes) : "",
         ...(hit.turnStart !== null && hit.turnEnd !== null ? { turnStart: hit.turnStart, turnEnd: hit.turnEnd } : {}),
       }));
-      const [{ unindexed }] = await manager.query<[{ unindexed: boolean }]>(UNINDEXED_SESSIONS_SQL, [context.tenantId]);
-      if (!unindexed) return fromPassages;
+      if (!await hasUnindexedSessions(manager, context.tenantId, "passages", UNINDEXED_SESSIONS_SQL)) return fromPassages;
       const fromSessions = await sessionLexical(manager, context.tenantId, query, [...new Set(words(query))], filters, limit);
       return [...normalized(fromPassages), ...normalized(fromSessions)]
         .sort((left, right) => right.score - left.score)

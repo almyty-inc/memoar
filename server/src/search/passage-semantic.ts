@@ -1,5 +1,8 @@
 import type { EntityManager } from "typeorm";
-import { sessionConditions, WITHOUT_PASSAGES_SQL, type SearchFilters } from "./session-filters.js";
+import { sessionConditions, withoutPassageVectorsSql, type SearchFilters } from "./session-filters.js";
+
+/** The dimension of the session-level vector column of the initial schema. */
+export const SESSION_VECTOR_DIMENSIONS = 768;
 
 export interface SemanticHit {
   id: string;
@@ -78,7 +81,7 @@ export async function passageSemantic(manager: EntityManager, tenantId: string, 
  */
 export async function sessionSemantic(manager: EntityManager, tenantId: string, vector: string, filters: SearchFilters, limit: number, minimum: number): Promise<SemanticHit[]> {
   const values: unknown[] = [tenantId];
-  const conditions = [...sessionConditions(filters, values), "embedding IS NOT NULL", WITHOUT_PASSAGES_SQL];
+  const conditions = [...sessionConditions(filters, values), "embedding IS NOT NULL", withoutPassageVectorsSql(SESSION_VECTOR_DIMENSIONS)];
   values.push(vector, limit, minimum);
   const rows: { id: string; score: string; text: string | null }[] = await manager.query(`
     WITH nearest AS (

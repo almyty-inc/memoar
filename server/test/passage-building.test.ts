@@ -45,8 +45,8 @@ describe("passage building", () => {
   it("splits one huge message over several passages and stops at the passage cap", () => {
     const huge = Array.from({ length: 4000 }, (_, index) => `word${index}`).join(" ");
     const passages = buildPassages(session([{ ordinal: 0, role: "user", blocks: [{ kind: "text", text: huge }] }]));
-    // A text block contributes its first 12,000 characters, over eight or more passages.
-    expect(passages.length).toBeGreaterThanOrEqual(9);
+    expect(passages.length).toBeGreaterThan(20);
+    expect(passages.at(-1)!.text).toContain("word3999");
     const flood = Array.from({ length: MOST_PASSAGES + 50 }, (_, ordinal) => ({ ordinal, role: "user", blocks: [{ kind: "text", text: "y".repeat(1400) }] }));
     expect(buildPassages(session(flood))).toHaveLength(MOST_PASSAGES);
   });
