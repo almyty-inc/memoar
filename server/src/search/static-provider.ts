@@ -5,8 +5,8 @@ import { fitDimensions } from "./onnx-embedding-provider.js";
 import { StaticTokenTable } from "./static-embeddings.js";
 
 // MinishLab potion-multilingual-128M, revision 73908c3438cf03b6a01bcb9611d62b23d0726f08,
-// MIT. Static like potion-base-8M, with the bge-m3 vocabulary. Not part of the
-// image: mount the four files and set MEMOAR_EMBEDDINGS_DIR.
+// MIT. Static like potion-base-8M, with the bge-m3 vocabulary. The image ships
+// it under /app/models/potion-multilingual.
 export const POTION_MULTILINGUAL_DIGESTS: ModelDigests = {
   "config.json": "595e4cab2093732efd5dbe084fd5c1826b5eea693b73b4c1fd971672867d2e54",
   "model.safetensors": "14b5eb39cb4ce5666da8ad1f3dc6be4346e9b2d601c073302fa0a31bf7943397",

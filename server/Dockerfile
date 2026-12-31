@@ -30,6 +30,15 @@ ADD --chmod=0444 --checksum=sha256:ad1dfee81a70f7944b9b9d1cc6e48075b832881cf33fa
 ADD --chmod=0444 --checksum=sha256:599962c3143b040de2dd05e5975be3e9091dd067cacc6a8f7186e3203bab9e02 ${GEMMA}/onnx/model_q4.onnx_data /models/embeddinggemma/model_q4.onnx_data
 ADD --chmod=0444 --checksum=sha256:4dda02faaf32bc91031dc8c88457ac272b00c1016cc679757d1c441b248b9c47 ${GEMMA}/tokenizer.json /models/embeddinggemma/tokenizer.json
 ADD --chmod=0444 --checksum=sha256:3ca953eea6c3c9fcda9cf3df22949ff18b216f7c74bd6459230f3f1013953f3a ${GEMMA}/tokenizer_config.json /models/embeddinggemma/tokenizer_config.json
+# Static multilingual embedder, MEMOAR_EMBEDDINGS_PROVIDER=potion-multilingual.
+# Hundreds of passages per CPU second, so a whole archive is embedded in hours
+# on a small worker where EmbeddingGemma would take weeks. MIT.
+COPY server/POTION-LICENSE /models/potion-multilingual/LICENSE
+ARG POTION_ML=https://huggingface.co/minishlab/potion-multilingual-128M/resolve/73908c3438cf03b6a01bcb9611d62b23d0726f08
+ADD --chmod=0444 --checksum=sha256:595e4cab2093732efd5dbe084fd5c1826b5eea693b73b4c1fd971672867d2e54 ${POTION_ML}/config.json /models/potion-multilingual/config.json
+ADD --chmod=0444 --checksum=sha256:14b5eb39cb4ce5666da8ad1f3dc6be4346e9b2d601c073302fa0a31bf7943397 ${POTION_ML}/model.safetensors /models/potion-multilingual/model.safetensors
+ADD --chmod=0444 --checksum=sha256:19f1909063da3cfe3bd83a782381f040dccea475f4816de11116444a73e1b6a1 ${POTION_ML}/tokenizer.json /models/potion-multilingual/tokenizer.json
+ADD --chmod=0444 --checksum=sha256:bd0e8c3a56aeac5078a6445e6b04425cd17b41bcc8d382ae925b5dbca287f8eb ${POTION_ML}/tokenizer_config.json /models/potion-multilingual/tokenizer_config.json
 ARG MMARCO=https://huggingface.co/cross-encoder/mmarco-mMiniLMv2-L12-H384-v1/resolve/1427fd652930e4ba29e8149678df786c240d8825
 ADD --chmod=0444 --checksum=sha256:62c24cdc13d4c9952d63718d6c9fa4c287974249e16b7ade6d5a85e7bbb75626 ${MMARCO}/tokenizer.json /models/mmarco-minilm/tokenizer.json
 ADD --chmod=0444 --checksum=sha256:e7fbfbfa6347b4e414c1cee50d142e2c2f9a895dad68b068ae83a8b564c3837e ${MMARCO}/tokenizer_config.json /models/mmarco-minilm/tokenizer_config.json

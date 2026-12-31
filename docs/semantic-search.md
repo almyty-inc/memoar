@@ -90,10 +90,12 @@ CPU through ONNX Runtime:
 - `MEMOAR_EMBEDDINGS_PROVIDER=potion-multilingual`: MinishLab
   potion-multilingual-128M, a static model like the default with the bge-m3
   vocabulary. Embeds hundreds of passages per second, with clearly lower
-  recall than the transformer models. MIT. Not in the image: mount its four
-  pinned files (server/src/search/static-provider.ts).
+  recall than the transformer models. MIT. On a shared one-CPU worker
+  EmbeddingGemma embeds about 0.1 passages a second, so an archive of a few
+  hundred thousand passages takes weeks. This model takes hours and is what
+  memoar.dev runs.
 
-The image includes EmbeddingGemma and the mmarco-minilm reranker under
+The image includes EmbeddingGemma, potion-multilingual and the mmarco-minilm reranker under
 /app/models. Build with `--build-arg MEMOAR_LOCAL_MODELS=0` to leave them out.
 To mount Granite or your own copies, place the files pinned in
 server/src/search/local-models.ts in a directory and set
