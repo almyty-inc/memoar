@@ -143,12 +143,19 @@ pub(super) fn download(
         mut budget,
     } = left;
     let cost = files.cost().max(1);
-    let due: Vec<String> = state
+    let mut due: Vec<String> = state
         .files
         .iter()
         .filter(|(_, entry)| entry.status.due(now))
         .map(|(id, _)| id.clone())
         .collect();
+    // Only reorder work already eligible for this pass. A preference cannot
+    // manufacture downloads, consume extra credits or reset retry delays.
+    if let Some(preferred) = state.preferred_file.take()
+        && let Some(index) = due.iter().position(|id| id == &preferred)
+    {
+        due[..=index].rotate_right(1);
+    }
     let mut kept = 0;
     for id in due {
         let Some(entry) = state.files.get(&id).cloned() else {

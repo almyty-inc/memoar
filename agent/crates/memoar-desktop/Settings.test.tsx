@@ -24,6 +24,7 @@ async function signedIn(app: App) {
     return;
   }
   if (!app.shows("id:endpoint")) {
+    await app.press("id:more-sign-in");
     await app.press("id:change-server");
     await app.waitFor("id:endpoint");
   }
@@ -184,7 +185,12 @@ test("check setup says what works in plain words", async () => {
 test("signing out at the end leaves the sign-in screen", async () => {
   const app = await start();
   await signedIn(app);
+  await app.press("id:open-settings");
   await app.waitUntil(() => app.enabled("id:sign-out"), SLOW);
+  await app.press("id:sign-out");
+  await app.press("id:cancel-sign-out");
+  expect(app.shows("id:settings-done")).toBeTruthy();
+  await app.press("id:sign-out");
   await app.press("id:sign-out");
   await app.waitFor("text:Sign in to your archive", SLOW);
 });

@@ -113,14 +113,64 @@ fn entry(
 }
 
 fn menu(ctl: Controller) -> impl IntoElement {
+    let confirm = signal(false);
     let mut list = view();
     for (index, page) in PAGES.into_iter().enumerate() {
         list = list.child(entry(ctl, index == 0, page));
     }
     list = list.child(startup(ctl));
+    let sign_out = button(
+        move || {
+            if confirm.get() {
+                "Confirm sign out"
+            } else {
+                "Sign out…"
+            }
+            .into()
+        },
+        "sign-out",
+        || false,
+        move || !ctl.busy.get() && !ctl.accounts.importing(),
+        None,
+        move || {
+            if confirm.get() {
+                ctl.sign_out()
+            } else {
+                confirm.set(true)
+            }
+        },
+    );
+    let warning = when(
+        move || confirm.get(),
+        || {
+            super::style::note(|| {
+                "Sign out of Memoar on this computer? The CLI will also sign out. Uploaded chats stay in your archive.".into()
+            })
+        },
+    );
+    let cancel = when(
+        move || confirm.get(),
+        move || {
+            button(
+                || "Cancel".into(),
+                "cancel-sign-out",
+                || false,
+                || true,
+                None,
+                move || confirm.set(false),
+            )
+        },
+    );
+    let actions = view()
+        .flex_row()
+        .gap(px(8.0))
+        .child(sign_out)
+        .child(cancel)
+        .child(view().flex_1())
+        .child(done(ctl));
     page_with(
         view().child(title("Settings")).child(below(16.0, list)),
-        view().flex_row().justify_end().child(done(ctl)),
+        view().gap(px(8.0)).child(warning).child(actions),
     )
 }
 
@@ -253,7 +303,15 @@ fn frame(
             || false,
             || true,
             None,
-            move || ctl.open(Route::Menu),
+            move || {
+                ctl.open(
+                    if ctl.route.get() == Route::Sources && ctl.setup.sources_from_home.get() {
+                        Route::Home
+                    } else {
+                        Route::Menu
+                    },
+                )
+            },
         ))
         .child(done(ctl));
     page_with(content, actions)

@@ -6,7 +6,6 @@ use nsh_core::ui::prelude::*;
 use super::brand::mark;
 use super::controls::{button, field, segment};
 use super::look::look;
-use super::page::page_with;
 use super::sign_in_server::server_choice;
 use super::style::{below, failure_text, maybe, note, title};
 use crate::account::Credentials;
@@ -23,6 +22,7 @@ pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
     let start = server::starting_endpoint(&|name| std::env::var_os(name), known);
     // A server of the person's own shows its address, the hosted one a line.
     let changing = signal(!server::is_hosted(&start));
+    let advanced = signal(!server::is_hosted(&start));
     let endpoint = signal(start);
     let email = signal(String::new());
     let password = signal(String::new());
@@ -55,41 +55,103 @@ pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
     let idle = move || !ctl.signing_in.get();
     let l = look();
 
+    let browser = view().mt(px(18.0)).child(button(
+        move || {
+            if ctl.signing_in.get() && browser_wait.get() {
+                "Waiting for the browser".to_owned()
+            } else {
+                "Sign in with browser".to_owned()
+            }
+        },
+        "sign-in-browser",
+        || false,
+        idle,
+        None,
+        with_browser,
+    ));
+    let options = when(
+        move || advanced.get(),
+        move || {
+            view()
+                .child(below(
+                    10.0,
+                    server_choice(ctl, endpoint, web_url, changing, submit),
+                ))
+                .child(
+                    view()
+                        .mt(px(12.0))
+                        .flex_row()
+                        .p(px(3.0))
+                        .gap(px(3.0))
+                        .rounded(px(11.0))
+                        .bg(l.inset)
+                        .child(segment(
+                            "Email and password",
+                            "use-password",
+                            move || !with_key.get(),
+                            idle,
+                            move || with_key.set(false),
+                        ))
+                        .child(segment(
+                            "API key",
+                            "use-api-key",
+                            move || with_key.get(),
+                            idle,
+                            move || with_key.set(true),
+                        )),
+                )
+        },
+    );
+    let more = button(
+        move || {
+            if advanced.get() {
+                "Hide sign-in options"
+            } else {
+                "More sign-in options"
+            }
+            .into()
+        },
+        "more-sign-in",
+        || false,
+        idle,
+        None,
+        move || {
+            with_key.set(false);
+            advanced.set(!advanced.get());
+        },
+    );
+    let sign_in = move || {
+        view().w(px(WIDTH)).gap(px(8.0)).child(button(
+            move || {
+                if ctl.signing_in.get() && !browser_wait.get() {
+                    "Signing in".to_owned()
+                } else {
+                    "Sign in".to_owned()
+                }
+            },
+            "sign-in",
+            || true,
+            idle,
+            None,
+            submit,
+        ))
+    };
+    let destination = when(
+        move || !advanced.get(),
+        move || {
+            below(
+                8.0,
+                note(move || format!("Server: {}", server::server_name(&endpoint.get()))),
+            )
+        },
+    );
     let form = view()
         .w(px(WIDTH))
         .child(mark(36.0))
         .child(below(16.0, title("Sign in to your archive")))
-        .child(below(
-            6.0,
-            note(|| "The command-line tool here uses the same sign-in.".to_owned()),
-        ))
-        .child(below(
-            20.0,
-            server_choice(ctl, endpoint, web_url, changing, submit),
-        ))
-        .child(
-            view()
-                .mt(px(20.0))
-                .flex_row()
-                .p(px(3.0))
-                .gap(px(3.0))
-                .rounded(px(11.0))
-                .bg(l.inset)
-                .child(segment(
-                    "Email and password",
-                    "use-password",
-                    move || !with_key.get(),
-                    idle,
-                    move || with_key.set(false),
-                ))
-                .child(segment(
-                    "API key",
-                    "use-api-key",
-                    move || with_key.get(),
-                    idle,
-                    move || with_key.set(true),
-                )),
-        )
+        .child(destination)
+        .child(browser)
+        .child(options)
         .child(when(
             move || !with_key.get(),
             move || {
@@ -113,6 +175,8 @@ pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
                 )
             },
         ))
+        .child(when(move||!advanced.get(), move||below(16.0,sign_in())))
+        .child(below(10.0, more))
         .child(maybe(12.0, move || {
             ctl.sign_in_error
                 .get()
@@ -130,40 +194,11 @@ pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
                 )
             },
         ));
-    let sign_in = view()
-        .w(px(WIDTH))
-        .gap(px(8.0))
-        .child(button(
-            move || {
-                if ctl.signing_in.get() && !browser_wait.get() {
-                    "Signing in".to_owned()
-                } else {
-                    "Sign in".to_owned()
-                }
-            },
-            "sign-in",
-            || true,
-            idle,
-            None,
-            submit,
-        ))
-        .child(button(
-            move || {
-                if ctl.signing_in.get() && browser_wait.get() {
-                    "Waiting for the browser".to_owned()
-                } else {
-                    "Sign in with browser".to_owned()
-                }
-            },
-            "sign-in-browser",
-            || false,
-            idle,
-            None,
-            with_browser,
-        ));
 
-    page_with(
-        view().items_center().pt(px(12.0)).child(form),
-        view().items_center().child(sign_in),
+    let content = view().items_center().pt(px(12.0)).child(form);
+    super::page::page_with_optional(
+        content,
+        move || advanced.get(),
+        move || view().items_center().child(sign_in()),
     )
 }

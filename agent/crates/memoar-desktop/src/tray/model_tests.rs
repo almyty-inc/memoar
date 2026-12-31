@@ -34,7 +34,7 @@ fn snapshot(status: Status, mode: Mode) -> Snapshot {
     Snapshot {
         status: Some(status),
         mode,
-        can_capture: matches!(mode, Mode::Capturing | Mode::Paused),
+        can_capture: mode == Mode::Capturing,
         has_web_app: true,
         now: now(),
         chat_status: None,

@@ -13,6 +13,8 @@ Use `memoar chats status` for saved and uploaded chat counts. Use `memoar status
 Run `memoar chats sync claude` to request an import. The result `started` means Desktop accepted the work. Check status for progress. A provider cooldown or a daily limit returns `waiting`. The same commands accept `chatgpt`. Use `pause`, `resume` or `disconnect` in place of `sync` to manage the account. Disconnect removes the local sign-in and progress. Uploaded chats stay in the archive.
 
 For session-only capture, set `capture.syncInstructions` to `false` in the local config. This skips standalone instruction files in both clients. Source switches, exclusions and masking continue to apply.
+In Chat accounts, open More and search for a pending file by name or provider ID. In the CLI, use `memoar chats sync chatgpt --file-id <ID>` with the file ID from the attachment reference. Use matching desktop and CLI builds. This moves the file to the front of the eligible downloads for one pass. Conversations still go first. If they use the remaining allowance, the file stays pending. Neither action resets a cooldown or retries a skipped file.
+
 ## One scheduler per profile
 
 With Desktop open, the regular CLI background service finishes its current pass and waits. Desktop handles automatic capture, pause and manual sync. Quitting Desktop releases its operating system lock. The service then reloads the configuration and takes over. A one-time CLI backfill finishes under its own lock. Desktop displays progress and takes over after the lock is released. An explicit date or source restriction is never silently merged into a different sync.

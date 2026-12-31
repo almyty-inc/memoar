@@ -92,6 +92,8 @@ pub struct FileCounts {
     pub known: usize,
     pub fetched: usize,
     pub failed: usize,
+    pub retrying: usize,
+    pub pending: usize,
 }
 
 impl SyncState {
@@ -104,8 +106,12 @@ impl SyncState {
         for entry in self.files.values() {
             match entry.status {
                 FileStatus::Fetched => counts.fetched += 1,
-                FileStatus::Failed { .. } | FileStatus::NotFetched { .. } => counts.failed += 1,
-                FileStatus::Pending => {}
+                FileStatus::Failed { .. } => {
+                    counts.failed += 1;
+                    counts.retrying += 1;
+                }
+                FileStatus::NotFetched { .. } => counts.failed += 1,
+                FileStatus::Pending => counts.pending += 1,
             }
         }
         counts

@@ -175,11 +175,15 @@ fn files_spend_only_what_the_conversations_leave_of_the_allowance() {
     }
     let mut state = connected();
 
+    state.preferred_file = Some("file-9".into());
     // Twelve credits: one conversation, then five files at two requests each.
     let (outcome, kept) = pass(&mut fake, &mut state, &FakeClock::at(5), Limits::default());
 
     assert_eq!(outcome.fetched, 1);
     assert_eq!(kept.files.len(), 5);
+    assert_eq!(status_of(&state, "file-9"), FileStatus::Fetched);
+    assert_eq!(status_of(&state, "file-4"), FileStatus::Pending);
+    assert!(state.preferred_file.is_none());
     assert_eq!(state.fetched_today, 11);
     assert_eq!(outcome.requests, 2 + 1 + 10);
     assert_eq!(state.file_counts().fetched, 5);

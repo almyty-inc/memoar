@@ -71,6 +71,9 @@ pub struct SyncState {
     /// listed name, type and size, and whether it was fetched.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub files: BTreeMap<String, super::files::FileEntry>,
+    /// A one-pass preference, never a URL or a persisted override of a retry time.
+    #[serde(skip)]
+    pub(crate) preferred_file: Option<String>,
     /// The attachments of conversations stored before files were fetched
     /// have been listed.
     pub files_indexed: bool,

@@ -16,6 +16,11 @@ fn heading(
     id: &'static str,
     route: Route,
 ) -> impl IntoElement {
+    let action = if route == Route::ChatAccounts {
+        "Manage accounts"
+    } else {
+        "Manage sources"
+    };
     view()
         .flex_row()
         .items_center()
@@ -30,14 +35,10 @@ fn heading(
             view()
                 .test_id(id)
                 .role(|| AccessibilityRole::Button)
-                .label(move || format!("Manage {name}"))
+                .label(move || action.to_owned())
                 .py(px(5.0))
                 .on_press(move || ctl.open(route))
-                .child(
-                    text("Manage ›")
-                        .text_size(px(BASE))
-                        .text_color(look().primary),
-                ),
+                .child(text(action).text_size(px(BASE)).text_color(look().primary)),
         )
 }
 
@@ -84,20 +85,22 @@ pub(super) fn overview(ctl: Controller) -> impl IntoElement {
                     "chat",
                 );
                 list = list.child(
-                    row(first)
-                        .child(mark(service.name, 28.0))
-                        .child(
-                            view()
-                                .flex_1()
-                                .gap(px(2.0))
-                                .child(
-                                    text(service.name)
-                                        .text_size(px(BASE))
-                                        .font_weight(FontWeight::SEMIBOLD),
-                                )
-                                .child(text(line).text_size(px(SMALL)).text_color(l.text_2)),
-                        )
-                        .child(text(count).text_size(px(SMALL))),
+                    row(first).child(mark(service.name, 28.0)).child(
+                        view()
+                            .flex_1()
+                            .gap(px(2.0))
+                            .child(
+                                text(service.name)
+                                    .text_size(px(BASE))
+                                    .font_weight(FontWeight::SEMIBOLD),
+                            )
+                            .child(text(line).text_size(px(SMALL)).text_color(l.text_2))
+                            .child(text(count).text_size(px(SMALL)))
+                            .children(
+                                status::files(state, service.uploaded_files)
+                                    .map(|files| text(files).text_size(px(SMALL))),
+                            ),
+                    ),
                 );
                 first = false;
             }
@@ -135,6 +138,12 @@ pub(super) fn overview(ctl: Controller) -> impl IntoElement {
                 }
             }
             let mut list = view();
+            let mut entries: Vec<_> = entries.into_iter().collect();
+            entries.sort_by_key(|(_, (_, state))| match *state {
+                "On" | "Paused" => 0,
+                "Off" => 1,
+                _ => 2,
+            });
             for (index, (name, (total, state))) in entries.into_iter().enumerate() {
                 let sent = s
                     .agent_uploads
@@ -143,7 +152,15 @@ pub(super) fn overview(ctl: Controller) -> impl IntoElement {
                 let message = if sent.is_none() {
                     "Upload status unavailable".to_owned()
                 } else {
-                    progress(total, sent, "file")
+                    if matches!(state, "Off" | "History only") {
+                        match sent.unwrap_or_default() {
+                            0 => "No past uploads".to_owned(),
+                            1 => "1 past upload".to_owned(),
+                            n => format!("{n} past uploads"),
+                        }
+                    } else {
+                        progress(total, sent, "file")
+                    }
                 };
                 list = list.child(
                     row(index == 0)

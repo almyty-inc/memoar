@@ -8,7 +8,7 @@ use std::rc::Rc;
 use nsh_core::ui::FontWeight;
 use nsh_core::ui::prelude::*;
 
-use super::controls::button;
+use super::controls::{button, field, named_button};
 use super::look::look;
 use super::page::page_with;
 use super::style::{BASE, SMALL, below, maybe, note, row, title};
@@ -32,18 +32,41 @@ fn id_for(what: &str, service: &str) -> &'static str {
     })
 }
 
-const INTRO: &str = "Connect an account to import your chats. Memoar checks your saved session first and opens a sign-in window only if needed.";
-const UNVERIFIED: &str =
-    "Unverified: not yet checked against a real account. Some chats may not import.";
+#[derive(Clone, Copy)]
+struct Selection {
+    more: Signal<Option<&'static str>>,
+    confirming: Signal<Option<&'static str>>,
+    adding: Signal<bool>,
+    query: Signal<String>,
+    file_query: Signal<String>,
+}
+
 const UNAVAILABLE: &str =
     "Signing in needs macOS 14 or later, WebView2 on Windows, or WebKitGTK 6 on Linux.";
 
 pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
     let accounts = ctl.accounts;
-    let fetched: Rc<dyn Fn()> = Rc::new(move || ctl.capture());
+    let fetched: Rc<dyn Fn()> = Rc::new(move || ctl.capture_if_due());
+    let selection = Selection {
+        more: signal(None),
+        confirming: signal(None),
+        adding: signal(false),
+        query: signal(String::new()),
+        file_query: signal(String::new()),
+    };
+    let active =
+        |service: &ServiceView| service.state.connected || service.activity != Activity::Idle;
+    let choosing = move || selection.adding.get() || !accounts.views.get().iter().any(active);
+    let add = fetched.clone();
     let body = view()
         .child(title("Chat accounts"))
-        .child(below(8.0, note(|| INTRO.to_owned())))
+        .child(maybe(8.0, move || {
+            ctl.paused.get().then(|| {
+                note(|| {
+                    "Sync paused. Resume from the overview to import chats and files.".to_owned()
+                })
+            })
+        }))
         .child(maybe(8.0, move || {
             (!accounts.available()).then(|| note(|| UNAVAILABLE.to_owned()))
         }))
@@ -51,7 +74,8 @@ pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
             16.0,
             dynamic(move || {
                 let mut list = view();
-                for (index, service) in accounts.views.get().into_iter().enumerate() {
+                for (index, service) in accounts.views.get().into_iter().filter(active).enumerate()
+                {
                     if service.activity == Activity::Idle
                         && (service.state.next_slot.is_some()
                             || matches!(
@@ -62,11 +86,76 @@ pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
                         // Refresh the action when the wait expires, even if no pass has run.
                         let _ = ctl.now.get();
                     }
-                    list = list.child(entry(accounts, index == 0, service, fetched.clone()));
+                    list = list.child(entry(
+                        accounts,
+                        index == 0,
+                        service,
+                        fetched.clone(),
+                        selection,
+                    ));
                 }
                 list.into_element()
             }),
         ))
+        .child(when(
+            move || accounts.views.get().iter().any(active),
+            move || {
+                view().mt(px(12.0)).flex_row().child(button(
+                    move || {
+                        if selection.adding.get() {
+                            "Hide providers"
+                        } else {
+                            "Add account"
+                        }
+                        .into()
+                    },
+                    "add-account",
+                    || false,
+                    || true,
+                    None,
+                    move || {
+                        selection.query.set(String::new());
+                        selection.adding.set(!selection.adding.get());
+                    },
+                ))
+            },
+        ))
+        .child(when(choosing, move || {
+            let add = add.clone();
+            view()
+                .mt(px(12.0))
+                .gap(px(8.0))
+                .child(field(
+                    "Find a provider",
+                    "provider-search",
+                    selection.query,
+                    false,
+                    "Search by name",
+                    || {},
+                ))
+                .child(note(|| {
+                    "Unverified providers may import only part of your history.".into()
+                }))
+                .child(dynamic(move || {
+                    let query = selection.query.get().trim().to_lowercase();
+                    let mut list = view();
+                    let mut first = true;
+                    let _ = ctl.now.get();
+                    for service in accounts
+                        .views
+                        .get()
+                        .into_iter()
+                        .filter(|v| !active(v) && v.name.to_lowercase().contains(&query))
+                    {
+                        list = list.child(entry(accounts, first, service, add.clone(), selection));
+                        first = false;
+                    }
+                    if first {
+                        list = list.child(note(|| "No matching providers.".into()));
+                    }
+                    list.into_element()
+                }))
+        }))
         .child(maybe(12.0, move || {
             accounts.notice.get().map(|notice| {
                 view()
@@ -74,7 +163,7 @@ pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
                     .child(note(move || notice.clone()))
             })
         }));
-    let footer = view().flex_row().justify_end().child(button(
+    let footer = view().flex_row().child(button(
         || "Back".to_owned(),
         "accounts-back",
         || false,
@@ -90,6 +179,7 @@ fn entry(
     first: bool,
     service: ServiceView,
     fetched: Rc<dyn Fn()>,
+    selection: Selection,
 ) -> impl IntoElement {
     let l = look();
     let line = match service.activity {
@@ -110,12 +200,13 @@ fn entry(
         (Some(count), None) => format!("{line} · {count}"),
         _ => line,
     };
-    let words = match status::files(&service.state).filter(|_| service.state.connected) {
+    let words = match status::files(&service.state, service.uploaded_files)
+        .filter(|_| service.state.connected)
+    {
         Some(files) => format!("{words}\n{files}"),
         None => words,
     };
     let about = view()
-        .flex_1()
         .gap(px(2.0))
         .child(
             text(service.name)
@@ -129,11 +220,15 @@ fn entry(
                 .text_color(l.text_2),
         )
         .children((!service.verified).then(|| {
-            text(UNVERIFIED)
+            text("Unverified")
                 .test_id(id_for("account-unverified", service.id))
                 .text_size(px(SMALL))
                 .text_color(l.text_2)
         }))
+        .children(
+            status::file_details(&service.state, chrono::Utc::now())
+                .map(|details| text(details).text_size(px(SMALL)).text_color(l.text_2)),
+        )
         .children(service.result.as_ref().map(|message| {
             text(message.clone())
                 .test_id(id_for("sync-result", service.id))
@@ -153,14 +248,30 @@ fn entry(
             }
             _ => None,
         });
+    let controls = actions(accounts, &service, fetched.clone(), selection);
+    let picker = files_picker(accounts, &service, fetched, selection);
+    if !service.state.connected && service.activity == Activity::Idle {
+        return row(first)
+            .child(view().flex_1().child(about))
+            .child(controls);
+    }
     row(first)
+        .flex_col()
         .items_start()
-        .py(px(10.0))
-        .child(about)
-        .child(actions(accounts, &service, fetched))
+        .gap(px(8.0))
+        .py(px(12.0))
+        .child(about.w_full())
+        .child(controls)
+        .child(picker)
 }
 
-fn actions(accounts: Accounts, service: &ServiceView, fetched: Rc<dyn Fn()>) -> impl IntoElement {
+fn actions(
+    accounts: Accounts,
+    service: &ServiceView,
+    fetched: Rc<dyn Fn()>,
+    selection: Selection,
+) -> View {
+    let name = service.name;
     let id = service.id;
     let idle = service.activity == Activity::Idle;
     let syncing = service.activity == Activity::Importing;
@@ -168,7 +279,8 @@ fn actions(accounts: Accounts, service: &ServiceView, fetched: Rc<dyn Fn()>) -> 
     let mut buttons = view().flex_row().gap(px(8.0));
     if service.activity == Activity::SigningIn {
         return buttons
-            .child(button(
+            .child(named_button(
+                name,
                 || "Show sign-in".to_owned(),
                 id_for("show-sign-in", id),
                 || true,
@@ -176,7 +288,8 @@ fn actions(accounts: Accounts, service: &ServiceView, fetched: Rc<dyn Fn()>) -> 
                 None,
                 move || accounts.sign_in_window(id, true),
             ))
-            .child(button(
+            .child(named_button(
+                name,
                 || "Cancel".to_owned(),
                 id_for("cancel-sign-in", id),
                 || false,
@@ -187,18 +300,19 @@ fn actions(accounts: Accounts, service: &ServiceView, fetched: Rc<dyn Fn()>) -> 
     }
     if !service.state.connected {
         let throttled = matches!(service.state.health, Health::Throttled { until } if until > chrono::Utc::now());
-        let label = format!("Connect {}", service.name);
-        return buttons.child(button(
-            leak_label(label),
+        return buttons.child(named_button(
+            name,
+            || "Connect".to_owned(),
             id_for("connect", id),
-            || true,
+            || false,
             move || idle && available && !throttled,
             None,
             move || accounts.connect(id, fetched.clone()),
         ));
     }
     if service.state.health == Health::NeedsSignIn {
-        buttons = buttons.child(button(
+        buttons = buttons.child(named_button(
+            name,
             || "Sign in".to_owned(),
             id_for("sign-in", id),
             || true,
@@ -217,15 +331,17 @@ fn actions(accounts: Accounts, service: &ServiceView, fetched: Rc<dyn Fn()>) -> 
             "Sync now"
         };
         buttons = buttons
-            .child(button(
+            .child(named_button(
+                name,
                 move || label.to_owned(),
                 id_for("sync", id),
                 || false,
-                move || idle && !paused && !waiting && available,
+                move || idle && !paused && !waiting && available && accounts.allowed(),
                 None,
-                move || accounts.sync_now(id, fetched.clone()),
+                move || accounts.sync_now(id, fetched.clone(), None),
             ))
-            .child(button(
+            .child(named_button(
+                name,
                 move || if paused { "Resume" } else { "Pause" }.to_owned(),
                 id_for("pause", id),
                 || false,
@@ -234,19 +350,179 @@ fn actions(accounts: Accounts, service: &ServiceView, fetched: Rc<dyn Fn()>) -> 
                 move || accounts.toggle_pause(id),
             ));
     }
-    buttons.child(button(
-        || "Disconnect".to_owned(),
-        id_for("disconnect", id),
+    buttons = buttons.child(named_button(
+        name,
+        move || {
+            if selection.more.get() == Some(id) {
+                "Less"
+            } else {
+                "More"
+            }
+            .to_owned()
+        },
+        id_for("more", id),
         || false,
         move || idle,
         None,
-        move || accounts.disconnect(id),
-    ))
+        move || {
+            selection.confirming.set(None);
+            selection.file_query.set(String::new());
+            selection
+                .more
+                .set((selection.more.get() != Some(id)).then_some(id));
+        },
+    ));
+    let disconnect = when(
+        move || selection.more.get() == Some(id) && selection.confirming.get() != Some(id),
+        move || {
+            view().flex_row().child(named_button(
+                name,
+                || "Disconnect…".into(),
+                id_for("disconnect", id),
+                || false,
+                move || idle,
+                None,
+                move || selection.confirming.set(Some(id)),
+            ))
+        },
+    );
+    let confirm = when(
+        move || selection.confirming.get() == Some(id),
+        move || {
+            let prompt = note(move || {
+                format!(
+                    "Disconnect {name}? This clears the saved sign-in and sync history on this computer. Uploaded chats stay in your archive."
+                )
+            });
+            let cancel = named_button(
+                name,
+                || "Cancel".into(),
+                id_for("cancel-disconnect", id),
+                || false,
+                || true,
+                None,
+                move || selection.confirming.set(None),
+            );
+            let remove = named_button(
+                name,
+                || "Disconnect".into(),
+                id_for("confirm-disconnect", id),
+                || false,
+                move || idle,
+                None,
+                move || {
+                    selection.confirming.set(None);
+                    selection.more.set(None);
+                    accounts.disconnect(id);
+                },
+            );
+            view()
+                .gap(px(8.0))
+                .child(prompt)
+                .child(view().flex_row().gap(px(8.0)).child(cancel).child(remove))
+        },
+    );
+    view()
+        .w_full()
+        .gap(px(6.0))
+        .child(buttons)
+        .child(disconnect)
+        .child(confirm)
 }
 
-/// A label closure over text made at render time.
-fn leak_label(label: String) -> impl Fn() -> String + Copy + 'static {
-    let label: &'static str = id_for("label", &label);
-    let text = label.strip_prefix("label-").unwrap_or(label);
-    move || text.to_owned()
+fn files_picker(
+    accounts: Accounts,
+    service: &ServiceView,
+    fetched: Rc<dyn Fn()>,
+    selection: Selection,
+) -> impl IntoElement {
+    let id = service.id;
+    let name = service.name;
+    let pending: Vec<_> = service
+        .state
+        .files
+        .values()
+        .filter(|entry| entry.status == crate::account_sync::files::FileStatus::Pending)
+        .map(|entry| {
+            (
+                entry.file.id.clone(),
+                entry.file.name.clone().unwrap_or_default(),
+            )
+        })
+        .collect();
+    let show = !pending.is_empty() && service.activity == Activity::Idle;
+    let due = service.state.due(chrono::Utc::now()) && accounts.available();
+    let query = selection.file_query;
+    when(
+        move || show && selection.more.get() == Some(id) && selection.confirming.get().is_none(),
+        move || {
+            let pending = pending.clone();
+            let fetched = fetched.clone();
+            let results = dynamic(move || {
+                let term = query.get().trim().to_lowercase();
+                if term.is_empty() {
+                    return note(|| "Select a file to try first within the provider limit.".into())
+                        .into_element();
+                }
+                let matches: Vec<_> = pending
+                    .iter()
+                    .filter(|(key, label)| {
+                        key.to_lowercase().contains(&term) || label.to_lowercase().contains(&term)
+                    })
+                    .collect();
+                let mut list = view().gap(px(6.0));
+                if matches.is_empty() {
+                    list = list.child(note(|| "No pending files match.".into()));
+                }
+                if matches.len() > 3 {
+                    list = list.child(note(|| {
+                        "Showing three matches. Type more to narrow the list.".into()
+                    }));
+                }
+                for (index, (key, label)) in matches.into_iter().take(3).enumerate() {
+                    let selected = key.clone();
+                    let fetched = fetched.clone();
+                    let title = if label.is_empty() {
+                        key.clone()
+                    } else {
+                        format!("{label} · {key}")
+                    };
+                    let subject = format!("{name} · {title}");
+                    let sync = named_button(
+                        &subject,
+                        || "Sync first".into(),
+                        id_for(&format!("sync-file-{index}"), id),
+                        || false,
+                        move || due && accounts.allowed(),
+                        None,
+                        move || {
+                            selection.more.set(None);
+                            accounts.sync_now(id, fetched.clone(), Some(selected.clone()));
+                        },
+                    );
+                    list = list.child(
+                        view()
+                            .flex_row()
+                            .gap(px(8.0))
+                            .items_center()
+                            .child(view().flex_1().child(text(title).text_size(px(SMALL))))
+                            .child(sync),
+                    );
+                }
+                list.into_element()
+            });
+            view()
+                .w_full()
+                .gap(px(6.0))
+                .child(field(
+                    "Find a pending file",
+                    id_for("find-file", id),
+                    query,
+                    false,
+                    "File name or ID",
+                    || {},
+                ))
+                .child(results)
+        },
+    )
 }

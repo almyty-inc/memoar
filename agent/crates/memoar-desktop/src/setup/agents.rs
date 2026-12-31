@@ -42,7 +42,7 @@ impl AgentRow {
     pub fn words(&self) -> &'static str {
         match (self.link, self.found) {
             (Link::Connected, _) => "Connected",
-            (Link::Outdated, _) => "Needs an update. Connect it again.",
+            (Link::Outdated, _) => "Update available",
             (Link::NotConnected, true) => "Not connected",
             (Link::NotConnected, false) => "Not found on this computer",
         }
@@ -60,6 +60,7 @@ pub struct FileChange {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plan {
     pub connect: bool,
+    pub updating: bool,
     pub ids: Vec<String>,
     pub names: Vec<String>,
     pub files: Vec<FileChange>,
@@ -71,7 +72,9 @@ impl Plan {
     /// The heading over the list of files.
     #[must_use]
     pub fn heading(&self) -> String {
-        let verb = if self.connect {
+        let verb = if self.updating {
+            "Update"
+        } else if self.connect {
             "Connect"
         } else {
             "Disconnect"
@@ -82,7 +85,9 @@ impl Plan {
     /// The sentence after it was applied.
     #[must_use]
     pub fn outcome(&self) -> String {
-        let verb = if self.connect {
+        let verb = if self.updating {
+            "Updated"
+        } else if self.connect {
             "Connected"
         } else {
             "Disconnected"
@@ -121,7 +126,9 @@ fn link_of(item: &Value) -> Link {
     let skill = text(item, &["skill", "status"]);
     match (mcp.as_str(), skill.as_deref()) {
         ("current", None | Some("current")) => Link::Connected,
-        ("missing", None | Some("missing")) => Link::NotConnected,
+        // A shared skill can be installed by a different agent. Only the
+        // per-agent MCP entry grants archive access.
+        ("missing", _) => Link::NotConnected,
         _ => Link::Outdated,
     }
 }
@@ -152,6 +159,7 @@ pub fn plan_of(value: &Value, connect: bool) -> Plan {
     let agents = value.get("agents").and_then(Value::as_array);
     let mut plan = Plan {
         connect,
+        updating: false,
         ids: Vec::new(),
         names: Vec::new(),
         files: Vec::new(),
@@ -247,7 +255,10 @@ pub fn plan(paths: &Paths, program: &Path, ids: &[String], connect: bool) -> Res
 /// written, so a file that cannot be parsed leaves every file as it was.
 pub fn apply(paths: &Paths, program: &Path, plan: &Plan) -> Result<Plan, String> {
     integrate(paths, program, plan.ids.clone(), false, !plan.connect)
-        .map(|value| plan_of(&value, plan.connect))
+        .map(|value| Plan {
+            updating: plan.updating,
+            ..plan_of(&value, plan.connect)
+        })
         .map_err(|error| said(&error))
 }
 

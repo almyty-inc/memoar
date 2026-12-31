@@ -44,10 +44,7 @@ pub fn phrase(state: &SyncState, now: DateTime<Utc>) -> String {
                 |at| format!("Memoar daily limit · resumes {}", local_time(at, now)),
             ),
         Health::Failed { .. } => match state.retry_at {
-            Some(at) if at > now => format!(
-                "Sync interrupted · retry at {}",
-                at.with_timezone(&chrono::Local).format("%H:%M")
-            ),
+            Some(at) if at > now => format!("Sync interrupted · retry at {}", local_time(at, now)),
             _ => "sync failed, retrying later".to_owned(),
         },
         Health::Ok | Health::Throttled { .. } => match state.last_sync_at {
@@ -72,7 +69,10 @@ pub fn phrase(state: &SyncState, now: DateTime<Utc>) -> String {
                 }
             }
             Some(_) if state.next_slot.is_some_and(|at| at > now) => {
-                "Sync will resume shortly".to_owned()
+                format!(
+                    "Next sync available at {}",
+                    local_time(state.next_slot.unwrap_or(now), now)
+                )
             }
             Some(at) => format!("synced {}", ago(&at.to_rfc3339(), now)),
             None if state.known.is_empty() => "Starting import…".to_owned(),
@@ -91,23 +91,103 @@ pub fn chats(count: usize) -> Option<String> {
     }
 }
 
-/// `Files: 12 of 40 archived · 2 not fetched`, or nothing before the first
-/// attachment is known.
+/// A local download is distinct from an acknowledgement in the upload queue.
 #[must_use]
-pub fn files(state: &SyncState) -> Option<String> {
-    let counts = state.file_counts();
-    if counts.known == 0 {
+pub fn files(state: &SyncState, uploaded: Option<usize>) -> Option<String> {
+    let c = state.file_counts();
+    if c.known == 0 {
         return None;
     }
-    let mut line = format!(
-        "Files: {} of {} archived",
-        grouped(counts.fetched),
-        grouped(counts.known)
-    );
-    if counts.failed > 0 {
-        line.push_str(&format!(" · {} not fetched", grouped(counts.failed)));
+    let total = grouped(c.known);
+    let mut parts = match uploaded {
+        Some(n) => vec![format!(
+            "Files · {} of {total} uploaded",
+            grouped(n.min(c.fetched))
+        )],
+        None => vec![format!(
+            "Files · {} of {total} saved locally",
+            grouped(c.fetched)
+        )],
+    };
+    for (count, label) in [
+        (
+            c.fetched.saturating_sub(uploaded.unwrap_or(c.fetched)),
+            "local only",
+        ),
+        (c.pending, "pending"),
+        (c.retrying, "to retry"),
+        (c.failed - c.retrying, "skipped"),
+    ] {
+        if count > 0 {
+            parts.push(format!("{} {label}", grouped(count)));
+        }
     }
-    Some(line)
+    Some(parts.join(" · "))
+}
+
+/// Display only known reason categories, never provider response text.
+pub(crate) fn file_details(state: &SyncState, now: DateTime<Utc>) -> Option<String> {
+    use super::files::FileStatus;
+    let mut skipped = std::collections::BTreeMap::new();
+    let mut retry: Option<DateTime<Utc>> = None;
+    for entry in state.files.values() {
+        match &entry.status {
+            FileStatus::Failed { retry_at, .. } => {
+                retry = Some(retry.map_or(*retry_at, |at| at.min(*retry_at)))
+            }
+            FileStatus::NotFetched { reason } => {
+                let why = if reason.starts_with("larger than ") {
+                    "over the size limit"
+                } else if reason.starts_with("failed ") {
+                    "retry limit reached"
+                } else if reason.contains("file host") {
+                    "blocked by the file host"
+                } else if reason.contains("does not follow") {
+                    "unsupported download link"
+                } else if reason.contains("no longer") {
+                    "no longer available"
+                } else {
+                    "no download available"
+                };
+                *skipped.entry(why).or_insert(0_usize) += 1;
+            }
+            _ => {}
+        }
+    }
+    let mut notes = Vec::new();
+    if !state.paused
+        && state.backfilled
+        && state.health == Health::Ok
+        && state
+            .files
+            .values()
+            .any(|entry| entry.status == FileStatus::Pending)
+        && let Some(last) = state.last_sync_at
+    {
+        let at = (last + state.interval()).max(state.next_slot.unwrap_or(last));
+        if at > now {
+            notes.push(format!("Next file check {}", local_time(at, now)));
+        }
+    }
+    if let Some(at) = retry {
+        let at = at.max(state.next_slot.unwrap_or(at));
+        notes.push(if at > now {
+            format!("File retries eligible after {}", local_time(at, now))
+        } else {
+            "Files will retry on the next eligible sync".to_owned()
+        });
+    }
+    if !skipped.is_empty() {
+        let reasons = skipped
+            .into_iter()
+            .map(|(why, n)| format!("{} {why}", grouped(n)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        notes.push(format!(
+            "Skipped · {reasons}. Check the originals with the provider."
+        ));
+    }
+    (!notes.is_empty()).then(|| notes.join("\n"))
 }
 fn grouped(n: usize) -> String {
     let digits = n.to_string();
@@ -220,10 +300,10 @@ mod tests {
     }
 
     #[test]
-    fn files_say_how_many_are_archived_and_how_many_could_not_be() {
+    fn local_files_need_upload_confirmation() {
         use crate::account_sync::files::{FileEntry, FileRef, FileStatus};
         let mut state = synced(1);
-        assert_eq!(files(&state), None);
+        assert_eq!(files(&state, None), None);
         for (id, status) in [
             ("a", FileStatus::Fetched),
             ("b", FileStatus::Pending),
@@ -247,10 +327,26 @@ mod tests {
                 .insert(id.to_owned(), FileEntry { file, status });
         }
         assert_eq!(
-            files(&state).as_deref(),
-            Some("Files: 1 of 3 archived · 1 not fetched")
+            files(&state, None).as_deref(),
+            Some("Files · 1 of 3 saved locally · 1 pending · 1 skipped")
+        );
+        assert_eq!(
+            files(&state, Some(0)).as_deref(),
+            Some("Files · 0 of 3 uploaded · 1 local only · 1 pending · 1 skipped")
+        );
+        assert!(
+            file_details(&state, Utc::now())
+                .unwrap()
+                .contains("no download available")
         );
         state.files.remove("c");
-        assert_eq!(files(&state).as_deref(), Some("Files: 1 of 2 archived"));
+        assert_eq!(
+            files(&state, Some(1)).as_deref(),
+            Some("Files · 1 of 2 uploaded · 1 pending")
+        );
+        assert_eq!(
+            files(&state, None).as_deref(),
+            Some("Files · 1 of 2 saved locally · 1 pending")
+        );
     }
 }

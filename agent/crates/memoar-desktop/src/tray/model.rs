@@ -142,6 +142,9 @@ pub fn headline(snapshot: &Snapshot) -> (Glyph, String) {
         }
         Mode::Busy if left > 0 => return (Glyph::Syncing, format!("Syncing {}", files(left))),
         Mode::Busy => return (Glyph::Syncing, "Syncing".to_owned()),
+        Mode::Paused if status.external_sync => {
+            return (Glyph::Paused, "App paused · CLI syncing".to_owned());
+        }
         Mode::Paused => return (Glyph::Paused, with_synced("Paused", status, now)),
         Mode::Capturing => {}
     }
@@ -194,8 +197,7 @@ pub fn view(snapshot: &Snapshot) -> TrayView {
         .as_ref()
         .is_some_and(|status| status.signed_in);
     let paused = snapshot.mode == Mode::Paused;
-    let can_pause = matches!(snapshot.mode, Mode::Capturing | Mode::Busy | Mode::Paused)
-        && !snapshot.status.as_ref().is_some_and(|s| s.external_sync);
+    let can_pause = matches!(snapshot.mode, Mode::Capturing | Mode::Busy | Mode::Paused);
     entries.extend([
         Entry::Separator,
         item("Open Memoar", Action::ShowWindow, true),

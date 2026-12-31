@@ -35,6 +35,7 @@ struct Engine {
 
 #[derive(Clone, Copy)]
 pub(crate) struct Controller {
+    owner: nsh_core::ui::Owner,
     engine: Stored<Option<Engine>>,
     /// `None` until the first read of this machine's configuration.
     pub status: Signal<Option<Status>>,
@@ -82,20 +83,23 @@ impl Controller {
             }
             Err(error) => (None, Some(error)),
         };
+        let paused = signal(Storage::get_item(PAUSED_KEY).as_deref() == Some("true"));
+        let status = signal(None);
         Self {
+            owner: nsh_core::ui::Owner::current(),
             engine: stored(engine),
-            status: signal(None),
+            status,
             busy: signal(false),
             signing_in: signal(false),
             sign_in_error: signal(None),
-            paused: signal(Storage::get_item(PAUSED_KEY).as_deref() == Some("true")),
+            paused,
             notice: signal(None),
             now: signal(Utc::now()),
             fatal: signal(fatal),
             web_url: signal(Storage::get_item(WEB_URL_KEY).unwrap_or_default()),
             route: signal(Route::Home),
             setup: Setup::new(),
-            accounts: crate::account_sync::control::Accounts::new(),
+            accounts: crate::account_sync::control::Accounts::new(paused, status),
         }
     }
 
@@ -213,7 +217,23 @@ impl Controller {
         );
     }
 
-    fn capture_if_due(self) {
+    pub(crate) fn can_sync(self) -> bool {
+        self.can_capture() && !self.accounts.importing()
+    }
+
+    pub(crate) fn sync_all(self) {
+        if self.can_sync() {
+            self.capture();
+            self.sync_accounts(true);
+        }
+    }
+
+    fn sync_accounts(self, manual: bool) {
+        self.accounts
+            .round(std::rc::Rc::new(move || self.capture_if_due()), manual);
+    }
+
+    pub(crate) fn capture_if_due(self) {
         if schedule::automatic(self.gate(), self.last_error().as_ref()) {
             self.capture();
         }
@@ -224,20 +244,25 @@ impl Controller {
             return;
         }
         self.busy.set(true);
-        self.background(
-            |engine| {
-                // The failure, if any, is kept in the state and comes back in
-                // the status read right after.
-                let _ = capture::sync_now(&engine.paths, &engine.state, &Utc::now().to_rfc3339());
-                capture::status(&engine.paths, &engine.state)
-            },
-            move |status| {
-                self.status.set(Some(status));
-                self.now.set(Utc::now());
-                self.busy.set(false);
-                self.persist();
-            },
-        );
+        // A successful login destroys the form. A capture started by that
+        // form must still report completion, even if the screen changes.
+        self.owner.run(|| {
+            self.background(
+                |engine| {
+                    // The failure, if any, is kept in the state and comes back in
+                    // the status read right after.
+                    let _ =
+                        capture::sync_now(&engine.paths, &engine.state, &Utc::now().to_rfc3339());
+                    capture::status(&engine.paths, &engine.state)
+                },
+                move |status| {
+                    self.status.set(Some(status));
+                    self.now.set(Utc::now());
+                    self.busy.set(false);
+                    self.persist();
+                },
+            )
+        });
     }
 
     /// Signs in. `web_url` is where the web app lives when the API does not
@@ -292,6 +317,7 @@ impl Controller {
         let _ = Storage::set_item(PAUSED_KEY, paused.to_string());
         if !paused {
             self.capture_if_due();
+            self.sync_accounts(false);
         }
     }
 
