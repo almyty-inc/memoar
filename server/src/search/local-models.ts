@@ -52,6 +52,23 @@ export const LOCAL_EMBEDDING_MODELS: Readonly<Record<string, LocalEmbeddingModel
       "tokenizer_config.json": "3ca953eea6c3c9fcda9cf3df22949ff18b216f7c74bd6459230f3f1013953f3a",
     },
   },
+  // Snowflake Arctic Embed M v2.0, int8, Apache-2.0, 768 dimensions natively.
+  // Recall on par with EmbeddingGemma and slightly faster, but its int8
+  // vocabulary table is expanded to F32 at load: about twice the memory.
+  "arctic-embed-m-v2": {
+    id: "arctic-embed-m-v2",
+    source: "Snowflake/snowflake-arctic-embed-m-v2.0@95c2741480856aa9666782eb4afe11959938017f",
+    license: "Apache-2.0",
+    defaultDir: "/app/models/arctic-embed-m-v2",
+    nativeDimensions: 768,
+    matryoshka: [256],
+    spec: { model: "model_quantized.onnx", pooling: "sentence_embedding", maxTokens: 512, queryPrefix: "query: ", passagePrefix: "" },
+    digests: {
+      "model_quantized.onnx": "03d923bb1850ebdccb068e2f3abd8aa43fe81c50d07d037ef103fe3d0fb78e3b",
+      "tokenizer.json": "f1cc44ad7faaeec47241864835473fd5403f2da94673f3f764a77ebcb0a803ec",
+      "tokenizer_config.json": "6f00514620aff01ba8b7291b2394e98daca5be264cb743805232d9ae27494b2a",
+    },
+  },
   // IBM Granite Embedding 107M multilingual, Apache-2.0, 12 languages
   // trained, XLM-R vocabulary. Four times faster than EmbeddingGemma on CPU.
   "granite-multilingual": {

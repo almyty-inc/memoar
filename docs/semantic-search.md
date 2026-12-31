@@ -23,6 +23,10 @@ CPU through ONNX Runtime:
 - `MEMOAR_EMBEDDINGS_PROVIDER=embeddinggemma`: Google EmbeddingGemma 300M with
   4-bit weights, more than 100 languages, 768 dimensions. It also serves
   `MEMOAR_EMBEDDINGS_DIMENSIONS` of 512, 256 or 128. Gemma Terms of Use.
+- `MEMOAR_EMBEDDINGS_PROVIDER=arctic-embed-m-v2`: Snowflake Arctic Embed M
+  v2.0, int8, 768 dimensions (or 256). Apache-2.0. Recall and speed close to
+  EmbeddingGemma, with about twice its memory (1.5 GB peak while batching).
+  Not in the image: mount its pinned files.
 - `MEMOAR_EMBEDDINGS_PROVIDER=granite-multilingual`: IBM Granite Embedding 107M
   multilingual, 384 dimensions padded to 768. Apache-2.0. About four times
   faster than EmbeddingGemma, with lower recall across languages.
