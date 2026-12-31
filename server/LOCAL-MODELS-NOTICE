@@ -8,9 +8,8 @@ embeddinggemma
   Use of the model is subject to the Gemma Prohibited Use Policy at
   ai.google.dev/gemma/prohibited_use_policy
 
-gte-multilingual-reranker
-  onnx-community/gte-multilingual-reranker-base, revision ee64367e35a2db0da46bb6497e13a18f8bd585cb,
-  converted from Alibaba-NLP/gte-multilingual-reranker-base.
+mmarco-minilm
+  cross-encoder/mmarco-mMiniLMv2-L12-H384-v1, revision 1427fd652930e4ba29e8149678df786c240d8825.
   Licensed under the Apache License, Version 2.0,
   http://www.apache.org/licenses/LICENSE-2.0
 

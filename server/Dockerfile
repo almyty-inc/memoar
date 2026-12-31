@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1.7
 ARG MEMOAR_POTION=1
+ARG MEMOAR_LOCAL_MODELS=1
 FROM scratch AS potion-0
 COPY server/POTION-LICENSE /potion/LICENSE
 
@@ -12,23 +13,38 @@ ADD --chmod=0444 --checksum=sha256:e67e803f624fb4d67dea1c730d06e1067e1b14d830e2c
 FROM potion-${MEMOAR_POTION} AS model
 
 # Multilingual embedder and reranker, selected at runtime with
-# MEMOAR_EMBEDDINGS_PROVIDER=embeddinggemma and MEMOAR_RERANKER=gte-multilingual.
+# MEMOAR_EMBEDDINGS_PROVIDER=embeddinggemma and MEMOAR_RERANKER=mmarco-minilm.
 # Digests match server/src/search/local-models.ts. MEMOAR_LOCAL_MODELS=0 builds
-# an image without them (about 550 MB smaller).
-ARG MEMOAR_LOCAL_MODELS=1
+# an image without them (about 360 MB smaller). The ARG is declared at the
+# top because FROM lines only see global build arguments.
 FROM scratch AS local-models-0
 COPY server/LOCAL-MODELS-NOTICE /models/NOTICE
 
-FROM local-models-0 AS local-models-1
+# The notice copies create the model directories with search permission.
+# ADD --chmod would create them read-only and unsearchable.
+FROM local-models-0 AS local-models-common
+COPY server/LOCAL-MODELS-NOTICE /models/embeddinggemma/NOTICE
+COPY server/LOCAL-MODELS-NOTICE /models/mmarco-minilm/NOTICE
 ARG GEMMA=https://huggingface.co/onnx-community/embeddinggemma-300m-ONNX/resolve/5090578d9565bb06545b4552f76e6bc2c93e4a66
 ADD --chmod=0444 --checksum=sha256:ad1dfee81a70f7944b9b9d1cc6e48075b832881cf33fab2f2b248be78f3f0043 ${GEMMA}/onnx/model_q4.onnx /models/embeddinggemma/model_q4.onnx
 ADD --chmod=0444 --checksum=sha256:599962c3143b040de2dd05e5975be3e9091dd067cacc6a8f7186e3203bab9e02 ${GEMMA}/onnx/model_q4.onnx_data /models/embeddinggemma/model_q4.onnx_data
 ADD --chmod=0444 --checksum=sha256:4dda02faaf32bc91031dc8c88457ac272b00c1016cc679757d1c441b248b9c47 ${GEMMA}/tokenizer.json /models/embeddinggemma/tokenizer.json
 ADD --chmod=0444 --checksum=sha256:3ca953eea6c3c9fcda9cf3df22949ff18b216f7c74bd6459230f3f1013953f3a ${GEMMA}/tokenizer_config.json /models/embeddinggemma/tokenizer_config.json
-ARG GTE=https://huggingface.co/onnx-community/gte-multilingual-reranker-base/resolve/ee64367e35a2db0da46bb6497e13a18f8bd585cb
-ADD --chmod=0444 --checksum=sha256:ccf51dba7f8aa9205753761cfaa68c55f741792501463a3bf25d7e5bcdac7c35 ${GTE}/onnx/model_quantized.onnx /models/gte-multilingual-reranker/model_quantized.onnx
-ADD --chmod=0444 --checksum=sha256:3ffb37461c391f096759f4a9bbbc329da0f36952f88bab061fcf84940c022e98 ${GTE}/tokenizer.json /models/gte-multilingual-reranker/tokenizer.json
-ADD --chmod=0444 --checksum=sha256:6f00514620aff01ba8b7291b2394e98daca5be264cb743805232d9ae27494b2a ${GTE}/tokenizer_config.json /models/gte-multilingual-reranker/tokenizer_config.json
+ARG MMARCO=https://huggingface.co/cross-encoder/mmarco-mMiniLMv2-L12-H384-v1/resolve/1427fd652930e4ba29e8149678df786c240d8825
+ADD --chmod=0444 --checksum=sha256:62c24cdc13d4c9952d63718d6c9fa4c287974249e16b7ade6d5a85e7bbb75626 ${MMARCO}/tokenizer.json /models/mmarco-minilm/tokenizer.json
+ADD --chmod=0444 --checksum=sha256:e7fbfbfa6347b4e414c1cee50d142e2c2f9a895dad68b068ae83a8b564c3837e ${MMARCO}/tokenizer_config.json /models/mmarco-minilm/tokenizer_config.json
+# The reranker repository publishes one int8 graph per CPU family.
+ADD --chmod=0444 --checksum=sha256:6c2513767fb63d008a4377bef7a7a3555433d9436342bb53e35a3a72ffc52d4b ${MMARCO}/onnx/model_quint8_avx2.onnx /models/mmarco-minilm/model_quint8_avx2.onnx
+ADD --chmod=0444 --checksum=sha256:1825907d6c1a9001ff78124780bbde20a614a8c3df3b63409cf3c72c6fe5c8b4 ${MMARCO}/onnx/model_qint8_arm64.onnx /models/mmarco-minilm/model_qint8_arm64.onnx
+
+# Keep the graph for the platform being built. The other one is downloaded
+# and verified, but it never reaches the image.
+FROM node:24-bookworm-slim AS local-models-1
+COPY --from=local-models-common /models /models
+RUN case "$(node -p 'process.arch')" in \
+      arm64) rm /models/mmarco-minilm/model_quint8_avx2.onnx ;; \
+      *) rm /models/mmarco-minilm/model_qint8_arm64.onnx ;; \
+    esac
 
 FROM local-models-${MEMOAR_LOCAL_MODELS} AS local-models
 

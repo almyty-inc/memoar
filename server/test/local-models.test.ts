@@ -40,6 +40,7 @@ describe("local provider selection", () => {
     const missing = { MEMOAR_EMBEDDINGS_DIR: "./missing-model" };
     expect(() => embeddingProviderFromEnv({ ...missing, MEMOAR_EMBEDDINGS_PROVIDER: "embeddinggemma" })).toThrow(/ENOENT/);
     expect(() => embeddingProviderFromEnv({ ...missing, MEMOAR_EMBEDDINGS_PROVIDER: "granite-multilingual" })).toThrow(/ENOENT/);
+    expect(() => embeddingProviderFromEnv({ ...missing, MEMOAR_EMBEDDINGS_PROVIDER: "potion-multilingual" })).toThrow(/ENOENT/);
     expect(() => new LocalOnnxEmbeddingProvider("./missing-model", LOCAL_EMBEDDING_MODELS.embeddinggemma!, 300)).toThrow(/768\|512\|256\|128/);
     expect(() => new LocalOnnxEmbeddingProvider("./missing-model", LOCAL_EMBEDDING_MODELS["granite-multilingual"]!, 256)).toThrow(/384/);
   });

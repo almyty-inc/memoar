@@ -97,7 +97,10 @@ async function rerankChild(name: string): Promise<void> {
   const embedRuns = readdirSync(out).filter((file) => file.startsWith("embed-") && (base.length === 0 || base.some((prefix) => file.startsWith(`embed-${prefix}`)))).map((file) => JSON.parse(read(join(out, file), "utf8")) as { rankings: Record<string, string[]> });
   const scores: Record<string, Record<string, number>> = {};
   const latencies: number[] = [];
-  for (const query of QUERIES) {
+  // MEMOAR_EVAL_RERANK_QUERIES limits scoring to the first N queries, for a
+  // latency-only run of a slow model. Its quality rows are then left out.
+  const limit = Number(process.env.MEMOAR_EVAL_RERANK_QUERIES ?? QUERIES.length);
+  for (const query of QUERIES.slice(0, limit)) {
     const ids = [...new Set(embedRuns.flatMap((run) => run.rankings[query.id] ?? []))];
     scores[query.id] = {};
     for (let i = 0; i < ids.length; i += 30) {

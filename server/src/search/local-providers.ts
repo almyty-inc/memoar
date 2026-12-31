@@ -4,6 +4,7 @@ import { OnnxCrossEncoder } from "./onnx-cross-encoder.js";
 import { LocalOnnxEmbeddingProvider } from "./onnx-embedding-provider.js";
 import { LOCAL_EMBEDDING_MODELS, LOCAL_RERANKERS } from "./local-models.js";
 import { BudgetedReranker } from "./rerank.js";
+import { POTION_MULTILINGUAL_DIGESTS, StaticEmbeddingProvider } from "./static-provider.js";
 
 type Env = Record<string, string | undefined>;
 
@@ -14,9 +15,12 @@ type Env = Record<string, string | undefined>;
  */
 export function localEmbeddingProviderFromEnv(env: Env = process.env): EmbeddingProvider | undefined {
   const kind = env.MEMOAR_EMBEDDINGS_PROVIDER ?? "";
+  const dimensions = Number(env.MEMOAR_EMBEDDINGS_DIMENSIONS ?? 768);
+  if (kind === "potion-multilingual") {
+    return new StaticEmbeddingProvider(env.MEMOAR_EMBEDDINGS_DIR ?? "/app/models/potion-multilingual", POTION_MULTILINGUAL_DIGESTS, dimensions);
+  }
   const model = LOCAL_EMBEDDING_MODELS[kind];
   if (!model) return undefined;
-  const dimensions = Number(env.MEMOAR_EMBEDDINGS_DIMENSIONS ?? 768);
   const batch = Number(env.MEMOAR_EMBEDDINGS_BATCH ?? 8);
   return new LocalOnnxEmbeddingProvider(env.MEMOAR_EMBEDDINGS_DIR ?? model.defaultDir, model, dimensions, batch);
 }
