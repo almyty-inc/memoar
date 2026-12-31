@@ -1,4 +1,5 @@
 import { PotionEmbeddingProvider } from "./potion.js";
+import { localEmbeddingProviderFromEnv } from "./local-providers.js";
 import { DataSource } from "typeorm";
 import type { SessionStore, TenantContext } from "../archive-store.js";
 import { likePattern, workspaceMatchSql } from "../store/postgres/runner.js";
@@ -89,6 +90,8 @@ export function embeddingProviderFromEnv(env: Record<string, string | undefined>
     );
   }
   if (kind === "disabled") return null;
+  const local = localEmbeddingProviderFromEnv(env);
+  if (local) return local;
   throw new Error(`Unknown MEMOAR_EMBEDDINGS_PROVIDER: ${kind}`);
 }
 
