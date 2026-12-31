@@ -1,6 +1,7 @@
 import type { TenantContext } from "../context.js";
 import type { PassageEmbedder } from "../interfaces.js";
 import { contextHeader, PASSAGE_BUILDER_VERSION } from "../../search/passages/build.js";
+import { embedPassages } from "../../search/onnx-embedding-provider.js";
 import type { TenantRunner } from "./runner.js";
 
 /** Passages embedded per round: read in one transaction, written in another. */
@@ -12,8 +13,11 @@ const EMBED_BATCH = 200;
  * (the HTTP provider does) is told apart by that, any other by its class.
  */
 export function embeddingKey(embedder: PassageEmbedder): string {
+  // Local ONNX providers share one class and keep their model as an object
+  // with an id, so two of them must be told apart by that id.
   const model = (embedder as { model?: unknown }).model;
-  const name = typeof model === "string" && model.length > 0 ? model : embedder.constructor.name;
+  const id = typeof model === "object" && model !== null ? (model as { id?: unknown }).id : model;
+  const name = typeof id === "string" && id.length > 0 ? id : embedder.constructor.name;
   return `${name}:${embedder.dimensions}`;
 }
 
@@ -49,9 +53,10 @@ export async function embedSessionPassages(runner: TenantRunner, context: Tenant
   for (;;) {
     const pending = await pendingPassages(runner, context, sessionId, key);
     if (!pending || pending.rows.length === 0) return embedded;
+    // Through the passage prompt, in batches, for providers that have them.
+    const fresh = await embedPassages(embedder, pending.rows.map((row) => `${pending.header}\n${row.text}`));
     const vectors: string[] = [];
-    for (const row of pending.rows) {
-      const vector = await embedder.embed(`${pending.header}\n${row.text}`);
+    for (const vector of fresh) {
       if (vector.length !== embedder.dimensions) throw new Error("embedding_dimension_mismatch");
       vectors.push(`[${vector.join(",")}]`);
     }

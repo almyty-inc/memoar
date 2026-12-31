@@ -36,20 +36,20 @@ export function minimumSimilarity(env: Record<string, string | undefined> = proc
  * The dimension is the provider's and is written into the statement, because
  * a partial index is chosen only for a predicate it can see.
  */
-export async function passageSemantic(manager: EntityManager, tenantId: string, vector: string, dimensions: number, filters: SearchFilters, limit: number, minimum: number): Promise<SemanticHit[]> {
+export async function passageSemantic(manager: EntityManager, tenantId: string, vector: string, dimensions: number, key: string, filters: SearchFilters, limit: number, minimum: number): Promise<SemanticHit[]> {
   const size = Math.trunc(dimensions);
   const values: unknown[] = [tenantId];
   const conditions = sessionConditions(filters, values);
   const filtered = conditions.length > 1;
   const nearest = filtered ? NEAREST_FILTERED : NEAREST_PASSAGES;
   await manager.query("SELECT set_config('hnsw.ef_search', $1, true)", [String(nearest)]);
-  values.push(vector, nearest, minimum, limit);
-  const [vectorIndex, nearestIndex, minimumIndex, limitIndex] = [values.length - 3, values.length - 2, values.length - 1, values.length];
+  values.push(key, vector, nearest, minimum, limit);
+  const [keyIndex, vectorIndex, nearestIndex, minimumIndex, limitIndex] = [values.length - 4, values.length - 3, values.length - 2, values.length - 1, values.length];
   const rows: { id: string; score: number; text: string | null; turnStart: number | null; turnEnd: number | null }[] = await manager.query(`
     WITH nearest AS MATERIALIZED (
       SELECT p.id, p."sessionId", 1 - ((p.embedding::vector(${size})) <=> $${vectorIndex}::vector(${size})) AS similarity
         FROM session_passages p
-       WHERE p."tenantId" = $1 AND p."embeddingDims" = ${size}
+       WHERE p."tenantId" = $1 AND p."embeddingDims" = ${size} AND p."embeddingKey" = $${keyIndex}
        ORDER BY (p.embedding::vector(${size})) <=> $${vectorIndex}::vector(${size})
        LIMIT $${nearestIndex}
     ), allowed AS (

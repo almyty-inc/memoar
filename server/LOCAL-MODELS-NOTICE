@@ -1,0 +1,18 @@
+Local models shipped in /app/models of the Memoar server image
+
+embeddinggemma
+  onnx-community/embeddinggemma-300m-ONNX, revision 5090578d9565bb06545b4552f76e6bc2c93e4a66,
+  converted from google/embeddinggemma-300m.
+  Gemma is provided under and subject to the Gemma Terms of Use found at
+  ai.google.dev/gemma/terms
+  Use of the model is subject to the Gemma Prohibited Use Policy at
+  ai.google.dev/gemma/prohibited_use_policy
+
+mmarco-minilm
+  cross-encoder/mmarco-mMiniLMv2-L12-H384-v1, revision 1427fd652930e4ba29e8149678df786c240d8825.
+  Licensed under the Apache License, Version 2.0,
+  http://www.apache.org/licenses/LICENSE-2.0
+
+The model files are unmodified copies of the files at those revisions. Memoar
+runs them in process with ONNX Runtime. No text is sent to the model authors
+or any other third party.

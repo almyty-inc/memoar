@@ -1,4 +1,7 @@
 import { PotionEmbeddingProvider } from "./potion.js";
+import { localEmbeddingProviderFromEnv } from "./local-providers.js";
+import { embedQuery } from "./onnx-embedding-provider.js";
+import { embeddingKey } from "../store/postgres/passage-embeddings.js";
 import { DataSource } from "typeorm";
 import type { SessionStore, TenantContext } from "../archive-store.js";
 import { excerptAround, words, type SearchCandidate, type SearchFilters } from "./backends.js";
@@ -92,6 +95,8 @@ export function embeddingProviderFromEnv(env: Record<string, string | undefined>
     );
   }
   if (kind === "disabled") return null;
+  const local = localEmbeddingProviderFromEnv(env);
+  if (local) return local;
   throw new Error(`Unknown MEMOAR_EMBEDDINGS_PROVIDER: ${kind}`);
 }
 
@@ -103,7 +108,7 @@ export class PostgresVectorSearchProvider implements SemanticSearchProvider {
   ) {}
 
   async search(context: TenantContext, query: string, filters: SearchFilters, limit: number): Promise<SearchCandidate[]> {
-    const vector = await this.embeddings.embed(query);
+    const vector = await embedQuery(this.embeddings, query);
     if (vector.length !== this.embeddings.dimensions) throw new Error("embedding_dimension_mismatch");
     const literal = `[${vector.join(",")}]`;
     const minimum = minimumSimilarity();
@@ -112,10 +117,14 @@ export class PostgresVectorSearchProvider implements SemanticSearchProvider {
     // every candidate row instead. Ties are broken by id over the bounded set.
     const rows = await this.dataSource.transaction(async (manager): Promise<SemanticHit[]> => {
       await manager.query("SELECT set_config('memoar.tenant_id', $1, true)", [context.tenantId]);
-      const fromPassages = await passageSemantic(manager, context.tenantId, literal, this.embeddings.dimensions, filters, limit, minimum);
+      const fromPassages = await passageSemantic(manager, context.tenantId, literal, this.embeddings.dimensions, embeddingKey(this.embeddings), filters, limit, minimum);
       // The session-level vectors have the original fixed dimension. A
       // provider of another dimension has only passage vectors.
       if (this.embeddings.dimensions !== SESSION_VECTOR_DIMENSIONS) return fromPassages;
+      // Session vectors carry no record of their model, and archives so far
+      // were embedded by potion or the HTTP provider. Comparing a query from
+      // any other model with them would rank noise, so those use passages only.
+      if (!(this.embeddings instanceof PotionEmbeddingProvider || this.embeddings instanceof HttpEmbeddingProvider)) return fromPassages;
       if (!await hasUnindexedSessions(manager, context.tenantId, "vectors", unembeddedSessionsSql(SESSION_VECTOR_DIMENSIONS))) return fromPassages;
       const fromSessions = await sessionSemantic(manager, context.tenantId, literal, filters, limit, minimum);
       return [...fromPassages, ...fromSessions]

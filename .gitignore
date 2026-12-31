@@ -18,3 +18,4 @@ web/test-results/
 web/playwright-report/
 playwright-report/
 test-results/
+server/test/eval/results/
