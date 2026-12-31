@@ -27,7 +27,7 @@ fn snapshot(ctl: Controller) -> Snapshot {
     Snapshot {
         status: ctl.status.get(),
         mode: ctl.mode(),
-        can_capture: ctl.can_capture(),
+        can_capture: ctl.can_sync(),
         has_web_app: ctl.web_app().is_some(),
         now: ctl.now.get().max(Utc::now()),
         chat_status: chat_status(&ctl.accounts.views.get()),
@@ -123,7 +123,7 @@ fn listen(ctl: Controller, tray: Arc<dyn Tray>, picks: Receiver<Action>) {
 
 fn act(ctl: Controller, tray: &dyn Tray, action: Action) {
     match action {
-        Action::SyncNow => ctl.capture(),
+        Action::SyncNow => ctl.sync_all(),
         Action::TogglePause => ctl.toggle_pause(),
         Action::OpenWebApp => ctl.open_web_app(),
         Action::ShowWindow => tray.show_window(),

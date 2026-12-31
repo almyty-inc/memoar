@@ -17,7 +17,7 @@ const WEB_APP_KEYS: &str = "mod+o";
 
 pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
     let status = move || ctl.status.get().unwrap_or_default();
-    on_key(CAPTURE_KEYS, move |_| ctl.capture());
+    on_key(CAPTURE_KEYS, move |_| ctl.sync_all());
     on_key(WEB_APP_KEYS, move |_| ctl.open_web_app());
     let body = view()
         .child(header(ctl, status))
@@ -71,7 +71,11 @@ fn header(ctl: Controller, status: impl Fn() -> Status + Copy + 'static) -> impl
         )
         .child(
             text(move || {
-                if ctl.external_sync() {
+                if ctl.paused.get() && ctl.external_sync() {
+                    "App paused · CLI syncing".to_owned()
+                } else if ctl.paused.get() && (ctl.busy.get() || ctl.accounts.importing()) {
+                    "Paused · finishing current work".to_owned()
+                } else if ctl.external_sync() {
                     "Syncing via CLI".to_owned()
                 } else {
                     caption(ctl.mode()).to_owned()
@@ -111,25 +115,23 @@ fn header(ctl: Controller, status: impl Fn() -> Status + Copy + 'static) -> impl
                     },
                     "pause",
                     || false,
-                    move || ctl.mode() != Mode::Stopped && !ctl.external_sync(),
+                    move || ctl.mode() != Mode::Stopped,
                     None,
                     move || ctl.toggle_pause(),
                 ))
                 .child(button(
                     move || {
-                        if ctl.external_sync() {
-                            "Syncing".to_owned()
-                        } else if ctl.busy.get() {
-                            "Capturing".to_owned()
+                        if ctl.external_sync() || ctl.busy.get() || ctl.accounts.importing() {
+                            "Syncing…".to_owned()
                         } else {
-                            "Capture now".to_owned()
+                            "Sync now".to_owned()
                         }
                     },
                     "capture-now",
                     || true,
-                    move || ctl.can_capture(),
+                    move || ctl.can_sync(),
                     Some(key_label(CAPTURE_KEYS)),
-                    move || ctl.capture(),
+                    move || ctl.sync_all(),
                 )),
         )
 }
@@ -147,7 +149,7 @@ fn queue_notice(status: &Status) -> Option<String> {
     }
     (!parts.is_empty()).then(|| parts.join(" · "))
 }
-/// Leaving the window: settings, the web app, or this machine's sign-in.
+/// Leaving the window: settings or the web app.
 fn footer(ctl: Controller) -> impl IntoElement {
     view()
         .flex_row()
@@ -168,13 +170,5 @@ fn footer(ctl: Controller) -> impl IntoElement {
             || true,
             Some(key_label(WEB_APP_KEYS)),
             move || ctl.open_web_app(),
-        ))
-        .child(button(
-            || "Sign out".to_owned(),
-            "sign-out",
-            || false,
-            move || !ctl.busy.get(),
-            None,
-            move || ctl.sign_out(),
         ))
 }

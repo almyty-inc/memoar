@@ -101,11 +101,11 @@ impl AccountSync {
         state
     }
 
-    /// Count only chats in this connection's checkpoint. Older versions of
+    /// Count only chats and attachments in this connection's checkpoint. Older versions of
     /// the same chat and files from a previous connection do not add to it.
-    pub(crate) fn uploaded(&self, id: &str) -> Option<usize> {
+    pub(crate) fn uploaded(&self, id: &str) -> Option<(usize, usize)> {
         let state = self.state(id);
-        if !state.connected || state.known.is_empty() {
+        if !state.connected || (state.known.is_empty() && state.files.is_empty()) {
             return None;
         }
         let file = self.data_dir.join("queue.sqlite3");
@@ -113,9 +113,25 @@ impl AccountSync {
             return None;
         }
         let queue = memoar_daemon::OfflineQueue::open(&file).ok()?;
-        let paths = queue.uploaded_paths(by_id(id)?.info().source).ok()?;
+        let info = by_id(id)?.info();
+        let paths = queue.uploaded_paths(info.source).ok()?;
+        let attachments = queue.uploaded_paths(info.file_source).ok()?;
+        let files = self.dir(id).files();
+        let uploaded_files = state
+            .files
+            .values()
+            .filter(|entry| {
+                entry.status == super::files::FileStatus::Fetched
+                    && attachments.contains(
+                        files
+                            .join(super::sink::stored_file_name(&entry.file.id))
+                            .to_string_lossy()
+                            .as_ref(),
+                    )
+            })
+            .count();
         let dir = self.dir(id).conversations();
-        Some(
+        Some((
             state
                 .known
                 .keys()
@@ -124,7 +140,8 @@ impl AccountSync {
                     paths.contains(path.to_string_lossy().as_ref())
                 })
                 .count(),
-        )
+            uploaded_files,
+        ))
     }
 
     fn save(&self, id: &str, state: &SyncState) -> Result<(), String> {
@@ -276,6 +293,10 @@ impl AccountSync {
     /// signed out.
     #[must_use]
     pub fn sync(&self, id: &str) -> (SyncState, Outcome) {
+        self.sync_prefer(id, None)
+    }
+
+    pub(crate) fn sync_prefer(&self, id: &str, preferred: Option<String>) -> (SyncState, Outcome) {
         let state = self.state(id);
         let (Some(service), Ok(host)) = (by_id(id), self.host()) else {
             return (state, Outcome::default());
@@ -300,6 +321,7 @@ impl AccountSync {
             };
             return (state, Outcome::default());
         }
+        state.preferred_file = preferred;
         let outcome = engine::run(
             service,
             &mut transport,
@@ -309,6 +331,7 @@ impl AccountSync {
             Limits::default(),
             &mut Jitter::from_time(),
         );
+        state.preferred_file = None;
         (state, outcome)
     }
 

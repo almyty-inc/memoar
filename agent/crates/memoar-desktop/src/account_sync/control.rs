@@ -41,6 +41,7 @@ pub struct ServiceView {
     pub(crate) activity: Activity,
     pub(crate) result: Option<String>,
     pub(crate) uploaded: Option<usize>,
+    pub(crate) uploaded_files: Option<usize>,
 }
 
 #[derive(Clone, Copy)]
@@ -51,6 +52,8 @@ pub(crate) struct Accounts {
     pub notice: Signal<Option<String>>,
     /// A scheduled round over every service is running.
     round: Signal<bool>,
+    paused: Signal<bool>,
+    status: Signal<Option<crate::capture::Status>>,
 }
 
 // Older versions recorded a failed session refresh as a logout. Probe the
@@ -73,12 +76,16 @@ fn initial() -> Vec<ServiceView> {
             activity: Activity::Idle,
             result: None,
             uploaded: None,
+            uploaded_files: None,
         })
         .collect()
 }
 
 impl Accounts {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(
+        paused: Signal<bool>,
+        status: Signal<Option<crate::capture::Status>>,
+    ) -> Self {
         let sync = Paths::resolve()
             .ok()
             .map(|paths| Arc::new(AccountSync::new(&paths, web::host())));
@@ -88,7 +95,27 @@ impl Accounts {
             views: signal(initial()),
             notice: signal(None),
             round: signal(false),
+            paused,
+            status,
         }
+    }
+
+    pub(crate) fn allowed(self) -> bool {
+        !self.paused.get()
+            && self.status.get().is_some_and(|s| {
+                s.signed_in
+                    && !s
+                        .last_error
+                        .as_ref()
+                        .is_some_and(crate::failure::Failure::stops_capture)
+            })
+    }
+
+    pub(crate) fn importing(self) -> bool {
+        self.views
+            .get()
+            .iter()
+            .any(|v| v.activity == Activity::Importing)
     }
 
     /// Whether this system has a web view to sign in with.
@@ -108,6 +135,7 @@ impl Accounts {
         self.update(id, |view| {
             if !state.connected {
                 view.uploaded = None;
+                view.uploaded_files = None;
             }
             view.state = state;
             view.activity = Activity::Idle;
@@ -177,14 +205,17 @@ impl Accounts {
                 })
                 .await
                 {
-                    for (id, uploaded) in counts {
-                        if self
-                            .views
-                            .get()
-                            .iter()
-                            .any(|v| v.id == id && v.uploaded != uploaded)
-                        {
-                            self.update(id, |v| v.uploaded = uploaded);
+                    for (id, counts) in counts {
+                        let (uploaded, files) = counts.unzip();
+                        if self.views.get().iter().any(|v| {
+                            v.id == id
+                                && v.state.connected
+                                && (v.uploaded != uploaded || v.uploaded_files != files)
+                        }) {
+                            self.update(id, |v| {
+                                v.uploaded = uploaded;
+                                v.uploaded_files = files;
+                            });
                         }
                     }
                 }
@@ -199,6 +230,9 @@ impl Accounts {
                     .collect::<Vec<_>>()
             })
             .await;
+            while self.status.get().is_none() {
+                timer(Duration::from_millis(100)).await;
+            }
             if let Ok(states) = states {
                 for (id, state) in states {
                     if self
@@ -211,7 +245,7 @@ impl Accounts {
                     }
                     let recheck = recheck_session(&state);
                     self.set_state(id, state);
-                    if recheck {
+                    if recheck && self.allowed() {
                         let notify = fetched.clone();
                         self.run(
                             id,
@@ -219,7 +253,7 @@ impl Accounts {
                             move |sync| sync.check(id),
                             move |state| {
                                 self.set_state(id, state);
-                                self.round(notify);
+                                self.round(notify, false);
                             },
                         );
                     }
@@ -227,7 +261,7 @@ impl Accounts {
             }
             self.listen(fetched.clone());
             loop {
-                self.round(fetched.clone());
+                self.round(fetched.clone(), false);
                 timer(TICK).await;
             }
         });
@@ -242,8 +276,12 @@ impl Accounts {
                     blocking(move || memoar_cli::chats::take_requests(&runtime)).await
                 {
                     for request in requests {
-                        let reply =
-                            self.dispatch(request.provider.id(), request.action, fetched.clone());
+                        let reply = self.dispatch(
+                            request.provider.id(),
+                            request.action,
+                            request.file_id.clone(),
+                            fetched.clone(),
+                        );
                         let _ = blocking(move || request.respond(reply)).await;
                     }
                 }
@@ -256,6 +294,7 @@ impl Accounts {
         self,
         id: &'static str,
         action: memoar_cli::chats::Action,
+        preferred: Option<String>,
         fetched: Rc<dyn Fn()>,
     ) -> memoar_cli::chats::Reply {
         use memoar_cli::chats::{Action, Reply};
@@ -266,11 +305,26 @@ impl Accounts {
         if view.activity != Activity::Idle {
             return Reply::Busy;
         }
+        let preferred = if matches!(action, Action::SyncFile) {
+            let Some(file) = preferred.filter(|file| {
+                state
+                    .files
+                    .get(file)
+                    .is_some_and(|entry| entry.status == super::files::FileStatus::Pending)
+            }) else {
+                return Reply::Unavailable;
+            };
+            Some(file)
+        } else {
+            None
+        };
         match action {
             Action::Connect if state.connected && state.health != Health::NeedsSignIn => {
                 return Reply::AlreadyConnected;
             }
-            Action::Connect | Action::Sync if !self.available() => return Reply::Unavailable,
+            Action::Connect | Action::Sync | Action::SyncFile if !self.available() => {
+                return Reply::Unavailable;
+            }
             Action::Connect if matches!(state.health,Health::Throttled{until} if until>Utc::now()) =>
             {
                 return Reply::Waiting;
@@ -281,22 +335,36 @@ impl Accounts {
             Action::Pause if state.paused => return Reply::Unchanged,
             Action::Resume if !state.paused => return Reply::Unchanged,
             Action::Pause | Action::Resume => self.toggle_pause(id),
-            Action::Sync if state.health == Health::NeedsSignIn => return Reply::SignInRequired,
-            Action::Sync if state.paused => return Reply::Paused,
-            Action::Sync if !state.due(Utc::now()) => return Reply::Waiting,
-            Action::Sync => self.sync_now(id, fetched),
+            Action::Sync | Action::SyncFile if state.health == Health::NeedsSignIn => {
+                return Reply::SignInRequired;
+            }
+            Action::Sync | Action::SyncFile if !self.allowed() || state.paused => {
+                return Reply::Paused;
+            }
+            Action::Sync | Action::SyncFile if !state.due(Utc::now()) => return Reply::Waiting,
+            Action::Sync | Action::SyncFile => self.sync_now(id, fetched, preferred),
         }
         Reply::Started
     }
 
     /// One pass for every service that is due, one after the other.
-    fn round(self, fetched: Rc<dyn Fn()>) {
+    pub(crate) fn round(self, fetched: Rc<dyn Fn()>, manual: bool) {
+        if !self.allowed() || !self.available() {
+            return;
+        }
+        let ready = move |state: &SyncState, now| {
+            if manual {
+                state.due(now)
+            } else {
+                scheduled(state, now)
+            }
+        };
         let now = Utc::now();
         let due: Vec<&'static str> = self
             .views
             .get()
             .iter()
-            .filter(|view| view.activity == Activity::Idle && scheduled(&view.state, now))
+            .filter(|view| view.activity == Activity::Idle && ready(&view.state, now))
             .map(|view| view.id)
             .collect();
         if due.is_empty() || self.round.get() {
@@ -306,34 +374,39 @@ impl Accounts {
             return;
         };
         self.round.set(true);
-        spawn(async move {
-            for id in due {
-                if !self.views.get().iter().any(|v| {
-                    v.id == id && v.activity == Activity::Idle && scheduled(&v.state, Utc::now())
-                }) {
-                    continue;
-                }
-                self.update(id, |view| {
-                    view.activity = Activity::Importing;
-                    view.result = None;
-                });
-                self.track_progress(id, sync.clone());
-                let worker = sync.clone();
-                match blocking(move || worker.sync(id)).await {
-                    Ok((state, outcome)) => {
-                        self.set_state(id, state);
-                        if outcome.fetched > 0 {
-                            fetched();
+        self.owner.run(|| {
+            spawn(async move {
+                for id in due {
+                    if !self.allowed() {
+                        break;
+                    }
+                    if !self.views.get().iter().any(|v| {
+                        v.id == id && v.activity == Activity::Idle && ready(&v.state, Utc::now())
+                    }) {
+                        continue;
+                    }
+                    self.update(id, |view| {
+                        view.activity = Activity::Importing;
+                        view.result = None;
+                    });
+                    self.track_progress(id, sync.clone());
+                    let worker = sync.clone();
+                    match blocking(move || worker.sync(id)).await {
+                        Ok((state, outcome)) => {
+                            self.set_state(id, state);
+                            if self.allowed() && (outcome.fetched > 0 || outcome.files > 0) {
+                                fetched();
+                            }
+                        }
+                        Err(_) => {
+                            self.update(id, |view| view.activity = Activity::Idle);
+                            self.notice
+                                .set(Some("Chat sync stopped. Try again.".to_owned()));
                         }
                     }
-                    Err(_) => {
-                        self.update(id, |view| view.activity = Activity::Idle);
-                        self.notice
-                            .set(Some("Chat sync stopped. Try again.".to_owned()));
-                    }
                 }
-            }
-            self.round.set(false);
+                self.round.set(false);
+            })
         });
     }
 
@@ -407,7 +480,7 @@ impl Accounts {
                 let ready = state.connected && state.health == Health::Ok;
                 self.set_state(id, state);
                 if ready {
-                    self.sync_now(id, fetched);
+                    self.sync_now(id, fetched, None);
                 }
             }
             Err(message) => {
@@ -417,16 +490,32 @@ impl Accounts {
         }
     }
 
-    pub(crate) fn sync_now(self, id: &'static str, fetched: Rc<dyn Fn()>) {
+    pub(crate) fn sync_now(
+        self,
+        id: &'static str,
+        fetched: Rc<dyn Fn()>,
+        preferred: Option<String>,
+    ) {
+        if !self.allowed() {
+            return;
+        }
         self.run(
             id,
             Activity::Importing,
-            move |sync| sync.sync(id),
+            move |sync| sync.sync_prefer(id, preferred),
             move |(state, outcome)| {
-                let message = sync_result(&state, outcome.fetched);
+                let message = if outcome.files > 0 && state.health == Health::Ok {
+                    Some(format!(
+                        "{} {} saved locally.",
+                        outcome.files,
+                        if outcome.files == 1 { "file" } else { "files" }
+                    ))
+                } else {
+                    sync_result(&state, outcome.fetched)
+                };
                 self.set_state(id, state);
                 self.update(id, |view| view.result = message);
-                if outcome.fetched > 0 {
+                if self.allowed() && (outcome.fetched > 0 || outcome.files > 0) {
                     fetched();
                 }
             },

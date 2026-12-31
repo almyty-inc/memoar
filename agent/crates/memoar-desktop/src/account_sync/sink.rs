@@ -68,22 +68,8 @@ impl QueueSink {
     }
 }
 
-pub use memoar_cli::chats::file_name;
+pub use memoar_cli::chats::{file_name, stored_file_name};
 
-/// A service's file id as a file name: the id itself, with anything but
-/// letters, digits, `-` and `_` replaced, so it ends the source path.
-#[must_use]
-pub fn stored_file_name(id: &str) -> String {
-    id.chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect()
-}
 /// The masks the CLI's configuration sets, read as capture reads them.
 #[must_use]
 pub fn configured_redaction(config_dir: &Path) -> RedactionConfig {
@@ -222,6 +208,47 @@ mod tests {
         assert_eq!(pending[0].file_name.as_deref(), Some("plot one.png"));
         assert_eq!(pending[0].content_path(), kept.as_path());
         assert!(!pending[0].redacted);
+
+        // A cached attachment stays local-only until the uploader acknowledges
+        // this exact path. A later revision must wait for its own acknowledgement.
+        use crate::account_sync::files::{FileEntry, FileStatus};
+        use crate::account_sync::runner::AccountSync;
+        use crate::paths::Paths;
+        let sync = AccountSync::new(
+            &Paths {
+                home: temp.path().to_owned(),
+                config_dir: temp.path().join("config"),
+                data_dir: temp.path().to_owned(),
+            },
+            None,
+        );
+        let mut state = SyncState {
+            connected: true,
+            ..SyncState::default()
+        };
+        state.files.insert(
+            file.id.clone(),
+            FileEntry {
+                file: file.clone(),
+                status: FileStatus::Fetched,
+            },
+        );
+        sink.checkpoint(&state);
+        assert_eq!(sync.uploaded("chatgpt"), Some((0, 0)));
+        queue
+            .mark_synced(&pending[0].sha256, &pending[0].source_path)
+            .unwrap();
+        assert_eq!(sync.uploaded("chatgpt"), Some((0, 1)));
+        sink.store_file(
+            &chatgpt(),
+            &Download {
+                file: &file,
+                bytes: b"new revision",
+                content_type: Some("image/png"),
+            },
+        )
+        .unwrap();
+        assert_eq!(sync.uploaded("chatgpt"), Some((0, 0)));
     }
 
     #[test]

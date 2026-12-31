@@ -67,6 +67,7 @@ pub(crate) struct Setup {
     /// The last server check: what answered, or why nothing did.
     pub found: Signal<Option<Result<crate::server::Found, String>>>,
     pub working: Signal<bool>,
+    pub sources_from_home: Signal<bool>,
     /// What the last change did, in a sentence.
     pub outcome: Signal<Option<String>>,
     pub problem: Signal<Option<String>>,
@@ -85,6 +86,7 @@ impl Setup {
             receiving: signal(Receiving::Off),
             found: signal(None),
             working: signal(false),
+            sources_from_home: signal(false),
             outcome: signal(None),
             problem: signal(None),
         }
@@ -103,6 +105,9 @@ impl Controller {
         setup.problem.set(None);
         setup.plan.set(None);
         setup.found.set(None);
+        if route == Route::Sources {
+            setup.sources_from_home.set(self.route.get() == Route::Home);
+        }
         self.route.set(route);
         match route {
             Route::Agents => self.load_agents(),
@@ -146,11 +151,15 @@ impl Controller {
             return;
         };
         let setup = self.setup;
+        let updating = connect
+            && matches!(setup.agents.get(), Loaded::Ready(rows) if ids.iter().all(|id|rows.iter().any(|row| row.id==*id && row.link==agents::Link::Outdated)));
         setup.working.set(true);
         setup.outcome.set(None);
         setup.problem.set(None);
         self.work(
-            move |paths| agents::plan(paths, &program, &ids, connect),
+            move |paths| {
+                agents::plan(paths, &program, &ids, connect).map(|plan| Plan { updating, ..plan })
+            },
             move |plan| {
                 setup.working.set(false);
                 match plan {

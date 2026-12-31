@@ -19,7 +19,12 @@ pub enum ChatCommand {
     /// Sign in using the local Memoar window.
     Connect { provider: Provider },
     /// Request a sync, respecting provider limits.
-    Sync { provider: Provider },
+    Sync {
+        provider: Provider,
+        /// Try this pending attachment first within the regular download allowance.
+        #[arg(long)]
+        file_id: Option<String>,
+    },
     /// Stop automatic imports.
     Pause { provider: Provider },
     /// Resume automatic imports.
@@ -96,6 +101,7 @@ impl Provider {
 pub enum Action {
     Connect,
     Sync,
+    SyncFile,
     Pause,
     Resume,
     Disconnect,
@@ -117,8 +123,13 @@ pub enum Reply {
 /// Maps a provider's opaque conversation ID to the same filename as the writer.
 #[must_use]
 pub fn file_name(id: &str) -> String {
-    let safe: String = id
-        .chars()
+    format!("{}.json", stored_file_name(id))
+}
+
+/// The same safe basename for attachment capture and progress reports.
+#[must_use]
+pub fn stored_file_name(id: &str) -> String {
+    id.chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
                 c
@@ -126,8 +137,39 @@ pub fn file_name(id: &str) -> String {
                 '_'
             }
         })
-        .collect();
-    format!("{safe}.json")
+        .collect()
+}
+
+fn attachment_counts(
+    state: &Value,
+    dir: &std::path::Path,
+    acked: Option<&std::collections::HashSet<String>>,
+) -> Value {
+    let mut saved = 0_usize;
+    let mut uploaded = 0_usize;
+    let mut pending = 0_usize;
+    let mut retrying = 0_usize;
+    let mut skipped = 0_usize;
+    for (key, entry) in state["files"]
+        .as_object()
+        .into_iter()
+        .flat_map(|items| items.iter())
+    {
+        match entry["status"]["kind"].as_str() {
+            Some("fetched") => {
+                saved += 1;
+                let id = entry["id"].as_str().unwrap_or(key);
+                let path = dir.join("files").join(stored_file_name(id));
+                if acked.is_some_and(|paths| paths.contains(path.to_string_lossy().as_ref())) {
+                    uploaded += 1;
+                }
+            }
+            Some("failed") => retrying += 1,
+            Some("notFetched") => skipped += 1,
+            _ => pending += 1,
+        }
+    }
+    json!({"total":saved+pending+retrying+skipped,"saved":saved,"uploaded":acked.map(|_|uploaded),"pending":pending,"retrying":retrying,"skipped":skipped})
 }
 
 pub(crate) fn summary(paths: &RuntimePaths, queue: &OfflineQueue) -> Value {
@@ -147,7 +189,8 @@ pub(crate) fn summary(paths: &RuntimePaths, queue: &OfflineQueue) -> Value {
                 acked.contains(path.to_string_lossy().as_ref())
             }).count()
         });
-        json!({"id":id,"connected":state["connected"],"paused":state["paused"],
+        let files=attachment_counts(&state,&dir,queue.uploaded_paths(&format!("{id}-web-file")).ok().as_ref());
+        json!({"id":id,"files":files,"connected":state["connected"],"paused":state["paused"],
             "saved":known.map_or(0,serde_json::Map::len),"uploaded":uploaded,
             "status":state["health"]["kind"],"lastSyncAt":state["lastSyncAt"],
             "listingComplete":state["listingComplete"],"retryAt":state["health"]["until"].as_str().or(state["retryAt"].as_str()),
@@ -162,6 +205,8 @@ const TTL: Duration = Duration::from_secs(20);
 pub struct Request {
     pub provider: Provider,
     pub action: Action,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_id: Option<String>,
     machine: String,
     #[serde(skip)]
     reply: PathBuf,
@@ -251,7 +296,14 @@ pub(crate) fn execute(cmd: &ChatCommand, paths: &RuntimePaths) -> Result<Command
             });
         }
         ChatCommand::Connect { provider } => (provider, Action::Connect),
-        ChatCommand::Sync { provider } => (provider, Action::Sync),
+        ChatCommand::Sync {
+            provider,
+            file_id: Some(_),
+        } => (provider, Action::SyncFile),
+        ChatCommand::Sync {
+            provider,
+            file_id: None,
+        } => (provider, Action::Sync),
         ChatCommand::Pause { provider } => (provider, Action::Pause),
         ChatCommand::Resume { provider } => (provider, Action::Resume),
         ChatCommand::Disconnect { provider } => (provider, Action::Disconnect),
@@ -260,7 +312,26 @@ pub(crate) fn execute(cmd: &ChatCommand, paths: &RuntimePaths) -> Result<Command
     let dir = control(paths);
     let request = dir.join(format!("{id}.request"));
     let reply = dir.join(format!("{id}.reply"));
+    let file_id = match cmd {
+        ChatCommand::Sync {
+            file_id: Some(file),
+            ..
+        } => {
+            if file.is_empty()
+                || file.len() > 256
+                || file.contains("://")
+                || file.chars().any(char::is_control)
+            {
+                return Err(AppError::usage(
+                    "Use a pending attachment ID, up to 256 bytes.",
+                ));
+            }
+            Some(file.clone())
+        }
+        _ => None,
+    };
     let message = Request {
+        file_id,
         provider,
         action,
         machine: config.machine_id,
@@ -279,7 +350,11 @@ pub(crate) fn execute(cmd: &ChatCommand, paths: &RuntimePaths) -> Result<Command
             let _ = fs::remove_file(&reply);
             let result: Reply =
                 serde_json::from_slice(&bytes).map_err(|e| AppError::internal(e.to_string()))?;
-            let action = json!(action);
+            let action = if matches!(action, Action::SyncFile) {
+                json!("sync")
+            } else {
+                json!(action)
+            };
             return Ok(CommandOutput {
                 command: format!("chats {}", action.as_str().unwrap_or_default()),
                 data: json!({"provider":provider,"result":result,"check":"memoar chats status"}),
@@ -324,6 +399,22 @@ mod tests {
             request.respond(Reply::Started);
             assert_eq!(task.join().unwrap().unwrap().data["result"], "started");
         });
+    }
+
+    #[test]
+    fn file_summary_separates_local_from_uploaded_without_exposing_file_ids() {
+        let state = json!({"files":{"private/a":{"status":{"kind":"fetched"}},"b":{"status":{"kind":"pending"}},"c":{"status":{"kind":"notFetched"}},"d":{"status":{"kind":"failed"}}}});
+        let dir = PathBuf::from("provider");
+        assert!(attachment_counts(&state, &dir, None)["uploaded"].is_null());
+        let acked = std::collections::HashSet::from([dir
+            .join("files")
+            .join("private_a")
+            .to_string_lossy()
+            .into_owned()]);
+        assert_eq!(
+            attachment_counts(&state, &dir, Some(&acked)),
+            json!({"total":4,"saved":1,"uploaded":1,"pending":1,"retrying":1,"skipped":1})
+        );
     }
 
     #[test]

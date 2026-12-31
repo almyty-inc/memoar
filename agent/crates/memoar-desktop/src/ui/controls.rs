@@ -47,6 +47,18 @@ pub(crate) fn button(
     keys: Option<String>,
     press: impl Fn() + 'static,
 ) -> impl IntoElement {
+    named_button("", label, id, primary, enabled, keys, press)
+}
+
+pub(crate) fn named_button(
+    subject: &str,
+    label: impl Fn() -> String + Copy + 'static,
+    id: &str,
+    primary: impl Fn() -> bool + Copy + 'static,
+    enabled: impl Fn() -> bool + Copy + 'static,
+    keys: Option<String>,
+    press: impl Fn() + 'static,
+) -> impl IntoElement {
     let l = look();
     let ink = move || if primary() { l.on_primary } else { l.text };
     let fill = move || {
@@ -56,6 +68,7 @@ pub(crate) fn button(
             AdaptiveColor::TRANSPARENT
         }
     };
+    let subject = subject.to_owned();
     let control = view()
         .test_id(id)
         .flex_row()
@@ -66,7 +79,13 @@ pub(crate) fn button(
         .items_center()
         .justify_center()
         .role(|| AccessibilityRole::Button)
-        .label(label)
+        .label(move || {
+            if subject.is_empty() {
+                label()
+            } else {
+                format!("{} · {subject}", label())
+            }
+        })
         .disabled(move || !enabled())
         .border(px(1.0))
         .border_color(move || if primary() { l.primary } else { l.rule })

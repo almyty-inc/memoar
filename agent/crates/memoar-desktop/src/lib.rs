@@ -68,7 +68,8 @@ pub fn App() -> impl IntoElement {
     let ctl = controller::Controller::new();
     ctl.start();
     // Conversations a pass queued go up with the next capture.
-    ctl.accounts.start(std::rc::Rc::new(move || ctl.capture()));
+    ctl.accounts
+        .start(std::rc::Rc::new(move || ctl.capture_if_due()));
     tray_link::attach(ctl);
     ui::root(ctl)
 }

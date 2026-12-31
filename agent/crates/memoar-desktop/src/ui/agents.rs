@@ -37,6 +37,9 @@ pub(crate) fn of(name: &str) -> Agent {
             ink: AdaptiveColor::rgb(0xffffff, 0x101827),
         },
         "Antigravity CLI" | "Antigravity" => agent("AG", 0x5b8def, 0x5b8def),
+        "Windsurf" | "Windsurf (Cascade)" => agent("WS", 0x167974, 0x167974),
+        "Gemini" | "Gemini CLI" => agent("GM", 0x4562c2, 0x4562c2),
+        "Grok" | "Grok CLI" => agent("GK", 0x4c5265, 0x4c5265),
         "Cursor" => agent("CU", 0x8a94a6, 0x8a94a6),
         "OpenCode" => agent("OC", 0x2fbf8f, 0x2fbf8f),
         "GitHub Copilot" | "Copilot" => agent("CP", 0xc26be0, 0xc26be0),
@@ -53,7 +56,10 @@ pub(crate) fn of(name: &str) -> Agent {
 /// Two letters for a name without a monogram of its own: the initials of
 /// its first two words, or its first two letters.
 fn initials(name: &str) -> String {
-    let words: Vec<&str> = name.split_whitespace().collect();
+    let words: Vec<&str> = name
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|s| !s.is_empty())
+        .collect();
     let letters: String = match words.as_slice() {
         [first, second, ..] => first
             .chars()

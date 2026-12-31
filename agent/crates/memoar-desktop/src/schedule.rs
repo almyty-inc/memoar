@@ -45,10 +45,10 @@ pub fn mode(gate: Gate, last_error: Option<&Failure>) -> Mode {
         Mode::SignedOut
     } else if stopped(last_error) {
         Mode::Stopped
-    } else if gate.busy {
-        Mode::Busy
     } else if gate.paused {
         Mode::Paused
+    } else if gate.busy {
+        Mode::Busy
     } else {
         Mode::Capturing
     }
@@ -60,19 +60,18 @@ pub fn automatic(gate: Gate, last_error: Option<&Failure>) -> bool {
     mode(gate, last_error) == Mode::Capturing
 }
 
-/// Whether "Capture now" can be pressed. Pausing stops the timer, not the
-/// person, so a paused machine can still capture on request.
+/// Sync now follows the same pause and ownership rules as the timer.
 #[must_use]
 pub fn manual(gate: Gate, last_error: Option<&Failure>) -> bool {
-    matches!(mode(gate, last_error), Mode::Capturing | Mode::Paused)
+    automatic(gate, last_error)
 }
 
 #[must_use]
 pub fn caption(mode: Mode) -> &'static str {
     match mode {
-        Mode::Capturing => "Capture active",
-        Mode::Busy => "Capturing now.",
-        Mode::Paused => "Paused. Nothing is captured until you resume.",
+        Mode::Capturing => "Sync active",
+        Mode::Busy => "Syncing…",
+        Mode::Paused => "Sync paused",
         Mode::Stopped => "Capture has stopped.",
         Mode::SignedOut => "Not signed in.",
     }
@@ -150,14 +149,24 @@ mod tests {
     }
 
     #[test]
-    fn pausing_stops_the_timer_and_leaves_the_button() {
+    fn pausing_stops_the_timer_and_button_even_between_jobs() {
         let paused = Gate {
             paused: true,
             ..SIGNED_IN
         };
 
         assert_eq!(mode(paused, None), Mode::Paused);
-        assert!(manual(paused, None));
+        assert!(!manual(paused, None));
+        assert_eq!(
+            mode(
+                Gate {
+                    busy: true,
+                    ..paused
+                },
+                None
+            ),
+            Mode::Paused
+        );
         assert!(!manual(
             Gate {
                 busy: true,

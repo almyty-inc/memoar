@@ -125,3 +125,13 @@ fn the_cli_gets_the_directories_this_app_was_pointed_at() {
     assert_eq!(built.config_dir, Some("/scratch/config".into()));
     assert_eq!(built.data_dir, None, "an empty variable is no override");
 }
+
+#[test]
+fn shared_skill_is_not_a_connection_or_an_update() {
+    for skill in ["current", "different", "missing"] {
+        assert_eq!(
+            link_of(&json!({"mcp":{"status":"missing"},"skill":{"status":skill}})),
+            Link::NotConnected
+        );
+    }
+}

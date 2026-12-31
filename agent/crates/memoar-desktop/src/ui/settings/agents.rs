@@ -10,7 +10,7 @@ use crate::controller::Controller;
 use crate::setup::agents::{AgentRow, Link, Plan};
 use crate::setup_ctl::Loaded;
 use crate::ui::agents::mark;
-use crate::ui::controls::{button, switch};
+use crate::ui::controls::{button, named_button, switch};
 use crate::ui::look::look;
 use crate::ui::style::{BASE, SMALL, below, row, section};
 
@@ -51,7 +51,12 @@ fn list(ctl: Controller, rows: Vec<AgentRow>) -> impl IntoElement {
     let program = setup.program.get().flatten().is_some();
     let waiting: Vec<String> = rows
         .iter()
-        .filter(|row| row.found && row.link != Link::Connected)
+        .filter(|row| row.found && row.link == Link::NotConnected)
+        .map(|row| row.id.clone())
+        .collect();
+    let updates: Vec<_> = rows
+        .iter()
+        .filter(|row| row.link == Link::Outdated)
         .map(|row| row.id.clone())
         .collect();
     let any = !waiting.is_empty();
@@ -66,9 +71,20 @@ fn list(ctl: Controller, rows: Vec<AgentRow>) -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .mt(px(if program { 0.0 } else { 12.0 }))
+                .gap(px(8.0))
                 .child(view().flex_1().child(section("Agents")))
+                .children((!updates.is_empty()).then(|| {
+                    button(
+                        || "Update all".to_owned(),
+                        "update-all",
+                        || false,
+                        move || program && !setup.working.get(),
+                        None,
+                        move || ctl.plan_agents(updates.clone(), true),
+                    )
+                }))
                 .child(button(
-                    || "Connect all found".to_owned(),
+                    || "Connect new agents".to_owned(),
                     "connect-all",
                     || true,
                     move || program && any && !setup.working.get(),
@@ -93,6 +109,31 @@ fn agent_row(ctl: Controller, first: bool, agent: AgentRow, program: bool) -> im
                 .font_weight(FontWeight::MEDIUM),
         )
         .child(text(words).text_size(px(SMALL)).text_color(l.text_2));
+    if agent.link == Link::Outdated {
+        let remove = id.clone();
+        let enabled = move || program && !ctl.setup.working.get();
+        return row(first)
+            .child(mark(&agent.name, 22.0))
+            .child(about)
+            .child(named_button(
+                &agent.name,
+                || "Update".into(),
+                &format!("update-{id}"),
+                || false,
+                enabled,
+                None,
+                move || ctl.plan_agents(vec![id.clone()], true),
+            ))
+            .child(named_button(
+                &agent.name,
+                || "Disconnect".into(),
+                &format!("disconnect-{remove}"),
+                || false,
+                enabled,
+                None,
+                move || ctl.plan_agents(vec![remove.clone()], false),
+            ));
+    }
     let press = move || {
         if program && !ctl.setup.working.get() {
             ctl.plan_agents(vec![id.clone()], !on);
