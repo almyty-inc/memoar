@@ -116,12 +116,19 @@ export class PostgresVectorSearchProvider implements SemanticSearchProvider {
       // single distance ordering, and appending a tiebreaker made Postgres sort
       // every candidate row instead, turning a 1ms index scan into a ~215ms
       // full scan. Ties are broken by id below, over the bounded result set.
+      // The excerpt is read only for the nearest rows. Selected beside the
+      // distance, it was computed for every row before the sort, and each
+      // call decompresses a whole search document: 13.9 s of a 14 s query.
       const raw: unknown = await manager.query(`
-        SELECT id, 1 - (embedding <=> $2::vector) AS score, left("searchDocument", 2400) AS excerpt
-        FROM sessions
-        WHERE ${conditions.join(" AND ")}
-        ORDER BY embedding <=> $2::vector
-        LIMIT $${values.length}
+        WITH nearest AS (
+          SELECT id, 1 - (embedding <=> $2::vector) AS score
+          FROM sessions
+          WHERE ${conditions.join(" AND ")}
+          ORDER BY embedding <=> $2::vector
+          LIMIT $${values.length}
+        )
+        SELECT nearest.id, nearest.score, left(s."searchDocument", 2400) AS excerpt
+        FROM nearest JOIN sessions s ON s.id = nearest.id AND s."tenantId" = $1
       `, values);
       return (raw as { id: string; score: string; excerpt: string }[])
         .sort((left, right) => Number(right.score) - Number(left.score) || left.id.localeCompare(right.id));
