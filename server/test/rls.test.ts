@@ -191,6 +191,27 @@ suite("row level security is enforced for the runtime role", () => {
     )).rejects.toThrow(/row-level security/i);
   });
 
+  it("keeps selected session files private and removes only the owner's copy", async () => {
+    const store = new PostgresArchiveStore(appRole!).privateFiles;
+    const id = "a".repeat(64);
+    const file = { id, kind: "output" as const, size: 3, name: "test.bin", createdAt: new Date(), body: Buffer.from([1, 2, 3]) };
+    const other = { ...TEST_CONTEXT, tenantId: OTHER_TENANT };
+    const owner2 = { ...TEST_CONTEXT, userId: OTHER_TENANT };
+    const session = TEST_SESSION.id;
+    const first = await store.put(TEST_CONTEXT, session, file);
+    expect(await store.put(TEST_CONTEXT, session, file)).toEqual(first);
+    expect(first).not.toHaveProperty("body");
+    expect(await store.list(TEST_CONTEXT, session)).toEqual([first]);
+    expect(await store.get(other, session, id)).toBeUndefined();
+    expect(await store.list(owner2, session)).toEqual([]);
+    await store.remove(owner2, session, id);
+    expect((await store.get(TEST_CONTEXT, session, id))?.body).toEqual(file.body);
+    await appRole!.query("SELECT set_config('memoar.tenant_id', $1, false)", [OTHER_TENANT]);
+    expect(await queryRows(appRole!, "SELECT id FROM private_session_files")).toEqual([]);
+    await store.remove(TEST_CONTEXT, session, id);
+    expect(await store.list(TEST_CONTEXT, session)).toEqual([]);
+  });
+
   it("cannot perform DDL with the runtime role", async () => {
     await expect(appRole!.query(`CREATE TABLE rls_escalation_check (id uuid)`)).rejects.toThrow();
   });

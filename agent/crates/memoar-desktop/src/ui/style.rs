@@ -16,12 +16,11 @@ const ROW: f32 = 36.0;
 /// The width of a fact's name.
 const LABEL: f32 = 124.0;
 
-/// A page title: Manrope 700, 24pt, tracked in.
+/// A page title: system type, 21pt.
 pub(crate) fn title(words: &'static str) -> impl IntoElement {
     text(words)
-        .text_size(px(24.0))
-        .line_height(px(30.0))
-        .letter_spacing(px(-0.72))
+        .text_size(px(21.0))
+        .line_height(px(27.0))
         .font_weight(FontWeight::BOLD)
 }
 

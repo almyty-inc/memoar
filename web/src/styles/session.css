@@ -169,3 +169,20 @@
 
 .key-hints { color: var(--text-2); font-size: var(--fs-meta); }
 .key-hints kbd { padding: 1px 6px; background: var(--subtle); border-radius: 5px; font-family: var(--mono); }
+
+.coding-files { overflow-wrap: anywhere; }
+.coding-files fieldset { display: grid; gap: var(--sp-3); min-width: 0; margin: var(--sp-3) 0 0; padding: var(--sp-3); border: 1px solid var(--line); border-radius: 8px; }
+.coding-files .file-line { padding-block: var(--sp-2); }
+.coding-files p { margin-block: var(--sp-2); }
+.coding-files input[type="file"] { width: 100%; min-width: 0; }
+.coding-files input::file-selector-button { min-height: 36px; border: 1px solid var(--line); border-radius: 6px; background: var(--subtle); color: inherit; padding: 6px 12px; font: inherit; cursor: pointer; }
+.coding-files .file-line label, .coding-choice { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); min-height: 36px; }
+.coding-choice { justify-content: space-between; padding-block: var(--sp-2); }
+.coding-choice select { max-width: 100%; min-height: 36px; }
+.coding-choice + .toggle-list { display: flex; flex-direction: column; gap: var(--sp-2); }
+.coding-files .file-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.coding-files .stored-file { border-bottom: 1px solid var(--line); }
+@media (max-width: 600px) {
+  .coding-files .stored-file { flex-direction: column; align-items: flex-start; }
+  .coding-choice select, .coding-files input::file-selector-button { min-height: 44px; }
+}

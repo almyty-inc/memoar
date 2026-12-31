@@ -247,6 +247,7 @@ export class MemorySettingsStore implements SettingsStore, RetentionStore {
     for (const [compound, session] of this.tables.sessions) {
       if (!compound.startsWith(`${context.tenantId}:`)) continue;
       if (session.updatedAt >= cutoffIso || collected.has(session.id)) continue;
+      this.tables.privateFiles.forgetSession(compound);
       this.tables.sessions.delete(compound);
       deleted.add(session.id);
     }

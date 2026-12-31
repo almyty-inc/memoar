@@ -26,6 +26,7 @@ import { MemoryTables } from "./tables.js";
  */
 export class DevArchiveStore implements ArchiveStore {
   private readonly tables = new MemoryTables();
+  readonly privateFiles = this.tables.privateFiles;
   private readonly sessionStore = new MemorySessionStore(this.tables);
   private readonly annotationStore = new MemoryAnnotationStore(this.tables, this.sessionStore);
   private readonly collectionStore = new MemoryCollectionStore(this.tables);

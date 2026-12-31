@@ -52,6 +52,25 @@ From here:
 - **Convert** — write a native bundle for another agent.
 - **Pack preview** — a cited pack scoped to this session.
 
+### Private files in coding sessions
+
+The desktop overview counts session logs and databases. One database may hold
+several sessions. That count excludes separately stored documents and outputs.
+
+In the web app, open **Settings → Coding files**. Choose a coding agent, enable
+**Attachments**, **Generated files**, or both, and set a size limit. Each agent
+starts with both options off. Preferences apply to your account in this browser.
+
+Open **Private files** in a coding session. Pick a category and select files
+from your device. Check the names and sizes, then choose **Upload selected**.
+Suggested names come from loaded messages. The picker sends the current copy
+without masking, so review the contents before uploading. The app never opens
+a path from a conversation on its own.
+
+Only the signed-in owner can download or remove these copies. Sharing,
+exporting or transferring a session leaves them out. Disabling a category
+preserves existing copies. Deleting the session also removes its private files.
+
 ### Collections — `/collections`
 
 Group sessions around a project or a question, with notes that persist beside

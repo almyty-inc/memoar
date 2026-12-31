@@ -54,13 +54,23 @@ printf '{"connected":true,"known":{"c1":"1","c2":"1","c3":"1"},"files":{"file-a"
 printf '{"connected":true,"lastSyncAt":"2026-01-01T00:00:00Z","health":{"kind":"needsSignIn"}}\n' >"$accounts/claude/state.json"
 export MEMOAR_ACCOUNT_SYNC_WEBVIEW=0
 
-"$target_dir/debug/examples/stub_archive$(exe_suffix)" "$stub_address" >"$scratch/stub.log" 2>&1 &
-stub_pid=$!
-# Up to a minute: it is ready in well under a second, but on a loaded host the
-# first exec of a fresh debug binary took longer than the ten seconds this was.
-for _ in $(seq 1 300); do
-  if grep -q listening "$scratch/stub.log" 2>/dev/null; then break; fi
-  sleep 0.2
+# Parallel worktrees use the same test endpoint. Only trust the ready signal
+# from our own process. Allow a concurrent desktop suite to finish first.
+deadline=$((SECONDS + 300))
+while :; do
+  "$target_dir/debug/examples/stub_archive$(exe_suffix)" "$stub_address" >"$scratch/stub.log" 2>&1 &
+  stub_pid=$!
+  for _ in $(seq 1 300); do
+    if grep -q listening "$scratch/stub.log" 2>/dev/null; then break; fi
+    if ! kill -0 "$stub_pid" 2>/dev/null; then break; fi
+    sleep 0.2
+  done
+  if grep -q listening "$scratch/stub.log"; then break; fi
+  if ! grep -q AddrInUse "$scratch/stub.log" || [ "$SECONDS" -ge "$deadline" ]; then break; fi
+  wait "$stub_pid" || true
+  stub_pid=
+  echo "memoar desktop: waiting for the test archive port" >&2
+  sleep 5
 done
 if ! grep -q listening "$scratch/stub.log"; then
   echo "memoar desktop: the stub archive did not start" >&2

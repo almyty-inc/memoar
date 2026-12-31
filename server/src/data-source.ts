@@ -39,6 +39,8 @@ import { SessionListStats1700000033000 } from "./migrations/1700000033000-Sessio
 import { FullTextUnderRls1700000034000 } from "./migrations/1700000034000-FullTextUnderRls.js";
 import { SessionPassages1700000035000 } from "./migrations/1700000035000-SessionPassages.js";
 
+import { PrivateSessionFiles1700000036000 } from "./migrations/1700000036000-PrivateSessionFiles.js";
+
 export const MIGRATIONS = [
   Initial1700000000000, CredentialBilling1700000001000, SessionIdentity1700000002000,
   TransferOffers1700000003000, ReviewMaskSnapshot1700000004000, ArtifactSessions1700000005000,
@@ -52,7 +54,7 @@ export const MIGRATIONS = [
   SessionActivityDates1700000025000, ProjectOverrides1700000026000, MemoryChangedAt1700000027000,
   DistillationBaseUrl1700000028000, McpOAuth1700000029000, PublicShares1700000030000,
   AnnotationAuthor1700000031000, AttachmentFiles1700000032000, SessionListStats1700000033000,
-  FullTextUnderRls1700000034000, SessionPassages1700000035000,
+  FullTextUnderRls1700000034000, SessionPassages1700000035000, PrivateSessionFiles1700000036000,
 ];
 
 /** A connection that runs no migrations and creates no account, for operator tools. */

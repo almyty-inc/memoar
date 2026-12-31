@@ -77,6 +77,10 @@ fn header(ctl: Controller, status: impl Fn() -> Status + Copy + 'static) -> impl
                     "Paused · finishing current work".to_owned()
                 } else if ctl.external_sync() {
                     "Syncing via CLI".to_owned()
+                } else if ctl.mode() == Mode::Busy {
+                    "Checking local changes".into()
+                } else if ctl.mode() == Mode::Capturing && ctl.accounts.importing() {
+                    "Checking chat accounts".into()
                 } else {
                     caption(ctl.mode()).to_owned()
                 }

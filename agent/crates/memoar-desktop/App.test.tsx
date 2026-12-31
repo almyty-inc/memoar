@@ -127,14 +127,27 @@ test("signing in captures at once and shows what was uploaded", async () => {
   const app = await start();
   await signIn(app, STUB, "person@example.com", PASSWORD);
   await app.waitFor("text:Sync overview", SLOW);
-  await app.waitFor("text:1 file uploaded", SLOW);
+  await app.waitFor("text:1 session file uploaded", SLOW);
   const texts = app.texts();
   expect(texts).not.toContain(STUB);
   expect(texts).toContain("Sync active");
-  expect(texts).toContain("1 file uploaded");
+  expect(texts).toContain("1 session file uploaded");
   expect(texts).toContain("Coding agents");
   expect(texts.some((line) => line.includes("Claude Code"))).toBeTruthy();
   expect(texts).toContain("Chat accounts");
+});
+
+test("manage sources starts with detected agents and keeps other sources optional", async () => {
+  const app = await start();
+  await app.waitFor("id:manage-sources", SLOW);
+  await app.press("id:manage-sources");
+  await app.waitFor("id:source-claude-code", SLOW);
+  await app.waitFor("id:show-undetected", SLOW);
+  expect(app.shows("id:source-codex")).toBeFalsy();
+  await app.press("id:show-undetected");
+  await app.waitFor("id:source-codex", SLOW);
+  await app.press("id:back");
+  await app.waitFor("id:manage-sources", SLOW);
 });
 
 test("capture now runs again and keeps the totals", async () => {
@@ -142,8 +155,8 @@ test("capture now runs again and keeps the totals", async () => {
   await app.waitFor("text:Sync overview", SLOW);
   await app.waitUntil(() => app.enabled("id:capture-now"), SLOW);
   await app.press("id:capture-now");
-  await app.waitUntil(() => app.texts().includes("Sync now") && app.texts().includes("1 file uploaded"), SLOW);
-  expect(app.texts()).toContain("1 file uploaded");
+  await app.waitUntil(() => app.texts().includes("Sync now") && app.texts().includes("1 session file uploaded"), SLOW);
+  expect(app.texts()).toContain("1 session file uploaded");
   expect(app.shows("id:capture-error")).toBeFalsy();
 });
 
@@ -177,7 +190,7 @@ const line = (app: Awaited<ReturnType<typeof start>>, words: string) =>
 
 /** ChatGPT's status line once it has synced, however long ago that was. */
 const synced = (app: Awaited<ReturnType<typeof start>>) =>
-  app.texts().some((text) => /^(synced .+ · 3 chats|3 chats saved · 0 uploaded\nsynced .+)(\nFiles .+)?$/.test(text));
+  line(app,"3 chats") && app.texts().some((text) => /^synced .+/.test(text));
 
 test("chat accounts lists each service and its sync status", async () => {
   const app = await start();
@@ -204,14 +217,36 @@ test("attachment progress and a file search stay separate from chat uploads", as
   await app.waitFor("text:Sync overview", SLOW);
   await app.waitUntil(() => line(app, "1 pending · 1 skipped"), SLOW);
   await chatAccounts(app);
-  await app.waitUntil(() => line(app, "no longer available"), SLOW);
+  await app.waitFor("id:more-chatgpt", SLOW);
+  expect(line(app, "no longer available")).toBeFalsy();
   await app.press("id:more-chatgpt");
+  await app.waitUntil(() => line(app, "no longer available"), SLOW);
   await app.waitFor("id:find-file-chatgpt", SLOW);
   await app.type("id:find-file-chatgpt", "diagram");
   await app.waitFor("id:sync-file-0-chatgpt", SLOW);
   expect(line(app, "diagram.png")).toBeTruthy();
   expect(app.enabled("id:sync-file-0-chatgpt")).toBeFalsy();
 });
+
+for (const [width, height] of [[560, 680], [800, 600], [1200, 800]]) {
+  test(`account details and provider search stay navigable at ${width} × ${height}`, async () => {
+    const app = await open(".", { width, height, platform: "macos" });
+    await chatAccounts(app);
+    await app.waitFor("id:more-chatgpt", SLOW);
+    await app.press("id:more-chatgpt");
+    await app.waitFor("id:find-file-chatgpt");
+    await app.press("id:add-account");
+    await app.waitFor("id:provider-search");
+    expect(app.shows("id:disconnect-chatgpt")).toBeFalsy();
+    await app.type("id:provider-search", "zzzzzz");
+    await app.waitFor("text:No matching providers.");
+    await app.press("id:accounts-back");
+    await app.waitFor("id:more-chatgpt");
+    expect(app.shows("id:find-file-chatgpt")).toBeFalsy();
+    await app.press("id:accounts-back");
+    await app.waitFor("id:open-settings");
+  });
+}
 
 test("a chat account can be paused and resumed", async () => {
   const app = await start();
@@ -237,13 +272,17 @@ test("disconnecting a chat account forgets it and offers to connect again", asyn
   expect(app.shows("id:sign-in-claude")).toBeTruthy();
   await app.press("id:disconnect-claude");
   await app.press("id:confirm-disconnect-claude");
+  await app.waitUntil(() => !app.shows("id:sign-in-claude"), SLOW);
   await app.press("id:add-account");
   await app.waitFor("id:connect-claude", SLOW);
+  expect(app.shows("id:more-chatgpt")).toBeFalsy();
   await app.type("id:provider-search", "clau");
   expect(app.shows("id:connect-claude")).toBeTruthy();
   expect(app.shows("id:connect-grok")).toBeFalsy();
-  expect(app.texts()).toContain("not connected");
+  expect(app.texts()).not.toContain("not connected");
   expect(app.texts()).toContain("Connect");
+  await app.press("id:accounts-back");
+  await app.waitFor("id:more-chatgpt", SLOW);
   await app.press("id:accounts-back");
   await app.waitFor("text:Sync overview", SLOW);
 });

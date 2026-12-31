@@ -218,6 +218,7 @@ export class MemorySessionStore implements SessionStore {
   }
 
   async deleteSession(context: TenantContext, sessionId: string): Promise<boolean> {
+    this.tables.privateFiles.forgetSession(key(context.tenantId, sessionId));
     return this.tables.sessions.delete(key(context.tenantId, sessionId));
   }
 }

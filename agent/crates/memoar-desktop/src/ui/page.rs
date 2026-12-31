@@ -1,11 +1,4 @@
-//! One screen inside the card: a body that scrolls, and the screen's buttons
-//! pinned below it.
-//!
-//! The window opens at 560 by 680 points and the platforms do not let the
-//! packaged app ask for more. With the buttons inside the scrolled body, the
-//! last of them sat under the card's foot on every platform: "Sign in" half
-//! hidden, "Open web app" and "Sign out" out of sight on macOS. Pinned, they
-//! show whatever the window's height.
+//! Scroll the main content independently so the primary actions stay visible.
 
 use nsh_core::ui::prelude::*;
 

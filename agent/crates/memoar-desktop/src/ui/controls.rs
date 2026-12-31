@@ -1,40 +1,22 @@
-//! The controls: buttons, a two-way segmented switch, text fields and
-//! on/off switches, in almyty's shapes (10pt corners, 600 weight, a solid
-//! blue primary with a soft blue shadow, secondary as a ring only).
-//!
-//! Each keeps its accessibility role and label, which screen readers and the
-//! headless tests find it by.
+//! Shared controls expose their roles and labels to assistive technology.
 
 use nsh_core::ui::prelude::*;
 use nsh_core::ui::{AdaptiveColor, AutoCapitalize, FontWeight, StyleRefinement};
-use nsh_core::{AccessibilityState, BoxShadow, Checked, Color};
+use nsh_core::{AccessibilityState, Checked};
 
 use super::look::{look, motion};
 use super::style::{BASE, SMALL, note};
 
-const RADIUS: f32 = 10.0;
-const CONTROL: f32 = 36.0;
+const RADIUS: f32 = 7.0;
+const CONTROL: f32 = 32.0;
 
 /// The ring a focused field or control shows.
-fn focused(style: StyleRefinement) -> StyleRefinement {
+pub(super) fn focused(style: StyleRefinement) -> StyleRefinement {
     let l = look();
     style
         .border_color(l.primary)
         .ring(px(3.0))
         .ring_color(l.primary.opacity(0.3))
-}
-
-/// The primary button's soft blue shadow (almyty: 0 4px 14px of the blue
-/// at 30%).
-fn blue_shadow() -> [BoxShadow; 1] {
-    [BoxShadow {
-        offset_x: px(0.0),
-        offset_y: px(4.0),
-        blur: px(14.0),
-        spread: px(0.0),
-        color: Color::rgba(20, 105, 236, 77),
-        inset: false,
-    }]
 }
 
 /// A pressable control with the button role. `primary` fills it with the
@@ -69,12 +51,12 @@ pub(crate) fn named_button(
         }
     };
     let subject = subject.to_owned();
-    let control = view()
+    view()
         .test_id(id)
         .flex_row()
         .gap(px(7.0))
         .h(px(CONTROL))
-        .px(px(16.0))
+        .px(px(12.0))
         .rounded(px(RADIUS))
         .items_center()
         .justify_center()
@@ -110,8 +92,8 @@ pub(crate) fn named_button(
         })
         .child(
             text(label)
-                .text_size(px(13.5))
-                .font_weight(FontWeight::SEMIBOLD)
+                .text_size(px(13.0))
+                .font_weight(FontWeight::MEDIUM)
                 .text_color(ink),
         )
         .children(keys.map(|keys| {
@@ -120,12 +102,7 @@ pub(crate) fn named_button(
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(ink)
                 .opacity(0.65)
-        }));
-    if untracked(primary) {
-        control.shadow(blue_shadow())
-    } else {
-        control
-    }
+        }))
 }
 
 /// One half of a two-way switch: the chosen half raised onto the canvas.

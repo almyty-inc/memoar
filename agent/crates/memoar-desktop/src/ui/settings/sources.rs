@@ -8,28 +8,72 @@ use super::{frame, line};
 use crate::controller::Controller;
 use crate::setup::sources::SourceRow;
 use crate::setup_ctl::Loaded;
-use crate::ui::agents::mark;
-use crate::ui::controls::switch;
+use crate::ui::controls::{button, switch};
 use crate::ui::look::look;
 use crate::ui::style::{SMALL, row};
 
 pub(super) fn page(ctl: Controller) -> impl IntoElement {
     let setup = ctl.setup;
-    let body = dynamic(move || match setup.sources.get() {
-        Loaded::Loading => line(|| "Looking for session stores.".to_owned()).into_element(),
-        Loaded::Failed(why) => line(move || why.clone()).into_element(),
-        Loaded::Ready(rows) => {
-            let mut list = view();
-            for (index, source) in rows.into_iter().enumerate() {
-                list = list.child(source_row(ctl, index == 0, source));
-            }
-            list.into_element()
+    let show_missing = signal(false);
+    let body = dynamic(move || {
+        // Status already knows detected agents. Show them while the full
+        // source catalogue loads, including sources that are not installed.
+        let (rows, scanning) = match setup.sources.get() {
+            Loaded::Loading => (
+                ctl.status.get().and_then(|s| s.stores).unwrap_or_default(),
+                true,
+            ),
+            Loaded::Failed(why) => return line(move || why.clone()).into_element(),
+            Loaded::Ready(rows) => (rows, false),
+        };
+        let (found, missing): (Vec<_>, Vec<_>) = rows.into_iter().partition(|s| s.found);
+        let mut list = view();
+        let empty = found.is_empty();
+        for (index, source) in found.into_iter().enumerate() {
+            list = list.child(source_row(ctl, index == 0, source));
         }
+        if scanning {
+            return list
+                .child(line(move || {
+                    if empty {
+                        "Looking for session stores…".into()
+                    } else {
+                        "Checking for other sources…".into()
+                    }
+                }))
+                .into_element();
+        }
+        if empty {
+            list = list.child(line(|| "No local session stores found.".into()));
+        }
+        if !missing.is_empty() {
+            let count = missing.len();
+            list = list.child(view().mt(px(12.0)).flex_row().child(button(
+                move || {
+                    if show_missing.get() {
+                        "Hide undetected sources".into()
+                    } else {
+                        format!("Show undetected sources ({count})")
+                    }
+                },
+                "show-undetected",
+                || false,
+                || true,
+                None,
+                move || show_missing.set(!show_missing.get()),
+            )));
+            if show_missing.get() {
+                for (index, source) in missing.into_iter().enumerate() {
+                    list = list.child(source_row(ctl, index == 0, source));
+                }
+            }
+        }
+        list.into_element()
     });
     frame(
         ctl,
         "Sources",
-        "memoar captures sessions from every agent it finds here. Turn one off to leave its sessions out from the next capture on.",
+        "Choose which agents sync their session logs and databases. Project files and generated documents are excluded.",
         body,
     )
 }
@@ -53,7 +97,6 @@ fn source_row(ctl: Controller, first: bool, source: SourceRow) -> impl IntoEleme
         );
     row(first)
         .opacity(if source.found { 1.0_f32 } else { 0.7_f32 })
-        .child(mark(&source.name, 22.0))
         .child(about)
         .child(switch(
             format!("Capture {}", source.name),

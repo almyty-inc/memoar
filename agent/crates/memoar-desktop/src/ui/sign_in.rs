@@ -3,7 +3,7 @@
 
 use nsh_core::ui::prelude::*;
 
-use super::brand::mark;
+use super::brand::{endorsement, wordmark};
 use super::controls::{button, field, segment};
 use super::look::look;
 use super::sign_in_server::server_choice;
@@ -147,7 +147,7 @@ pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
     );
     let form = view()
         .w(px(WIDTH))
-        .child(mark(36.0))
+        .child(wordmark(20.0))
         .child(below(16.0, title("Sign in to your archive")))
         .child(destination)
         .child(browser)
@@ -195,7 +195,11 @@ pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
             },
         ));
 
-    let content = view().items_center().pt(px(12.0)).child(form);
+    let content = view()
+        .items_center()
+        .pt(px(12.0))
+        .child(form)
+        .child(below(24.0, endorsement()));
     super::page::page_with_optional(
         content,
         move || advanced.get(),

@@ -714,6 +714,67 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/SessionFacets' }
+  /sessions/{sessionId}/files:
+    get:
+      operationId: listPrivateSessionFiles
+      tags: [Sessions]
+      description: Files selected by the signed-in owner. Excluded from shares, exports and transfers.
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+      responses:
+        '200':
+          description: The owner's files for this coding session
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/PrivateSessionFile' } }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+  /sessions/{sessionId}/files/{sha256}:
+    parameters:
+      - $ref: '#/components/parameters/SessionId'
+      - { name: sha256, in: path, required: true, schema: { type: string, pattern: '^[a-f0-9]{64}$' } }
+    put:
+      operationId: uploadPrivateSessionFile
+      tags: [Sessions]
+      description: Store selected bytes for this session only. A matching digest is idempotent.
+      parameters:
+        - { name: kind, in: query, required: true, schema: { type: string, enum: [attachment, output] } }
+        - { name: x-memoar-file-name, in: header, required: true, description: Percent-encoded UTF-8 basename, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, contentEncoding: binary }
+      responses:
+        '200':
+          description: The saved file metadata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PrivateSessionFile' }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+        '409': { description: The digest already has a different name or category in this session }
+        '413': { description: File exceeds 25 MiB }
+        '422': { description: The file digest does not match }
+    get:
+      operationId: downloadPrivateSessionFile
+      tags: [Sessions]
+      responses:
+        '200':
+          description: Owner-authenticated download
+          content:
+            application/octet-stream:
+              schema: { type: string, contentEncoding: binary }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
+    delete:
+      operationId: deletePrivateSessionFile
+      tags: [Sessions]
+      responses:
+        '204': { description: File removed from this session }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
   /sessions/{sessionId}/attachments/{blockId}:
     get:
       tags: [Sessions]
@@ -2703,6 +2764,15 @@ components:
         application/problem+json:
           schema: { allOf: [{ $ref: '#/components/schemas/Problem' }, { type: object, required: [reviewId], properties: { reviewId: { $ref: '#/components/schemas/Uuid' } } }] }
   schemas:
+    PrivateSessionFile:
+      type: object
+      required: [id, name, size, kind, createdAt]
+      properties:
+        id: { type: string, pattern: '^[a-f0-9]{64}$' }
+        name: { type: string, minLength: 1, maxLength: 200 }
+        size: { type: integer, minimum: 1, maximum: 26214400 }
+        kind: { type: string, enum: [attachment, output] }
+        createdAt: { type: string, format: date-time }
     Uuid: { type: string, format: uuid }
     RedactionReview:
       type: object

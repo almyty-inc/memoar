@@ -3,7 +3,8 @@ import type { Collection, Machine, SessionDetailData } from '../lib/types';
 import { SessionDetailView } from './SessionDetail';
 
 /** The transcript pane, wired to the archive. */
-export function SessionPane({ detail, collections, machines, onBack, onChanged, onDeleted, onLoadMore, onOpenSession }: {
+export function SessionPane({ userId, detail, collections, machines, onBack, onChanged, onDeleted, onLoadMore, onOpenSession }: {
+  userId?: string | undefined;
   detail: SessionDetailData;
   onLoadMore?: (() => Promise<void>) | undefined;
   onOpenSession?: ((sessionId: string) => void) | undefined;
@@ -16,6 +17,7 @@ export function SessionPane({ detail, collections, machines, onBack, onChanged, 
   return (
     <SessionDetailView
       key={detail.session.id}
+      userId={userId}
       detail={detail}
       collections={collections}
       machines={machines}

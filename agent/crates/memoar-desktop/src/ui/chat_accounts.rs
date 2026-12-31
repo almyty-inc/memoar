@@ -5,7 +5,6 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use nsh_core::ui::FontWeight;
 use nsh_core::ui::prelude::*;
 
 use super::controls::{button, field, named_button};
@@ -59,7 +58,38 @@ pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
     let choosing = move || selection.adding.get() || !accounts.views.get().iter().any(active);
     let add = fetched.clone();
     let body = view()
-        .child(title("Chat accounts"))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .child(title("Chat accounts"))
+                .child(when(
+                    move || accounts.views.get().iter().any(active),
+                    move || {
+                        view().flex_row().child(button(
+                            move || {
+                                if selection.adding.get() {
+                                    "Show accounts"
+                                } else {
+                                    "Add account"
+                                }
+                                .into()
+                            },
+                            "add-account",
+                            || false,
+                            || true,
+                            None,
+                            move || {
+                                selection.query.set(String::new());
+                                selection.more.set(None);
+                                selection.confirming.set(None);
+                                selection.adding.set(!selection.adding.get());
+                            },
+                        ))
+                    },
+                )),
+        )
         .child(maybe(8.0, move || {
             ctl.paused.get().then(|| {
                 note(|| {
@@ -74,6 +104,9 @@ pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
             16.0,
             dynamic(move || {
                 let mut list = view();
+                if choosing() {
+                    return list.into_element();
+                }
                 for (index, service) in accounts.views.get().into_iter().filter(active).enumerate()
                 {
                     if service.activity == Activity::Idle
@@ -97,34 +130,10 @@ pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
                 list.into_element()
             }),
         ))
-        .child(when(
-            move || accounts.views.get().iter().any(active),
-            move || {
-                view().mt(px(12.0)).flex_row().child(button(
-                    move || {
-                        if selection.adding.get() {
-                            "Hide providers"
-                        } else {
-                            "Add account"
-                        }
-                        .into()
-                    },
-                    "add-account",
-                    || false,
-                    || true,
-                    None,
-                    move || {
-                        selection.query.set(String::new());
-                        selection.adding.set(!selection.adding.get());
-                    },
-                ))
-            },
-        ))
         .child(when(choosing, move || {
             let add = add.clone();
             view()
-                .mt(px(12.0))
-                .gap(px(8.0))
+                .gap(px(10.0))
                 .child(field(
                     "Find a provider",
                     "provider-search",
@@ -169,7 +178,13 @@ pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
         || false,
         || true,
         None,
-        move || ctl.open(crate::setup_ctl::Route::Home),
+        move || {
+            if selection.adding.get() && accounts.views.get().iter().any(active) {
+                selection.adding.set(false);
+            } else {
+                ctl.open(crate::setup_ctl::Route::Home)
+            }
+        },
     ));
     page_with(body, footer)
 }
@@ -191,44 +206,16 @@ fn entry(
         Activity::Updating => "Updating…".to_owned(),
         Activity::Idle => status::phrase(&service.state, chrono::Utc::now()),
     };
-    let count = status::chats(service.state.known.len()).filter(|_| service.state.connected);
-    let words = match (count, service.uploaded) {
-        (Some(count), Some(sent)) => format!(
-            "{count} saved · {} uploaded\n{line}",
-            sent.min(service.state.known.len())
-        ),
-        (Some(count), None) => format!("{line} · {count}"),
-        _ => line,
-    };
-    let words = match status::files(&service.state, service.uploaded_files)
-        .filter(|_| service.state.connected)
-    {
-        Some(files) => format!("{words}\n{files}"),
-        None => words,
-    };
-    let about = view()
-        .gap(px(2.0))
-        .child(
-            text(service.name)
-                .text_size(px(14.0))
-                .font_weight(FontWeight::SEMIBOLD),
-        )
-        .child(
-            text(words)
-                .test_id(id_for("account-status", service.id))
-                .text_size(px(BASE))
-                .text_color(l.text_2),
-        )
+    let id = service.id;
+    let details = status::file_details(&service.state, chrono::Utc::now());
+    let about = super::providers::account_summary(&service, line)
+        .test_id(id_for("account-status", id))
         .children((!service.verified).then(|| {
             text("Unverified")
                 .test_id(id_for("account-unverified", service.id))
                 .text_size(px(SMALL))
                 .text_color(l.text_2)
         }))
-        .children(
-            status::file_details(&service.state, chrono::Utc::now())
-                .map(|details| text(details).text_size(px(SMALL)).text_color(l.text_2)),
-        )
         .children(service.result.as_ref().map(|message| {
             text(message.clone())
                 .test_id(id_for("sync-result", service.id))
@@ -248,8 +235,8 @@ fn entry(
             }
             _ => None,
         });
-    let controls = actions(accounts, &service, fetched.clone(), selection);
-    let picker = files_picker(accounts, &service, fetched, selection);
+    let controls = actions(accounts, &service, fetched, selection, details);
+
     if !service.state.connected && service.activity == Activity::Idle {
         return row(first)
             .child(view().flex_1().child(about))
@@ -258,11 +245,10 @@ fn entry(
     row(first)
         .flex_col()
         .items_start()
-        .gap(px(8.0))
-        .py(px(12.0))
+        .gap(px(12.0))
+        .py(px(16.0))
         .child(about.w_full())
         .child(controls)
-        .child(picker)
 }
 
 fn actions(
@@ -270,6 +256,7 @@ fn actions(
     service: &ServiceView,
     fetched: Rc<dyn Fn()>,
     selection: Selection,
+    details: Option<String>,
 ) -> View {
     let name = service.name;
     let id = service.id;
@@ -307,9 +294,14 @@ fn actions(
             || false,
             move || idle && available && !throttled,
             None,
-            move || accounts.connect(id, fetched.clone()),
+            move || {
+                selection.adding.set(false);
+                selection.query.set(String::new());
+                accounts.connect(id, fetched.clone());
+            },
         ));
     }
+    let picker = files_picker(accounts, service, fetched.clone(), selection);
     if service.state.health == Health::NeedsSignIn {
         buttons = buttons.child(named_button(
             name,
@@ -354,9 +346,9 @@ fn actions(
         name,
         move || {
             if selection.more.get() == Some(id) {
-                "Less"
+                "Hide details"
             } else {
-                "More"
+                "Details"
             }
             .to_owned()
         },
@@ -372,10 +364,21 @@ fn actions(
                 .set((selection.more.get() != Some(id)).then_some(id));
         },
     ));
+    let explanations = when(
+        move || selection.more.get() == Some(id) && selection.confirming.get().is_none(),
+        move || {
+            view().children(details.clone().map(|message| {
+                text(message)
+                    .line_height(px(18.0))
+                    .text_size(px(BASE))
+                    .text_color(look().text_2)
+            }))
+        },
+    );
     let disconnect = when(
         move || selection.more.get() == Some(id) && selection.confirming.get() != Some(id),
         move || {
-            view().flex_row().child(named_button(
+            view().mt(px(10.0)).flex_row().child(named_button(
                 name,
                 || "Disconnect…".into(),
                 id_for("disconnect", id),
@@ -426,6 +429,8 @@ fn actions(
         .w_full()
         .gap(px(6.0))
         .child(buttons)
+        .child(explanations)
+        .child(picker)
         .child(disconnect)
         .child(confirm)
 }

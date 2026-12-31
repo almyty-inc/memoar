@@ -94,6 +94,7 @@ fn entry(
         .test_id(id)
         .role(|| AccessibilityRole::Button)
         .label(move || name.to_owned())
+        .focus(super::controls::focused)
         .hover(move |style| style.bg(l.inset))
         .transition_colors()
         .duration(motion())

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { memoarApi, type DistillationSettings, type TenantSettings, McpStatus } from '../lib/api';
 import type { CurrentUser, ApiKey } from '../lib/types';
 import { PageHeader, cn } from '../components/ui';
+import { CodingFilesTab } from './settings/CodingFilesTab';
 import { AccountTab } from './settings/AccountTab';
 import { ChangePasswordForm } from './settings/ChangePasswordForm';
 import { ConnectedAppsTab } from './settings/ConnectedAppsTab';
@@ -11,12 +12,13 @@ import { KeysAndMcpTab } from './settings/KeysAndMcpTab';
 import { RedactionTab } from './settings/RedactionTab';
 import { RetentionTab } from './settings/RetentionTab';
 
-type SettingsTab = 'general' | 'keys' | 'apps' | 'privacy' | 'retention' | 'distillation';
+type SettingsTab = 'files' | 'general' | 'keys' | 'apps' | 'privacy' | 'retention' | 'distillation';
 
 const tabs: Array<{ id: SettingsTab; label: string }> = [
   { id: 'general', label: 'General' },
   { id: 'keys', label: 'API keys and MCP' },
   { id: 'apps', label: 'Connected apps' },
+  { id: 'files', label: 'Coding files' },
   { id: 'privacy', label: 'Redaction' },
   { id: 'retention', label: 'Retention' },
   { id: 'distillation', label: 'Distillation' },
@@ -170,6 +172,7 @@ export function SettingsView({ apiKeys, mcpEndpoint, user, onCreateKey, onKeyRev
 
           {tab === 'apps' ? <ConnectedAppsTab /> : null}
 
+          {tab === 'files' && user ? <CodingFilesTab key={user.id} userId={user.id} /> : null}
           {tab === 'privacy' ? (
             <RedactionTab
               settings={settings}

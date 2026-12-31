@@ -59,6 +59,7 @@ pub(crate) struct Setup {
     /// A change shown before it is applied.
     pub plan: Signal<Option<Plan>>,
     pub sources: Signal<Loaded<Vec<SourceRow>>>,
+    source_revision: Signal<u64>,
     pub rules: Signal<Loaded<Rules>>,
     /// `None` until the checks are run.
     pub checkup: Signal<Option<Loaded<Checkup>>>,
@@ -80,6 +81,7 @@ impl Setup {
             agents: signal(Loaded::Loading),
             plan: signal(None),
             sources: signal(Loaded::Loading),
+            source_revision: signal(0),
             rules: signal(Loaded::Loading),
             checkup: signal(None),
             receive_on: signal(Storage::get_item(RECEIVE_KEY).as_deref() != Some("false")),
@@ -187,8 +189,16 @@ impl Controller {
 
     pub(crate) fn load_sources(self) {
         let setup = self.setup;
+        // A later visit or a successful toggle supersedes this scan.
+        let revision = setup.source_revision.get().wrapping_add(1);
+        setup.source_revision.set(revision);
+        if matches!(setup.sources.get(), Loaded::Failed(_)) {
+            setup.sources.set(Loaded::Loading);
+        }
         self.work(sources::list, move |rows| {
-            setup.sources.set(Loaded::of(rows));
+            if setup.source_revision.get() == revision {
+                setup.sources.set(Loaded::of(rows));
+            }
         });
     }
 
@@ -204,6 +214,9 @@ impl Controller {
                     self.finish(Ok(
                         note.map_or(said.clone(), |note| format!("{said} {note}"))
                     ));
+                    setup
+                        .source_revision
+                        .set(setup.source_revision.get().wrapping_add(1));
                     setup.sources.set(Loaded::Ready(rows));
                     self.refresh();
                 }

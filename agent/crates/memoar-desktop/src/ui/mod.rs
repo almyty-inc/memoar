@@ -1,5 +1,4 @@
-//! The window: almyty's product field, the memoar title bar, and one card
-//! floating on the field that holds the screen: sign-in, or everything after.
+//! Each screen fills the native window and pins its own actions.
 
 mod agents;
 pub(crate) mod brand;
@@ -15,9 +14,7 @@ mod sign_in_server;
 mod status;
 mod style;
 
-use nsh_core::ui::desktop::title_bar;
 use nsh_core::ui::prelude::*;
-use nsh_core::{BoxShadow, Color};
 
 use crate::controller::Controller;
 use crate::setup_ctl::Route;
@@ -48,18 +45,6 @@ fn screen_of(ctl: Controller) -> Screen {
             Some(_) => Screen::SignIn,
         }
     }
-}
-
-/// The card's float: almyty's 0 20px 50px of deep blue at 12%.
-fn float() -> [BoxShadow; 1] {
-    [BoxShadow {
-        offset_x: px(0.0),
-        offset_y: px(20.0),
-        blur: px(50.0),
-        spread: px(0.0),
-        color: Color::rgba(20, 50, 110, 31),
-        inset: false,
-    }]
 }
 
 fn content(ctl: Controller) -> impl IntoElement {
@@ -105,42 +90,11 @@ fn content(ctl: Controller) -> impl IntoElement {
 
 pub(crate) fn root(ctl: Controller) -> impl IntoElement {
     let l = look();
-    let [from, via, to] = l.field;
-    let card = view()
-        .flex_1()
-        .bg(l.canvas)
-        .rounded(px(18.0))
-        .border(px(1.0))
-        .border_color(l.rule)
-        .shadow(float())
-        .overflow_hidden()
-        // Each screen scrolls its own body and pins its own buttons.
-        .child(content(ctl))
-        // The endorsement stays at the foot of the card while the screen
-        // above it scrolls.
-        .child(
-            view()
-                .py(px(10.0))
-                .border_t(px(look::hair()))
-                .border_color(l.rule)
-                .child(brand::endorsement()),
-        );
+    chrome::configure();
     view()
         .flex_1()
-        .bg_linear_to_br()
-        .gradient_from(from)
-        .gradient_via(via)
-        .gradient_via_position(percentage(0.45))
-        .gradient_to(to)
+        .bg(l.canvas)
         .text_color(l.text)
-        .font_family(brand::SANS)
-        .child(chrome::bar())
-        .child(
-            view()
-                .flex_1()
-                .px(px(14.0))
-                .pb(px(14.0))
-                .pt(move || px(if title_bar().top.0 > 0.0 { 0.0 } else { 14.0 }))
-                .child(card),
-        )
+        .font_family("system-ui")
+        .child(content(ctl))
 }

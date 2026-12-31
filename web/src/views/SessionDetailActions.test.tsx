@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { memoarApi, MemoarApiError } from '../lib/api';
 import type { SessionDetailData } from '../lib/types';
 import { mapSessionDetail } from '../lib/api/mappers';
-import { SessionFiles } from './session-detail/SessionFiles';
+import { fileNavigation, SessionFiles } from './session-detail/SessionFiles';
 import { SessionDetailView } from './SessionDetail';
 import { SessionPane } from './SessionPane';
 
@@ -169,20 +169,14 @@ describe('attachment files the archive holds, or does not', () => {
   it('navigates to the signed URL the archive hands out', async () => {
     const mapped = attachments();
     const asked = vi.spyOn(memoarApi, 'attachmentUrl').mockResolvedValue('https://storage.invalid/file?signed=1');
-    const assign = vi.fn();
-    const original = Object.getOwnPropertyDescriptor(window, 'location');
-    Object.defineProperty(window, 'location', { configurable: true, value: { ...window.location, assign } });
-    try {
-      const user = userEvent.setup();
-      render(<SessionFiles turns={mapped.turns} more={false} />);
-      await user.click(screen.getByText('Files (2)'));
-      await user.click(screen.getByRole('link', { name: 'Download file' }));
+    const assign = vi.spyOn(fileNavigation, 'assign').mockImplementation(() => {});
+    const user = userEvent.setup();
+    render(<SessionFiles turns={mapped.turns} more={false} />);
+    await user.click(screen.getByText('Files (2)'));
+    await user.click(screen.getByRole('link', { name: 'Download file' }));
 
-      expect(asked).toHaveBeenCalledWith('/sessions/s-1/attachments/kept');
-      expect(assign).toHaveBeenCalledWith('https://storage.invalid/file?signed=1');
-    } finally {
-      if (original) Object.defineProperty(window, 'location', original);
-    }
+    expect(asked).toHaveBeenCalledWith('/sessions/s-1/attachments/kept');
+    expect(assign).toHaveBeenCalledWith('https://storage.invalid/file?signed=1');
   });
 
   it('says Not archived when the file went missing after the page loaded', async () => {

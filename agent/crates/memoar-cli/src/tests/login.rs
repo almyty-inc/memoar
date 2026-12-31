@@ -74,6 +74,11 @@ fn login_trades_the_hour_long_token_for_a_capture_key() {
         Credential::ApiKey("memoar_test-capture-key".to_owned()),
         "the stored credential must be the key, not the hour-long token"
     );
+    // This temporary account only writes a tiny fixture. Keep the disk check
+    // independent of the host's default reserve, as in configured_paths.
+    let mut config = load_config(&paths).unwrap();
+    config.capture.min_free_bytes = Some(1024 * 1024);
+    save_config(&paths, &config).unwrap();
     // Every check passes. Signing in does not install the service, and the
     // service is optional, so its absence is reported without failing.
     let report = doctor(&paths).unwrap().data;

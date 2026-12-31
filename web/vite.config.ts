@@ -16,9 +16,9 @@ export default defineConfig({
   test: {
     exclude: ['e2e/**', 'node_modules/**', 'dist/**'],
     environment: 'jsdom',
-    // Keep per-file isolation without booting a new Node process for
-    // every suite on slow local hosts. Normal CI keeps Vitest's default.
-    ...(env.MEMOAR_SLOW_TEST_HOST === '1' ? { pool: 'threads' as const } : {}),
+    // Reuse a worker on busy local machines. Each suite still gets its own
+    // VM context and jsdom window. Normal CI keeps Vitest's default.
+    ...(env.MEMOAR_SLOW_TEST_HOST === '1' ? { pool: 'vmThreads' as const, maxWorkers: 1 } : {}),
     // Allow time for cold jsdom workers on busy development machines.
     testTimeout: 30_000,
     hookTimeout: 30_000,

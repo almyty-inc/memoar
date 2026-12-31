@@ -1,3 +1,4 @@
+import { MemoryPrivateFiles } from "../private-files.js";
 import type { Annotation, MemoryDocument, MemoryRevision } from "../../../libs/canonical/src/generated.js";
 import type { ArchivedSession } from "../context.js";
 import type { ProjectOverrideRecord } from "../projects.js";
@@ -40,6 +41,7 @@ export function copy<T>(value: T): T {
  * sessions, retention needs collections).
  */
 export class MemoryTables {
+  readonly privateFiles = new MemoryPrivateFiles();
   readonly machines = new Map<string, MachineRecord>();
   /** Keys of retired machines, apart from the records so a save cannot undo one. */
   readonly retiredMachines = new Set<string>();

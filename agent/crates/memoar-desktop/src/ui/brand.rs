@@ -59,6 +59,7 @@ pub(crate) fn wordmark(size: f32) -> impl IntoElement {
         .child(mark(size * 1.15))
         .child(
             text("memoar")
+                .font_family(SANS)
                 .text_size(px(size))
                 .font_weight(FontWeight::SEMIBOLD)
                 .letter_spacing(px(-0.05 * size)),

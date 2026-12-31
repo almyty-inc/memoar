@@ -110,7 +110,11 @@ impl Controller {
         work: impl FnOnce(&Paths) -> R + Send + 'static,
         done: impl FnOnce(R) + 'static,
     ) {
-        self.background(move |engine| work(&engine.paths), done);
+        // Setup actions can outlive the button that started them. Navigating
+        // away unmounts the button and cancels work owned by that element.
+        self.owner.run(|| {
+            self.background(move |engine| work(&engine.paths), done);
+        });
     }
 
     /// This app's directories, `None` when they could not be resolved.

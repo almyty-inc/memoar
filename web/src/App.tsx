@@ -304,7 +304,7 @@ export function App() {
             banner={<SetupBanner machines={dashboard.machines} archived={dashboard.archivedSessions} onOpen={() => navigate('onboarding')} />} />
         )}
         detail={openDetail ? (
-          <SessionPane detail={openDetail} collections={dashboard.collections} machines={dashboard.machines} onBack={leaveSession} onChanged={() => void loadDashboard()}
+          <SessionPane userId={user?.id} detail={openDetail} collections={dashboard.collections} machines={dashboard.machines} onBack={leaveSession} onChanged={() => void loadDashboard()}
             onLoadMore={() => sessionCache.loadMore(openDetail.session.id)}
             onOpenSession={(sessionId) => go({ view: 'session', sessionId })}
             onDeleted={() => { sessionCache.drop(openDetail.session.id); void loadDashboard(); navigate('timeline'); }} />

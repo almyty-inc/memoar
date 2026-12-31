@@ -10,6 +10,7 @@ import { ConvertModal } from './session-detail/ConvertModal';
 import { DeleteSessionModal } from './session-detail/DeleteSessionModal';
 import { PackModal } from './session-detail/PackModal';
 import { isWritable, resumeTargets } from '../lib/resume-targets';
+import { CodingFiles } from './session-detail/CodingFiles';
 import { SessionFiles } from './session-detail/SessionFiles';
 import { SaveToMemoryModal } from './session-detail/SaveToMemoryModal';
 import { SelectionToMemory } from './session-detail/SelectionToMemory';
@@ -26,7 +27,8 @@ import { useSessionAnnotations } from './session-detail/use-annotations';
 
 const loadRelated = (sessionId: string) => memoarApi.relatedSessions(sessionId);
 
-export function SessionDetailView({ detail, collections, machines, onBack, onBuildPack, onConvert, onConversionStatus, onDeleted, onArchiveChanged, onLoadMore, onOpenSession, loadStats }: {
+export function SessionDetailView({ userId, detail, collections, machines, onBack, onBuildPack, onConvert, onConversionStatus, onDeleted, onArchiveChanged, onLoadMore, onOpenSession, loadStats }: {
+  userId?: string | undefined;
   detail: SessionDetailData;
   /** Where the whole-session figures come from. The archive by default. */
   loadStats?: LoadStats | undefined;
@@ -238,6 +240,7 @@ export function SessionDetailView({ detail, collections, machines, onBack, onBui
         <SessionStatsStrip stats={stats} session={session} loadedTurns={detail.turns.length} />
         {onOpenSession ? <SessionRelations session={session} load={loadRelated} onOpen={onOpenSession} /> : null}
         <SessionDetails detail={detail} tags={tags} machineName={machineName} models={stats.models} />
+        {userId ? <CodingFiles key={userId + ':' + session.id} userId={userId} detail={detail} archive={memoarApi.privateFiles} /> : null}
         <SessionFiles turns={detail.turns} more={detail.nextCursor !== null} />
         {loadFailed && !shareOpen ? (
           <div className="notice notice-error" role="alert">

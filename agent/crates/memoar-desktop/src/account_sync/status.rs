@@ -109,6 +109,17 @@ pub fn files(state: &SyncState, uploaded: Option<usize>) -> Option<String> {
             grouped(c.fetched)
         )],
     };
+    if let Some(extra) = file_exceptions(c, uploaded) {
+        parts.push(extra);
+    }
+    Some(parts.join(" · "))
+}
+
+pub(crate) fn file_exceptions(
+    c: super::files::FileCounts,
+    uploaded: Option<usize>,
+) -> Option<String> {
+    let mut parts = Vec::new();
     for (count, label) in [
         (
             c.fetched.saturating_sub(uploaded.unwrap_or(c.fetched)),
@@ -122,7 +133,7 @@ pub fn files(state: &SyncState, uploaded: Option<usize>) -> Option<String> {
             parts.push(format!("{} {label}", grouped(count)));
         }
     }
-    Some(parts.join(" · "))
+    (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
 /// Display only known reason categories, never provider response text.
@@ -189,7 +200,7 @@ pub(crate) fn file_details(state: &SyncState, now: DateTime<Utc>) -> Option<Stri
     }
     (!notes.is_empty()).then(|| notes.join("\n"))
 }
-fn grouped(n: usize) -> String {
+pub(crate) fn grouped(n: usize) -> String {
     let digits = n.to_string();
     let mut out = String::new();
     for (index, digit) in digits.chars().enumerate() {

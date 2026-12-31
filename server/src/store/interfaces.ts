@@ -420,4 +420,6 @@ export interface ArchiveStore extends
   RetentionStore,
   MachineStore,
   MemoryStore,
-  ProjectStore {}
+  ProjectStore {
+  readonly privateFiles: import("./private-files.js").PrivateFiles;
+}

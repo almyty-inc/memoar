@@ -1,3 +1,5 @@
+import type { FileArchive, PrivateFile } from '../coding-files';
+import { encodeSourcePath } from './source-path';
 import { ApiClientCore } from './client-core';
 import { sourceLabel } from '../source-labels';
 import { MemoarApiError, problemError } from './errors';
@@ -74,7 +76,35 @@ export function groupByDay(sessions: SessionSummary[]): TimelineGroup[] {
   return [...byDate].map(([date, grouped]) => ({ date, sessions: grouped }));
 }
 
+function privateFilePath(session: string, digest?: string) {
+  const base = '/sessions/' + encodeURIComponent(session) + '/files';
+  return digest ? base + '/' + encodeURIComponent(digest) : base;
+}
+
 export class SessionsApi extends ApiClientCore {
+  readonly privateFiles: FileArchive = {
+    list: async (id) => (await this.request<{ items: PrivateFile[] }>(privateFilePath(id))).items,
+    upload: async (id, file, kind) => {
+      const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+      const sha = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+      return this.request<PrivateFile>(privateFilePath(id, sha) + '?kind=' + kind, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/octet-stream', 'x-memoar-file-name': encodeSourcePath(file.name) },
+        body: file,
+      });
+    },
+    download: async (id, file) => {
+      const response = await this.fetchWithAuth(privateFilePath(id, file.id), { headers: { Accept: 'application/octet-stream' } });
+      if (!response.ok) throw await problemError(response);
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(await response.blob());
+      link.download = file.name;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    },
+    remove: (id, file) => this.request<void>(privateFilePath(id, file.id), { method: 'DELETE' }),
+  };
+
   async loadTimelinePage(cursor: string | null = null, limit = 30): Promise<TimelinePage> {
     this.requireArchive();
     const query = new URLSearchParams({ limit: String(limit) });
