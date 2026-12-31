@@ -1,9 +1,11 @@
 import { PotionEmbeddingProvider } from "./potion.js";
 import { DataSource } from "typeorm";
 import type { SessionStore, TenantContext } from "../archive-store.js";
-import { likePattern, workspaceMatchSql } from "../store/postgres/runner.js";
-import { teamVisibilitySql } from "../store/team-visibility.js";
-import { excerptAround, GUARDIAN_REVIEW_EXCLUSION_SQL, words, type SearchCandidate, type SearchFilters } from "./backends.js";
+import { excerptAround, words, type SearchCandidate, type SearchFilters } from "./backends.js";
+import { passageExcerpt } from "./passages/excerpt.js";
+import { parseQuery } from "./passages/terms.js";
+import { minimumSimilarity, passageSemantic, sessionSemantic, type SemanticHit } from "./passage-semantic.js";
+import { UNINDEXED_SESSIONS_SQL } from "./session-filters.js";
 
 export interface SemanticSearchProvider {
   search(context: TenantContext, query: string, filters: SearchFilters, limit: number): Promise<SearchCandidate[]>;
@@ -102,45 +104,38 @@ export class PostgresVectorSearchProvider implements SemanticSearchProvider {
   async search(context: TenantContext, query: string, filters: SearchFilters, limit: number): Promise<SearchCandidate[]> {
     const vector = await this.embeddings.embed(query);
     if (vector.length !== this.embeddings.dimensions) throw new Error("embedding_dimension_mismatch");
-    const rows = await this.dataSource.transaction(async (manager): Promise<{ id: string; score: string; excerpt: string }[]> => {
+    const literal = `[${vector.join(",")}]`;
+    const minimum = minimumSimilarity();
+    // ORDER BY in both queries is the distance alone: an HNSW index can only
+    // satisfy a single distance ordering, and a tiebreaker made Postgres sort
+    // every candidate row instead. Ties are broken by id over the bounded set.
+    const rows = await this.dataSource.transaction(async (manager): Promise<SemanticHit[]> => {
       await manager.query("SELECT set_config('memoar.tenant_id', $1, true)", [context.tenantId]);
-      const values: unknown[] = [context.tenantId, `[${vector.join(",")}]`];
-      const conditions = ["\"tenantId\" = $1", "embedding IS NOT NULL", GUARDIAN_REVIEW_EXCLUSION_SQL];
-      if (filters.agent) { values.push(filters.agent); conditions.push(`source ->> 'tool' = $${values.length}`); }
-      if (filters.workspace) { values.push(likePattern(filters.workspace)); conditions.push(workspaceMatchSql("workspace ->> 'path'", `$${values.length}`, [filters.workspace])); }
-      if (filters.from) { values.push(filters.from); conditions.push(`"capturedUpdatedAt" >= $${values.length}`); }
-      if (filters.to) { values.push(filters.to); conditions.push(`"capturedUpdatedAt" <= $${values.length}`); }
-      if (filters.teamId) { values.push(filters.teamId); conditions.push(teamVisibilitySql(values.length)); }
-      values.push(limit);
-      // ORDER BY must be the distance alone: an HNSW index can only satisfy a
-      // single distance ordering, and appending a tiebreaker made Postgres sort
-      // every candidate row instead, turning a 1ms index scan into a ~215ms
-      // full scan. Ties are broken by id below, over the bounded result set.
-      // The excerpt is read only for the nearest rows. Selected beside the
-      // distance, it was computed for every row before the sort, and each
-      // call decompresses a whole search document: 13.9 s of a 14 s query.
-      const raw: unknown = await manager.query(`
-        WITH nearest AS (
-          SELECT id, 1 - (embedding <=> $2::vector) AS score
-          FROM sessions
-          WHERE ${conditions.join(" AND ")}
-          ORDER BY embedding <=> $2::vector
-          LIMIT $${values.length}
-        )
-        SELECT nearest.id, nearest.score, left(s."searchDocument", 2400) AS excerpt
-        FROM nearest JOIN sessions s ON s.id = nearest.id AND s."tenantId" = $1
-      `, values);
-      return (raw as { id: string; score: string; excerpt: string }[])
-        .sort((left, right) => Number(right.score) - Number(left.score) || left.id.localeCompare(right.id));
+      const fromPassages = await passageSemantic(manager, context.tenantId, literal, this.embeddings.dimensions, filters, limit, minimum);
+      // The session-level vectors have the original fixed dimension. A
+      // provider of another dimension has only passage vectors.
+      if (this.embeddings.dimensions !== SESSION_VECTOR_DIMENSIONS) return fromPassages;
+      const [{ unindexed }] = await manager.query<[{ unindexed: boolean }]>(UNINDEXED_SESSIONS_SQL, [context.tenantId]);
+      if (!unindexed) return fromPassages;
+      const fromSessions = await sessionSemantic(manager, context.tenantId, literal, filters, limit, minimum);
+      return [...fromPassages, ...fromSessions]
+        .sort((left, right) => right.score - left.score || left.id.localeCompare(right.id))
+        .slice(0, limit);
     });
+    const lexemes = parseQuery(query).terms.flatMap((term) => term.lexemes);
     // One batched hydration instead of a query trio per result.
     const hydrated = await this.store.getSessionHeaders(context, rows.map((row) => row.id));
     const sessions = new Map(hydrated.map((session) => [session.id, session]));
     const candidates: SearchCandidate[] = [];
-    for (const row of rows) {
-      const session = sessions.get(row.id);
-      if (session) candidates.push({ session, score: Number(row.score), highlight: excerptAround(row.excerpt ?? session.title, words(query)) });
+    for (const { id, score, text, ...turns } of rows) {
+      const session = sessions.get(id);
+      if (!session) continue;
+      const highlight = "turnStart" in turns ? passageExcerpt(text ?? session.title, lexemes) : excerptAround(text ?? session.title, words(query));
+      candidates.push({ session, score, highlight: highlight || session.title, ...turns });
     }
     return candidates;
   }
 }
+
+/** The dimension of the session-level vector column of the initial schema. */
+const SESSION_VECTOR_DIMENSIONS = 768;

@@ -5,7 +5,7 @@ import type { AnnotationKind } from "../../libs/canonical/src/generated.js";
 import { NO_WORKSPACE, ParserRegistry, type SessionSeed } from "../../libs/parsers/src/index.js";
 import { embeddingInput } from "../search/evidence.js";
 import type { EmbeddingProvider } from "../search.js";
-import type { AnnotationStore, ArchivedSession, ArtifactStore, RawArtifactRecord, SessionStore, SettingsStore, TeamOptinStore, TenantContext } from "../archive-store.js";
+import { hasPassageIndex, type AnnotationStore, type ArchivedSession, type ArtifactStore, type RawArtifactRecord, type SessionStore, type SettingsStore, type TeamOptinStore, type TenantContext } from "../archive-store.js";
 import { redactionPatterns } from "../redaction.js";
 import { uuidV5 } from "../ids.js";
 import { sessionsArchived } from "../metrics/metrics.registry.js";
@@ -247,6 +247,16 @@ export class IngestPipeline {
           await this.store.saveSessionEmbedding(context, session.id, await this.embeddings.embed(document));
         } catch {
           // Embedding persistence is best-effort. Lexical search stays authoritative when the provider fails.
+        }
+        // The save wrote the passages. Only the new or changed ones lack a
+        // vector, so a re-sent growing transcript embeds its new tail only.
+        // A failure leaves them for the passage backfill to embed.
+        if (hasPassageIndex(this.store)) {
+          try {
+            await this.store.embedPassages(context, session.id, this.embeddings);
+          } catch {
+            // Best-effort, as above.
+          }
         }
       }
       savedSessionIds.push(session.id);

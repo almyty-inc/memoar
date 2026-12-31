@@ -30,6 +30,31 @@ export interface SessionParse {
   tool: string | null;
 }
 
+/** What the passage index needs of an embedding provider. */
+export interface PassageEmbedder {
+  readonly dimensions: number;
+  embed(text: string): Promise<readonly number[]>;
+}
+
+/**
+ * The passage index, where a store keeps one. Saving a session writes its
+ * passages; these embed them and let the backfill find and rebuild the
+ * sessions saved before the index existed.
+ */
+export interface PassageIndexStore {
+  /** Embeds the session's passages that have no vector from this provider. Returns how many. */
+  embedPassages(context: TenantContext, sessionId: string, embedder: PassageEmbedder): Promise<number>;
+  /** Sessions whose passages are missing, outdated, or lack this provider's vectors, newest first. */
+  passageBacklog(context: TenantContext, limit: number, embedder: PassageEmbedder | null): Promise<string[]>;
+  /** Builds a stored session's passages again from its stored turns. */
+  reindexPassages(context: TenantContext, sessionId: string): Promise<void>;
+}
+
+export function hasPassageIndex<T extends object>(store: T): store is T & PassageIndexStore {
+  return typeof (store as Partial<PassageIndexStore>).embedPassages === "function"
+    && typeof (store as Partial<PassageIndexStore>).reindexPassages === "function";
+}
+
 export interface SessionStore {
   saveSession(context: TenantContext, session: ArchivedSession): Promise<void>;
   /**

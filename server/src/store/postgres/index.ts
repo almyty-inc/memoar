@@ -1,7 +1,7 @@
 import type { DataSource } from "typeorm";
 import type { Annotation, AnnotationKind, MemoryDocument, MemoryRevision, Visibility } from "../../../libs/canonical/src/generated.js";
 import type { ArchivedSession, SessionFacetCounts, SessionFilter, SessionHeader, SessionHeaderPage, SessionPage, SessionTurnPage, TenantContext } from "../context.js";
-import type { AnnotationStore, ArchiveStore, AttachmentBlock, MemoryCapture, NoteMatch, SessionParse } from "../interfaces.js";
+import type { AnnotationStore, ArchiveStore, AttachmentBlock, MemoryCapture, NoteMatch, PassageEmbedder, PassageIndexStore, SessionParse } from "../interfaces.js";
 import type {
   CollectionRecord, DistillationSettings, JobRecord, MachineCommandRecord, MachineRecord,
   RawArtifactRecord, RedactionReviewRecord, ShareGrantRecord, ShareTokenLookup,
@@ -32,7 +32,7 @@ export { TenantRunner, TenantScope } from "./runner.js";
  * ArchiveStore surface. Every method is a one-line delegate; the behavior
  * lives in the domain store files next to this one.
  */
-export class PostgresArchiveStore implements ArchiveStore {
+export class PostgresArchiveStore implements ArchiveStore, PassageIndexStore {
   private readonly sessions: PostgresSessionStore;
   private readonly annotations: PostgresAnnotationStore;
   private readonly collections: PostgresCollectionStore;
@@ -69,6 +69,9 @@ export class PostgresArchiveStore implements ArchiveStore {
   saveSession(context: TenantContext, session: ArchivedSession): Promise<void> { return this.sessions.saveSession(context, session); }
   resolveSessionIdentity(context: TenantContext, identity: { sourceTool: string; sourceVersion: string; nativeSessionId: string }, proposedSessionIds: string | readonly string[]): Promise<string> { return this.sessions.resolveSessionIdentity(context, identity, proposedSessionIds); }
   saveSessionEmbedding(context: TenantContext, sessionId: string, vector: readonly number[]): Promise<void> { return this.sessions.saveSessionEmbedding(context, sessionId, vector); }
+  embedPassages(context: TenantContext, sessionId: string, embedder: PassageEmbedder): Promise<number> { return this.sessions.embedPassages(context, sessionId, embedder); }
+  passageBacklog(context: TenantContext, limit: number, embedder: PassageEmbedder | null): Promise<string[]> { return this.sessions.passageBacklog(context, limit, embedder); }
+  reindexPassages(context: TenantContext, sessionId: string): Promise<void> { return this.sessions.reindexPassages(context, sessionId); }
   updateSessionVisibility(context: TenantContext, sessionId: string, visibility: Visibility): Promise<boolean> { return this.sessions.updateSessionVisibility(context, sessionId, visibility); }
   listSessions(context: TenantContext, filter: SessionFilter): Promise<SessionPage> { return this.sessions.listSessions(context, filter); }
   listSessionHeaders(context: TenantContext, filter: SessionFilter): Promise<SessionHeaderPage> { return this.sessions.listSessionHeaders(context, filter); }

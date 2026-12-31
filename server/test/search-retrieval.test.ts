@@ -192,7 +192,7 @@ it("keeps precise multi-word results ahead of a weak semantic overlap and adds r
 });
 
 describe("codex approval reviews", () => {
-  it("leaves the guardian reviewer out of search and keeps other sub-agents", async () => {
+  it("searches the guardian reviewer like every other session", async () => {
     const store = new DevArchiveStore();
     const work = sessionWith("00000000-0000-4000-8000-0000000000a1", "clear");
     const review = { ...sessionWith("00000000-0000-4000-8000-0000000000a2", "clear"), ext: { codex: { subagent: "guardian", parentNativeSessionId: "parent" } } };
@@ -202,6 +202,6 @@ describe("codex approval reviews", () => {
 
     const found = await backend.lexical(TEST_CONTEXT, "archive parser decision", {}, 10);
 
-    expect(found.map((candidate) => candidate.session.id).sort()).toEqual([work.id, spawned.id]);
+    expect(found.map((candidate) => candidate.session.id).sort()).toEqual([work.id, review.id, spawned.id]);
   });
 });

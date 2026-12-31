@@ -3,7 +3,9 @@ import type { Visibility } from "../../../libs/canonical/src/generated.js";
 import { ContentBlockEntity, SessionEntity, SessionIdentityEntity, TurnEntity } from "../../entities.js";
 import { uuidV7 } from "../../ids.js";
 import type { ArchivedSession, SessionFacetCounts, SessionFilter, SessionHeader, SessionHeaderPage, SessionPage, SessionTurnPage, TenantContext } from "../context.js";
-import type { SessionParse, SessionStore } from "../interfaces.js";
+import type { PassageEmbedder, PassageIndexStore, SessionParse, SessionStore } from "../interfaces.js";
+import { embeddingKey, embedSessionPassages, passageBacklog } from "./passage-embeddings.js";
+import { reindexSessionPassages, storePassages, storeVocabulary } from "./passages.js";
 import { firstUnheld, pathIdentity, proposalList, SESSION_LINK } from "../identity-proposal.js";
 import { withoutNulBytes } from "../nul-bytes.js";
 import { scopeCollidingIds, separateRepeatedIds } from "../turn-identity.js";
@@ -17,7 +19,7 @@ import type { SessionStats } from "../session-stats.js";
 import { sessionStats } from "./session-stats.js";
 import { TenantRunner } from "./runner.js";
 
-export class PostgresSessionStore implements SessionStore {
+export class PostgresSessionStore implements SessionStore, PassageIndexStore {
   constructor(private readonly runner: TenantRunner) {}
 
   /**
@@ -49,7 +51,7 @@ export class PostgresSessionStore implements SessionStore {
     // Once, before anything reads it, so every column below — and the search
     // document derived from the blocks — gets the cleaned text.
     const cleaned = withoutNulBytes(captured);
-    await this.runner.inTenant(context, async (manager) => {
+    const written = await this.runner.inTenant(context, async (manager) => {
       await manager.query("SELECT pg_advisory_xact_lock(hashtextextended($1 || ':' || $2, 0))", [context.tenantId, cleaned.id]);
       const sessionRepository = manager.getRepository(SessionEntity);
       const turnRepository = manager.getRepository(TurnEntity);
@@ -86,7 +88,21 @@ export class PostgresSessionStore implements SessionStore {
       }));
       await insertSessionRows(manager, context.tenantId, session);
       await storeListStats(manager, context.tenantId, session);
+      return storePassages(manager, context.tenantId, session.id, session);
     });
+    await storeVocabulary(this.runner, context, written);
+  }
+
+  reindexPassages(context: TenantContext, sessionId: string): Promise<void> {
+    return reindexSessionPassages(this.runner, context, sessionId);
+  }
+
+  embedPassages(context: TenantContext, sessionId: string, embedder: PassageEmbedder): Promise<number> {
+    return embedSessionPassages(this.runner, context, sessionId, embedder);
+  }
+
+  passageBacklog(context: TenantContext, limit: number, embedder: PassageEmbedder | null): Promise<string[]> {
+    return passageBacklog(this.runner, context, limit, embedder ? embeddingKey(embedder) : null);
   }
 
   async resolveSessionIdentity(

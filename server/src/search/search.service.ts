@@ -23,16 +23,26 @@ export function fuse(...lists: readonly (readonly SearchCandidate[])[]): SearchC
   return combine(0, lists);
 }
 
-function combine(protectedHits: number, lists: readonly (readonly SearchCandidate[])[]): SearchCandidate[] {
+/**
+ * How much a semantic position counts against a lexical one when the lexical
+ * leg found something. Vectors find what words miss, and they also find
+ * something for every query, so a session only the semantic leg found ranks
+ * below the lexical hits at the same position and a session both found ranks
+ * above either.
+ */
+const SEMANTIC_WEIGHT_BESIDE_LEXICAL = 0.5;
+
+function combine(protectedHits: number, lists: readonly (readonly SearchCandidate[])[], weights: readonly number[] = []): SearchCandidate[] {
   const fused = new Map<string, SearchCandidate & { fused: number }>();
-  for (const list of lists) {
+  for (const [position, list] of lists.entries()) {
+    const weight = weights[position] ?? 1;
     for (const [index, candidate] of list.entries()) {
       // Preserve precise multi-word matches before expanding to related topics.
       // A bonus above both legs combined also preserves their lexical order.
       const bonus = list === lists[0] && index < protectedHits ? (protectedHits - index) / 30 : 0;
       const current = fused.get(candidate.session.id);
-      if (current) current.fused += 1 / (60 + index + 1);
-      else fused.set(candidate.session.id, { ...candidate, fused: bonus + 1 / (60 + index + 1) });
+      if (current) current.fused += weight / (60 + index + 1);
+      else fused.set(candidate.session.id, { ...candidate, fused: bonus + weight / (60 + index + 1) });
     }
   }
   return [...fused.values()].sort((left, right) => right.fused - left.fused || left.session.id.localeCompare(right.session.id))
@@ -103,7 +113,8 @@ export class SearchService {
     if (semantic.status === "rejected") {
       return { candidates: lexical.value, requestedMode, realizedMode: "lexical", semanticFailure: semanticFailureOf(semantic.reason) };
     }
-    return { candidates: combine(words(query).length >= 2 ? 5 : 0, [lexical.value, semantic.value]).slice(0, limit), requestedMode, realizedMode: "hybrid", semanticFailure: null };
+    const weights = [1, lexical.value.length > 0 ? SEMANTIC_WEIGHT_BESIDE_LEXICAL : 1];
+    return { candidates: combine(words(query).length >= 2 ? 5 : 0, [lexical.value, semantic.value], weights).slice(0, limit), requestedMode, realizedMode: "hybrid", semanticFailure: null };
   }
 
   async response(context: TenantContext, query: string, mode: "hybrid" | "lexical" | "semantic", filters: SearchFilters, limit: number): Promise<Record<string, unknown>> {
