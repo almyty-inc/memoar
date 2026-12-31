@@ -1,6 +1,7 @@
 import { PotionEmbeddingProvider } from "./potion.js";
 import { localEmbeddingProviderFromEnv } from "./local-providers.js";
-import { embedQuery } from "./onnx-embedding-provider.js";
+import { embedQuery, isRetrievalProvider } from "./onnx-embedding-provider.js";
+import { StaticEmbeddingProvider } from "./static-provider.js";
 import { embeddingKey } from "../store/postgres/passage-embeddings.js";
 import { DataSource } from "typeorm";
 import type { SessionStore, TenantContext } from "../archive-store.js";
@@ -122,9 +123,10 @@ export class PostgresVectorSearchProvider implements SemanticSearchProvider {
       // provider of another dimension has only passage vectors.
       if (this.embeddings.dimensions !== SESSION_VECTOR_DIMENSIONS) return fromPassages;
       // Session vectors carry no record of their model, and archives so far
-      // were embedded by potion or the HTTP provider. Comparing a query from
-      // any other model with them would rank noise, so those use passages only.
-      if (!(this.embeddings instanceof PotionEmbeddingProvider || this.embeddings instanceof HttpEmbeddingProvider)) return fromPassages;
+      // were embedded before the local multilingual models existed. A query
+      // from one of those models compared with them would rank noise, so
+      // they use passages only.
+      if (isRetrievalProvider(this.embeddings) || this.embeddings instanceof StaticEmbeddingProvider) return fromPassages;
       if (!await hasUnindexedSessions(manager, context.tenantId, "vectors", unembeddedSessionsSql(SESSION_VECTOR_DIMENSIONS))) return fromPassages;
       const fromSessions = await sessionSemantic(manager, context.tenantId, literal, filters, limit, minimum);
       return [...fromPassages, ...fromSessions]
