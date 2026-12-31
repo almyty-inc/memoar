@@ -3,7 +3,7 @@
 * { box-sizing: border-box; }
 html { min-width: 320px; background: var(--surround-flat); }
 /* The product field sits behind everything, fixed, so it never scrolls away. */
-body { margin: 0; min-width: 320px; min-height: 100vh; background: var(--surround) fixed, var(--surround-flat); color: var(--text); font-size: var(--fs-base); line-height: var(--lh); }
+body { margin: 0; min-width: 320px; min-height: 100vh; min-height: 100dvh; background: var(--surround) fixed, var(--surround-flat); color: var(--text); font-size: var(--fs-base); line-height: var(--lh); }
 
 h1, h2, h3, h4 { margin: 0; font-weight: var(--fw-bold); line-height: 1.3; letter-spacing: -0.01em; }
 h1 { font-size: var(--fs-title); letter-spacing: -0.03em; line-height: 1.2; }
@@ -52,7 +52,7 @@ html { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .error-note { display: flex; gap: var(--sp-2); align-items: baseline; color: var(--danger); font-size: var(--fs-2); }
 .ok-note { color: var(--text-2); font-size: var(--fs-2); }
 
-.link-button { padding: 0; color: var(--accent); background: none; border: 0; font: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.link-button { min-height: 28px; padding: 0; color: var(--accent); background: none; border: 0; font: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .link-button:hover { color: var(--text); }
 
 /* A status dot: the one place colour carries state in a list. */

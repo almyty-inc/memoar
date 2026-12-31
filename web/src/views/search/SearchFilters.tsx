@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import type { SearchResponse } from '../../lib/types';
 import { cn } from '../../components/ui';
 import { workspaceLabel } from '../../lib/workspace';
@@ -32,10 +34,14 @@ export function SearchFilters({ response, activeSource, setActiveSource, activeW
   activeWorkspace: string | null;
   setActiveWorkspace: (value: string | null) => void;
 }) {
+  const [expanded, setExpanded] = useState(false);
   if (!response) return null;
   const aggregations = response.aggregations ?? noAggregations;
   return (
     <aside className="facet-rail" aria-label="Search filters">
+      <button className="button facet-toggle" type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        Filters <ChevronDown size={16} aria-hidden="true" />
+      </button>
       <FacetGroup
         title="Source"
         items={aggregations.agents}
@@ -75,6 +81,7 @@ function FacetGroup({ title, items, activeValue, onSelect, mono = false }: {
         <button
           key={item.value}
           type="button"
+          title={item.label}
           aria-pressed={activeValue === item.value}
           className={cn('facet', activeValue === item.value && 'active')}
           onClick={() => onSelect(item.value)}

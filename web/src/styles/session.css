@@ -3,17 +3,11 @@
 .main-content:has(> .split) { padding: 14px 14px 14px 0; }
 .split {
   display: grid;
-  /* Wide enough that the filters sit on one line and a row's details do not
-     wrap under it, without taking the transcript's room on a laptop. */
-  grid-template-columns: clamp(380px, 34vw, 540px) minmax(0, 1fr);
-  gap: 4px;
+  grid-template-columns: clamp(396px, 33vw, 520px) minmax(0, 1fr);
+  gap: 10px;
   height: calc(100vh - 28px);
 }
 .split-list { min-width: 0; min-height: 0; }
-/* One row of agent filters that scrolls sideways, rather than a second line. */
-.split-list .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-.split-list .chips::-webkit-scrollbar { display: none; }
-.split-list .chips > * { flex: none; }
 .split-detail { min-width: 0; min-height: 0; }
 .split-placeholder, .session-pane {
   height: 100%;
@@ -22,16 +16,15 @@
   box-shadow: var(--card-shadow);
 }
 .split-placeholder { display: grid; gap: var(--sp-3); place-content: center; justify-items: center; color: var(--text-2); text-align: center; }
-.session-pane { overflow-y: auto; overscroll-behavior: contain; scroll-padding-top: 140px; animation: pane-in var(--t-med) var(--ease); }
+.session-pane { overflow-y: auto; overscroll-behavior: contain; container: transcript / inline-size; scroll-padding-block: 16px; animation: pane-in var(--t-med) var(--ease); }
 @keyframes pane-in { from { opacity: .55; } to { opacity: 1; } }
 
 .session-header {
-  position: sticky;
-  top: 0;
+  position: relative;
   z-index: 10;
   display: flex;
   flex-direction: column;
-  padding: 22px 34px 18px;
+  padding: 18px clamp(18px, 4cqi, 32px) 14px;
   background: color-mix(in srgb, var(--bg) 92%, transparent);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
@@ -41,7 +34,7 @@
    When the actions do not fit beside a usable run of chips they wrap under
    them. The title and the date range have the whole width below. */
 .session-header-top { display: flex; flex-wrap: wrap; gap: 10px var(--sp-4); align-items: flex-start; margin-bottom: 12px; }
-.session-tags { display: flex; flex: 1 1 260px; flex-wrap: wrap; gap: 6px; align-content: flex-start; min-width: 0; padding-top: 4px; }
+.session-tags { display: flex; flex: 1 1 195px; flex-wrap: wrap; gap: 6px; align-content: flex-start; min-width: 0; padding-top: 0; }
 .session-tags .tag { min-width: 0; max-width: 100%; overflow: hidden; }
 .session-tags .tag svg { flex: none; }
 .session-tags .project-context { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -55,12 +48,29 @@
 
 /* The session in numbers: label over value over detail, with an activity strip. */
 .stat-section { margin-bottom: var(--sp-5); }
+.stat-toggle { display: none; }
+.stat-section .stat-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.stat-section .stat-activity:nth-child(5) { grid-column: span 2; }
+@container transcript (max-width: 560px) {
+  .stat-section .stat-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stat-section .stat { padding: 10px; }
+  .session-header-top .session-tags { order: 1; flex-basis: 100%; }
+  .session-header-top .session-actions { align-self: center; }
+  .session-header-top .session-back { align-self: center; }
+  .session-header-top { gap: 8px; }
+}
+@container transcript (max-width: 600px) {
+  .stat-toggle { display: flex; align-items: center; gap: 6px; justify-content: space-between; width: 100%; min-height: 44px; padding: 8px 12px; color: var(--text); font-weight: var(--fw-semibold); font-size: var(--fs-2); background: var(--subtle); border: 0; border-radius: var(--r-control); }
+  .stat-toggle[aria-expanded="false"] ~ * { display: none; }
+  .stat-toggle[aria-expanded="true"] { margin-bottom: 8px; }
+  .stat-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+}
 .stat-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 2px; margin: 0; overflow: hidden; background: var(--line); border-radius: var(--r-popover); }
-.stat { display: grid; align-content: start; gap: 2px; min-width: 0; padding: 12px 14px; background: var(--subtle); }
+.stat { overflow-wrap: anywhere; grid-template-columns: minmax(0, 1fr); display: grid; align-content: start; gap: 2px; min-width: 0; padding: 12px 14px; background: var(--subtle); }
 .stat dt { color: var(--text-2); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
-.stat dd { display: grid; gap: 1px; min-width: 0; margin: 0; }
+.stat dd { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; min-width: 0; margin: 0; }
 .stat-value { font-size: 19px; font-weight: var(--fw-bold); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-.stat-detail { overflow: hidden; color: var(--text-2); font-size: var(--fs-meta); font-weight: var(--fw-medium); text-overflow: ellipsis; white-space: nowrap; }
+.stat-detail { color: var(--text-2); font-size: var(--fs-meta); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
 .stat-activity dd { padding-top: 6px; }
 .sparkline { display: block; width: 100%; height: 28px; }
 .spark-bar { fill: color-mix(in srgb, var(--accent) 70%, var(--subtle)); }
@@ -77,8 +87,11 @@
 .session-actions .menu-anchor .button { width: 36px; padding: 0; }
 .thinking-control { display: inline-flex; gap: var(--sp-2); align-items: center; color: var(--text-2); font-size: var(--fs-2); font-weight: var(--fw-medium); cursor: pointer; }
 
-.session-body { padding: 22px 34px 48px; }
-.session-body > * { max-width: var(--measure); }
+.session-body { padding: 20px clamp(18px, 4cqi, 32px) 48px; }
+.session-body > * { max-width: var(--measure); margin-inline: auto; }
+.session-header > * { width: 100%; max-width: var(--measure); margin-inline: auto; }
+.session-header-top .session-tags { align-self: center; }
+.session-header-top .project-tag { min-height: 32px; white-space: normal; overflow-wrap: anywhere; text-align: left; }
 
 .session-details { margin-bottom: var(--sp-5); font-size: var(--fs-2); }
 .session-details summary { display: inline-flex; align-items: center; height: 28px; padding: 0 12px; color: var(--text-2); background: var(--subtle); border-radius: var(--r-pill); cursor: pointer; font-weight: var(--fw-semibold); list-style: none; }
@@ -109,12 +122,12 @@
    scrolls like a short one. The browser remembers each turn's real height once
    it has drawn it. */
 .turn { display: flex; flex-direction: column; gap: 10px; min-width: 0; content-visibility: auto; contain-intrinsic-size: auto 140px; }
-.turn-head { display: flex; gap: 8px; align-items: center; margin-top: 6px; color: var(--text-2); font-size: var(--fs-2); font-weight: var(--fw-semibold); }
+.turn-head { flex-wrap: wrap; overflow-wrap: anywhere; display: flex; gap: 8px; align-items: center; margin-top: 6px; color: var(--text-2); font-size: var(--fs-2); font-weight: var(--fw-semibold); }
 .turn-role { color: var(--text-2); }
 .turn-time, .turn-model, .turn-tokens { font-size: var(--fs-meta); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
 .turn-model { font-family: var(--mono); }
 .turn-tokens { margin-left: auto; }
-.turn-body { display: flex; flex-direction: column; gap: 12px; min-width: 0; font-size: var(--fs-prose); line-height: var(--lh-prose); }
+.turn-body { overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 12px; min-width: 0; font-size: var(--fs-prose); line-height: var(--lh-prose); }
 
 .turn-user { align-items: flex-end; }
 .turn-user .turn-head { justify-content: flex-end; }
@@ -145,7 +158,9 @@
 .system-block { padding: var(--sp-3) var(--sp-4); color: var(--text-2); background: var(--subtle); border-radius: 12px; font-size: var(--fs-2); white-space: pre-wrap; }
 .system-error { color: var(--danger); background: var(--danger-bg); }
 .session-files { padding: var(--sp-3) 0; border-top: 1px solid var(--line); }
-.session-files summary { cursor: pointer; font-weight: var(--fw-semibold); }
+.session-files .artifact-block { min-width: 0; overflow-wrap: anywhere; }
+.session-files .artifact-block > a { display: inline-flex; align-items: center; min-height: 36px; text-decoration: underline; text-underline-offset: 3px; }
+.session-files summary { padding-block: 6px; cursor: pointer; font-weight: var(--fw-semibold); }
 .session-files summary .meta { margin-left: var(--sp-2); font-weight: normal; }
 .artifact-block { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--sp-2); min-width: 0; padding: var(--sp-3); font-size: var(--fs-2); border: 1px solid var(--line); border-radius: 12px; }
 .session-files .artifact-block { margin-top: var(--sp-2); }

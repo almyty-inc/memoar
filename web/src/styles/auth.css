@@ -1,6 +1,6 @@
 /* Sign-in: one centred card on the product field, the wordmark above it. */
 
-.auth-page { display: grid; gap: var(--sp-6); align-content: center; justify-items: center; min-height: 100vh; padding: var(--sp-7) var(--sp-5); }
+.auth-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-6); align-content: center; justify-items: center; min-height: 100vh; min-height: 100dvh; padding: var(--sp-7) var(--sp-5); }
 .auth-card { width: min(100%, 380px); padding: 34px 34px 30px; background: var(--bg); border-radius: var(--r-card); box-shadow: var(--card-shadow); animation: pop-in var(--t-med) var(--ease); }
 .auth-brand { margin-bottom: 26px; }
 .auth-card h1 { margin-bottom: var(--sp-5); font-size: 24px; }
@@ -18,3 +18,8 @@
 .device-actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); margin-top: var(--sp-5); }
 .device-actions .button { height: 40px; }
 .auth-card .device-actions .button-primary { width: auto; margin-top: 0; }
+
+@media (max-width: 480px) {
+  .auth-page { padding: 16px 12px; }
+  .auth-card { padding: 24px 18px; overflow-wrap: anywhere; }
+}

@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AddFactsModal } from './memory/AddFactsModal';
 import { MemoryView } from './Memory';
 import { memoarApi } from '../lib/api';
 import type { MemoryDocument, MemoryFact, MemoryRevision } from '../lib/types';
@@ -40,6 +41,17 @@ beforeEach(() => {
 });
 
 describe('the memory page', () => {
+  it('loads the first project when Add facts opens before the project list arrives', async () => {
+    const list = vi.spyOn(memoarApi, 'listSessions').mockResolvedValue({ groups: [], total: 0, nextCursor: null });
+    const props = { open: true, initialWorkspace: null, onClose: vi.fn(), onSaved: vi.fn() };
+    const dialog = render(<AddFactsModal {...props} loading workspaces={[]} />);
+    expect(screen.getByText('Loading projects')).toBeInTheDocument();
+    expect(list).not.toHaveBeenCalled();
+    dialog.rerender(<AddFactsModal {...props} loading={false} workspaces={['/workspace/example']} />);
+    expect(await screen.findByText('No sessions in this project')).toBeInTheDocument();
+    expect(list).toHaveBeenCalledWith({ workspace: '/workspace/example' }, null, 50);
+  });
+
   it('says what it is, counts what it holds, and groups by project with Global first', async () => {
     serve([
       document(),

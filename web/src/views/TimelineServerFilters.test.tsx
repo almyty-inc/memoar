@@ -64,10 +64,10 @@ afterEach(() => {
 describe('the timeline filters, answered by the archive', () => {
   it('offer an agent that has no session on the loaded page', () => {
     view();
-    const chips = screen.getByRole('group', { name: 'Filter by agent' });
-    expect(chips).toHaveTextContent('Antigravity CLI');
+    const options = screen.getByRole('combobox', { name: 'Filter by agent' });
+    expect(options).toHaveTextContent('Antigravity CLI');
     // A source a machine is set up for but that has captured nothing is not offered.
-    expect(chips).not.toHaveTextContent('Goose');
+    expect(options).not.toHaveTextContent('Goose');
   });
 
   it('ask the archive for the chosen agent rather than filter the page', async () => {
@@ -76,7 +76,7 @@ describe('the timeline filters, answered by the archive', () => {
     });
     view();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Antigravity CLI' }));
+    fireEvent.change(screen.getByLabelText('Filter by agent'), { target: { value: 'antigravity-cli' } });
 
     await waitFor(() => expect(screen.getByText('Session ag-1')).toBeInTheDocument());
     expect(listSessions).toHaveBeenCalledWith({ agent: 'antigravity-cli' }, null);
@@ -90,7 +90,7 @@ describe('the timeline filters, answered by the archive', () => {
 
     await waitFor(() => expect(screen.getByText('Session ag-1')).toBeInTheDocument());
     expect(load).toHaveBeenCalledWith({ agent: 'antigravity-cli' }, null);
-    expect(screen.getByRole('button', { name: 'Antigravity CLI' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByLabelText('Filter by agent')).toHaveValue('antigravity-cli');
   });
 
   it('send a chosen project as its full path', async () => {
@@ -113,7 +113,7 @@ describe('the timeline filters, answered by the archive', () => {
     const projects = screen.getByLabelText('Filter by project');
     await waitFor(() => expect(projects).toHaveTextContent('old-project'));
     expect(projects, 'the loaded page still counts').toHaveTextContent('memoar');
-    expect(screen.getByRole('group', { name: 'Filter by agent' })).toHaveTextContent('Zed');
+    expect(screen.getByRole('combobox', { name: 'Filter by agent' })).toHaveTextContent('Zed');
 
     fireEvent.change(projects, { target: { value: '/work/old-project' } });
     await waitFor(() => expect(load).toHaveBeenCalledWith({ workspace: '/work/old-project' }, null));
@@ -123,7 +123,7 @@ describe('the timeline filters, answered by the archive', () => {
     const loadFacets = vi.fn().mockRejectedValue(new Error('offline'));
     view({ loadFacets });
     await waitFor(() => expect(loadFacets).toHaveBeenCalled());
-    expect(screen.getByRole('group', { name: 'Filter by agent' })).toHaveTextContent('Antigravity CLI');
+    expect(screen.getByRole('combobox', { name: 'Filter by agent' })).toHaveTextContent('Antigravity CLI');
     expect(screen.getByLabelText('Filter by project')).toHaveTextContent('memoar');
   });
 });

@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { formatNumber, plural } from '../../components/ui';
 import { formatCompact, formatDuration } from '../../lib/session-stats';
 import type { SessionStats, SessionSummary } from '../../lib/types';
@@ -12,18 +14,22 @@ export function SessionStatsStrip({ stats, session, loadedTurns }: {
   session: SessionSummary;
   loadedTurns: number;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const { tokens } = stats;
   const totalTokens = stats.complete ? tokens.input + tokens.output : session.tokenCount;
   const turns = stats.complete ? stats.turns : session.turnCount;
-  // The archive counts compactions over the whole session, the transcript
-  // only over the turns loaded so far. The larger is the better figure.
-  const compactions = Math.max(stats.compactions, session.compactionCount ?? 0);
+  // Match the timeline. A transcript can mention the same event twice.
+  const compactions = session.compactionCount ?? stats.compactions;
   const split = [
     tokens.input || tokens.output ? `${formatCompact(tokens.input)} in, ${formatCompact(tokens.output)} out` : null,
     tokens.cacheRead ? `${formatCompact(tokens.cacheRead)} cache read` : null,
   ].filter(Boolean).join(', ');
   return (
     <section className="stat-section" aria-label="Session figures">
+      <button type="button" className="stat-toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        {plural(turns, 'turn')}{totalTokens ? ` · ${formatCompact(totalTokens)} tokens` : ''} · Statistics
+        <ChevronDown size={16} aria-hidden="true" />
+      </button>
       <dl className="stat-strip">
         <Stat label="Tokens" value={totalTokens ? formatCompact(totalTokens) : 'None recorded'} detail={stats.complete ? split : 'input and output'} title={`${formatNumber(totalTokens)} tokens`} />
         <Stat label="Turns" value={formatNumber(turns)} detail={plural(stats.userPrompts, 'prompt')} />

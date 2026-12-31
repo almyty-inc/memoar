@@ -27,7 +27,7 @@ function header(width: number) {
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ width, height: 120, x: 0, y: 0, top: 0, left: 0, right: width, bottom: 120, toJSON: noop });
   const handlers = { onShare: vi.fn(), onExport: vi.fn(), onSaveToMemory: vi.fn(), onConvert: vi.fn() };
   const { container } = render(
-    <SessionHeader session={SESSION} stats={statsFromTurns([], true)} machineName="studio" busyAction={null} pinned={false}
+    <SessionHeader session={SESSION} stats={statsFromTurns([], true)} busyAction={null} pinned={false}
       collectionsAvailable showThinking={false} onShowThinking={noop} onBack={noop} onPack={noop} onCollection={noop}
       onPin={noop} onCopyId={noop} onDelete={noop} {...handlers} />,
   );

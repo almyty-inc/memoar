@@ -87,7 +87,7 @@ export const SessionFiles = memo(function SessionFiles({ turns, more }: { turns:
   const held = [available ? `Text available for ${available}` : '', archived ? `${archived} archived` : ''].filter(Boolean).join(' · ');
   return (
     <details className="session-files">
-      <summary>Files ({files.length}) <span className="meta">{held || 'References only'}{more ? ' · Loaded messages only' : ''}</span></summary>
+      <summary>Files ({files.length}) <span className="meta">{held || 'File contents unavailable'}{more ? ' · Loaded messages only' : ''}</span></summary>
       {files.map((file) => <SessionFile key={file.id} block={file} />)}
     </details>
   );

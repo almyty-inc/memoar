@@ -24,11 +24,11 @@ export function UnparsedPanel({ items, machines }: { items: UnparsedSource[]; ma
       </div>
       <div className="row-list">
         {items.map((item) => (
-          <div className="row" key={item.source}>
+          <div className="row unreadable-source" key={item.source}>
             <strong className="row-name">{sourceLabel(item.source)}</strong>
             <span className="row-main meta">{item.diagnostic ?? ''}</span>
             <span className="row-meta">{plural(item.artifacts, 'file')}</span>
-            {archiving.has(item.source) ? null : <span className="row-meta text-warning">No sessions from this source</span>}
+            {archiving.has(item.source) ? null : <span className="row-meta text-warning">No sessions reported by connected machines</span>}
           </div>
         ))}
       </div>

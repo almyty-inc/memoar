@@ -1,4 +1,3 @@
-import { AgentDot } from '../../components/AgentMark';
 import { Button, plural } from '../../components/ui';
 import type { WireSessionFacets } from '../../lib/api/wire';
 import { sourceLabel } from '../../lib/source-labels';
@@ -92,15 +91,13 @@ export function TimelineFilters({ sources, workspaces, filters, onChange, shown 
 
   return (
     <section className="list-toolbar" aria-label="Session filters">
-      {/* Pills with the agent's colour. The active one is solid ink. */}
-      <div className="chips" role="group" aria-label="Filter by agent">
-        <button type="button" className="chip" aria-pressed={filters.source === 'all'} onClick={() => onChange({ ...filters, source: 'all' })}>All</button>
-        {sources.map(([value, label]) => (
-          <button key={value} type="button" className="chip" aria-pressed={filters.source === value} onClick={() => onChange({ ...filters, source: filters.source === value ? 'all' : value })}>
-            <AgentDot source={value} />{label}
-          </button>
-        ))}
-      </div>
+      <label>
+        <span className="sr-only">Filter by agent</span>
+        <select className="select-plain" value={filters.source} onChange={(event) => onChange({ ...filters, source: event.target.value })}>
+          <option value="all">All agents</option>
+          {sources.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      </label>
       <label>
         <span className="sr-only">Filter by project</span>
         <select className="select-plain" value={filters.workspace} onChange={(event) => onChange({ ...filters, workspace: event.target.value })}>

@@ -1,18 +1,17 @@
-import { AgentDot } from '../../components/AgentMark';
 import { Button, plural } from '../../components/ui';
 import { agentLabel } from '../../lib/source-labels';
 import { authorLabel } from '../../lib/notes';
 import { KIND_LABELS, applyFilters, authorKey, countBy, isMemoryFiltered, NO_MEMORY_FILTERS, type MemoryFilters as Filters, type MemoryItem, type MemoryKind } from './memory-catalog';
 
 const RANGES: Array<[string, string]> = [
-  ['all', 'Changed any time'],
-  ['1', 'Changed today'],
-  ['7', 'Changed in 7 days'],
-  ['30', 'Changed in 30 days'],
+  ['all', 'Any time'],
+  ['1', 'Today'],
+  ['7', 'Last 7 days'],
+  ['30', 'Last 30 days'],
 ];
 
 /**
- * The same controls the session list has, at the top: agents as chips, then
+ * The same controls the session list has, at the top: agent, then
  * project, type and when it changed. Each option says how many rows it would
  * show given the other filters.
  */
@@ -22,7 +21,8 @@ export function MemoryFilters({ items, filters, onChange, shown }: {
   onChange: (filters: Filters) => void;
   shown: number;
 }) {
-  const agents = [...countBy(applyFilters(items, filters, 'agent'), (item) => item.agents)].sort(([left], [right]) => agentLabel(left).localeCompare(agentLabel(right)));
+  const agents = countBy(applyFilters(items, filters, 'agent'), (item) => item.agents);
+  if (filters.agent !== 'all' && !agents.has(filters.agent)) agents.set(filters.agent, 0);
   const projectRows = applyFilters(items, filters, 'project');
   const projectCounts = countBy(projectRows, (item) => [item.project.key]);
   const projects = [...new Map(items.map((item) => [item.project.key, item.project])).values()].sort((left, right) => left.name.localeCompare(right.name));
@@ -38,14 +38,15 @@ export function MemoryFilters({ items, filters, onChange, shown }: {
 
   return (
     <section className="list-toolbar" aria-label="Memory filters">
-      <div className="chips" role="group" aria-label="Filter by agent">
-        <button type="button" className="chip" aria-pressed={filters.agent === 'all'} onClick={() => onChange({ ...filters, agent: 'all' })}>All agents</button>
-        {agents.map(([agent, count]) => (
-          <button key={agent} type="button" className="chip" aria-pressed={filters.agent === agent} onClick={() => onChange({ ...filters, agent: filters.agent === agent ? 'all' : agent })}>
-            <AgentDot source={agent} />{agentLabel(agent)} <span className="meta">{count}</span>
-          </button>
-        ))}
-      </div>
+      <label>
+        <span className="sr-only">Filter by agent</span>
+        <select className="select-plain" value={filters.agent} onChange={(event) => onChange({ ...filters, agent: event.target.value })}>
+          <option value="all">All agents</option>
+          {[...agents].sort(([left], [right]) => agentLabel(left).localeCompare(agentLabel(right))).map(([agent, count]) => (
+            <option key={agent} value={agent}>{agentLabel(agent)} ({count})</option>
+          ))}
+        </select>
+      </label>
       <label>
         <span className="sr-only">Filter by project</span>
         <select className="select-plain" value={filters.project} onChange={(event) => onChange({ ...filters, project: event.target.value })}>

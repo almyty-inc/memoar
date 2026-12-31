@@ -1,7 +1,7 @@
 import { displayFolder } from '../lib/projects';
 import { ChevronsUpDown, FolderGit2, Menu as MenuIcon, Search, X } from 'lucide-react';
 import type { ProjectLink } from '../app/commands';
-import { useCallback, useEffect, useState, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { focusSearchBox } from './CommandPalette';
 import { shortcutLabel } from '../lib/platform';
 import { pathForRoute } from '../lib/routes';
@@ -71,6 +71,26 @@ export function Shell({ view, user, children, onNavigate, search, sessionCount, 
   onSignOut?: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const drawer = useRef<HTMLElement>(null);
+  const searchRequested = useRef(false);
+  const drawerTrigger = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const panel = drawer.current;
+    if (!menuOpen || !panel) return;
+    const trigger = drawerTrigger.current;
+    const media = window.matchMedia('(max-width: 760px)');
+    const onResize = () => { if (!media.matches) setMenuOpen(false); };
+    media.addEventListener('change', onResize);
+    panel.scrollTop = 0;
+    if (searchRequested.current) focusSearchBox();
+    else panel.querySelector<HTMLElement>('.sidebar-close')?.focus();
+    searchRequested.current = false;
+    return () => {
+      media.removeEventListener('change', onResize);
+      if (trigger instanceof HTMLElement && media.matches) trigger.focus({ preventScroll: true });
+    };
+  }, [menuOpen]);
   // A result picked in the search box moves to another screen. The drawer
   // it was typed in closes with it.
   const [drawerView, setDrawerView] = useState(view);
@@ -83,9 +103,14 @@ export function Shell({ view, user, children, onNavigate, search, sessionCount, 
   // window. Without a box the Search page stands in.
   const openSearch = useCallback(() => {
     if (!search) { onNavigate('search'); return; }
-    if (drawerLayout()) setMenuOpen(true);
+    if (drawerLayout() && !menuOpen) {
+      drawerTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      searchRequested.current = true;
+      setMenuOpen(true);
+      return;
+    }
     if (!focusSearchBox()) window.requestAnimationFrame(() => focusSearchBox());
-  }, [onNavigate, search]);
+  }, [onNavigate, search, menuOpen]);
 
   // Cmd-K, Ctrl-K, and / unless it is being typed, go to the search box
   // everywhere. A dialog keeps its keys.
@@ -109,8 +134,30 @@ export function Shell({ view, user, children, onNavigate, search, sessionCount, 
 
   return (
     <div className="app-shell">
-      <a className="skip-link" href="#main-content">Skip to content</a>
-      <aside className={cn('sidebar', menuOpen && 'sidebar-open')} aria-label="Primary navigation">
+      <a inert={menuOpen} className="skip-link" href="#main-content">Skip to content</a>
+      <aside
+        id="primary-navigation"
+        ref={drawer}
+        className={cn('sidebar', menuOpen && 'sidebar-open')}
+        aria-label="Primary navigation"
+        onKeyDown={(event) => {
+          if (!menuOpen || event.defaultPrevented) return;
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            setMenuOpen(false);
+          }
+          if (event.key !== 'Tab') return;
+          const stops = [...event.currentTarget.querySelectorAll<HTMLElement>('a[href], button:enabled, input:enabled')]
+            .filter((node) => node.tabIndex >= 0 && node.getClientRects().length > 0);
+          const first = stops[0];
+          const last = stops.at(-1);
+          if (event.shiftKey ? event.target === first : event.target === last) {
+            event.preventDefault();
+            (event.shiftKey ? last : first)?.focus();
+          }
+        }}
+      >
         <div className="sidebar-brand">
           <a href="/timeline" className="brand" aria-label="memoar, sessions" onClick={(event) => { if (isPlainClick(event)) { event.preventDefault(); navigate('timeline'); } }}>
             <Wordmark size={22} />
@@ -198,11 +245,11 @@ export function Shell({ view, user, children, onNavigate, search, sessionCount, 
         </div>
       </aside>
 
-      {menuOpen ? <button className="mobile-scrim" type="button" aria-label="Close navigation" onClick={() => setMenuOpen(false)} /> : null}
+      {menuOpen ? <button className="mobile-scrim" type="button" tabIndex={-1} aria-hidden="true" onClick={() => setMenuOpen(false)} /> : null}
 
-      <div className="workspace-shell">
+      <div inert={menuOpen} className="workspace-shell">
         <header className="topbar">
-          <IconButton className="menu-button" label="Open navigation" onClick={() => setMenuOpen(true)}>
+          <IconButton className="menu-button" label="Open navigation" aria-expanded={menuOpen} aria-controls="primary-navigation" onClick={(event) => { drawerTrigger.current = event.currentTarget; setMenuOpen(true); }}>
             <MenuIcon size={18} />
           </IconButton>
           <Wordmark size={20} />

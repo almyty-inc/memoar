@@ -1,6 +1,7 @@
 import { Search as SearchIcon, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, EmptyState, PageHeader, plural } from '../components/ui';
+import { projectName } from '../lib/projects';
 import { memoarApi } from '../lib/api';
 import { DEFAULT_PACK_TOKEN_BUDGET, formatTokenBudget } from '../lib/limits';
 import type { PackResponse, SearchResponse, SessionSummary } from '../lib/types';
@@ -84,6 +85,8 @@ export function SearchView({ onOpen, workspaces = [], initialQuery = '' }: {
   const updateQuery = (value: string) => {
     setQuery(value);
     if (value.trim()) return;
+    setActiveSource(null);
+    setActiveWorkspace(null);
     setResponse(null);
     setSearchError(null);
     setLoading(false);
@@ -122,6 +125,13 @@ export function SearchView({ onOpen, workspaces = [], initialQuery = '' }: {
       ) : null}
 
       <div className="search-layout">
+        <SearchFilters
+          response={response}
+          activeSource={activeSource}
+          setActiveSource={setActiveSource}
+          activeWorkspace={activeWorkspace}
+          setActiveWorkspace={setActiveWorkspace}
+        />
         <section className="search-results" aria-busy={loading}>
           {loading || response ? (
             <div className="results-toolbar">
@@ -129,7 +139,7 @@ export function SearchView({ onOpen, workspaces = [], initialQuery = '' }: {
               {response && !loading ? <span className="results-meta">{response.meta.realizedMode} · {response.meta.tookMs} ms</span> : null}
               <div role="group" aria-label="Active filters" className="active-filters">
                 {activeSource ? <button type="button" className="chip" onClick={() => setActiveSource(null)}>{activeSource} <X size={11} aria-hidden="true" /></button> : null}
-                {activeWorkspace ? <button type="button" className="chip mono" onClick={() => setActiveWorkspace(null)}>{activeWorkspace} <X size={11} aria-hidden="true" /></button> : null}
+                {activeWorkspace ? <button type="button" className="chip mono" title={activeWorkspace} aria-label={`Remove project filter ${activeWorkspace}`} onClick={() => setActiveWorkspace(null)}>{projectName(activeWorkspace)} <X size={11} aria-hidden="true" /></button> : null}
               </div>
               <label className="sort-control">
                 <span className="sr-only">Sort results</span>
@@ -166,14 +176,6 @@ export function SearchView({ onOpen, workspaces = [], initialQuery = '' }: {
             </div>
           ) : null}
         </section>
-
-        <SearchFilters
-          response={response}
-          activeSource={activeSource}
-          setActiveSource={setActiveSource}
-          activeWorkspace={activeWorkspace}
-          setActiveWorkspace={setActiveWorkspace}
-        />
       </div>
 
       <PackPreviewModal packOpen={packOpen} setPackOpen={setPackOpen} packLoading={packLoading} packError={packError} pack={pack} />

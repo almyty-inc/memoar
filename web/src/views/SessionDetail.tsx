@@ -216,7 +216,6 @@ export function SessionDetailView({ detail, collections, machines, onBack, onBui
     <div className="session-pane">
       <SessionHeader
         session={session}
-        machineName={machineName}
         stats={stats}
         busyAction={busyAction}
         pinned={pinId !== null}
@@ -238,7 +237,7 @@ export function SessionDetailView({ detail, collections, machines, onBack, onBui
       <div className="session-body">
         <SessionStatsStrip stats={stats} session={session} loadedTurns={detail.turns.length} />
         {onOpenSession ? <SessionRelations session={session} load={loadRelated} onOpen={onOpenSession} /> : null}
-        <SessionDetails detail={detail} tags={tags} />
+        <SessionDetails detail={detail} tags={tags} machineName={machineName} models={stats.models} />
         <SessionFiles turns={detail.turns} more={detail.nextCursor !== null} />
         {loadFailed && !shareOpen ? (
           <div className="notice notice-error" role="alert">

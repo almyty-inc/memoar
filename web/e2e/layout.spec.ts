@@ -12,7 +12,7 @@ async function signIn(page: Page): Promise<void> {
     await page.getByLabel('Password').fill(password);
     await page.getByRole('button', { name: /^Sign in/ }).click();
   }
-  await expect(page.getByRole('navigation', { name: 'Sections' })).toBeVisible();
+  await expect(page.locator('.app-shell')).toBeVisible();
 }
 
 /**
@@ -52,14 +52,57 @@ test.describe('what the layout actually renders', () => {
     expect(sideways, 'the page scrolls horizontally, so a column is wider than the window').toBeLessThanOrEqual(1);
   });
 
-  test('fits a phone without sideways scrolling', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
+  test('fits mobile, tablet, split pane and desktop widths', async ({ page }) => {
     await signIn(page);
-    for (const path of ['/timeline', '/search', '/machines', '/settings']) {
+    const sizes = [
+      [320, 568], [375, 667], [390, 844], [430, 932], [667, 375],
+      [760, 800], [761, 800], [768, 1024], [1024, 768], [1099, 768],
+      [1100, 768], [1280, 720], [1440, 900], [1920, 1080], [2560, 1440],
+    ] as const;
+    for (const path of ['/timeline', '/projects', '/memory', '/agents', '/search', '/teams', '/machines', '/settings', '/import']) {
+      await page.setViewportSize({ width: 390, height: 844 });
       await page.goto(path);
       await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
-      const sideways = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-      expect(sideways, `${path} scrolls sideways at phone width`).toBeLessThanOrEqual(1);
+      if (path === '/timeline') await expect(page.getByRole('combobox', { name: 'Filter by agent' })).toBeVisible();
+      if (path === '/machines') await expect(page.locator('.machine').first()).toBeVisible();
+      for (const [width, height] of sizes) {
+        await page.setViewportSize({ width, height });
+        const overflow = await page.evaluate(() => {
+          const root = document.documentElement;
+          const elements = [...document.querySelectorAll<HTMLElement>('.list-toolbar, .session-row-meta, .settings-content, .source-table, .stat-detail, .section-head, .chips')];
+          return Math.max(...[root, ...elements].map((node) => node.scrollWidth - node.clientWidth));
+        });
+        expect(overflow, `${path} at ${width} × ${height}`).toBeLessThanOrEqual(1);
+      }
     }
+  });
+
+  test('memory session choices fit inside the phone dialog', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await signIn(page);
+    await page.goto('/memory');
+    await page.getByRole('button', { name: 'Add facts', exact: true }).click();
+    const source = page.locator('.fact-source');
+    await expect(source).toBeVisible();
+    await expect(source.getByLabel('From session')).toBeEnabled();
+    expect(await source.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  });
+
+  test('mobile navigation keeps focus in the open drawer and restores it on Escape', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signIn(page);
+    const trigger = page.getByRole('button', { name: 'Open navigation' });
+    const navigation = page.getByRole('navigation', { name: 'Sections' });
+    await expect(navigation).toBeHidden();
+    await trigger.click();
+    await expect(navigation).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Close navigation' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(navigation).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await page.locator('.topbar-search').click();
+    await expect(page.locator('.search-box input')).toBeFocused();
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await expect(page.locator('.workspace-shell')).not.toHaveAttribute('inert');
   });
 });

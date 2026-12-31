@@ -1,4 +1,4 @@
-import { ArrowLeft, FolderGit2, GitBranch, MoreHorizontal } from 'lucide-react';
+import { ArrowLeft, FolderGit2, MoreHorizontal } from 'lucide-react';
 import { openProject } from '../../app/project-nav';
 import { agentTone } from '../../components/AgentMark';
 import { Menu, type MenuItem } from '../../components/Menu';
@@ -34,10 +34,9 @@ export function visibleActions(width: number | null): 'all' | 'share' | 'none' {
  * first and largest chip because it is the first question a reader has, and
  * it opens the project's page. Actions that do not fit move into More.
  */
-export function SessionHeader({ session, stats, machineName, busyAction, pinned, collectionsAvailable, showThinking, onShowThinking, onBack, onShare, onExport, onConvert, onPack, onCollection, onPin, onCopyId, onDelete, onSaveToMemory }: {
+export function SessionHeader({ session, stats, busyAction, pinned, collectionsAvailable, showThinking, onShowThinking, onBack, onShare, onExport, onConvert, onPack, onCollection, onPin, onCopyId, onDelete, onSaveToMemory }: {
   session: SessionSummary;
   stats: SessionStats;
-  machineName: string | null;
   busyAction: string | null;
   pinned: boolean;
   collectionsAvailable: boolean;
@@ -58,7 +57,6 @@ export function SessionHeader({ session, stats, machineName, busyAction, pinned,
   const [headerRef, width] = useWidth<HTMLElement>();
   const shown = visibleActions(width);
   const project = projectOf(session.workspace);
-  const models = stats.models.length ? stats.models : session.model ? [session.model] : [];
   const exporting = busyAction === 'export';
   const moved: MenuItem[] = [
     ...(shown !== 'all' && onSaveToMemory ? [{ label: 'Save to memory', onSelect: onSaveToMemory }] : []),
@@ -75,11 +73,7 @@ export function SessionHeader({ session, stats, machineName, busyAction, pinned,
             <span className="sr-only">Project </span>{project.name}
             {project.context ? <span className="project-context">{project.context}</span> : null}
           </button>
-          {session.branch ? <span className="tag mono-tag" title="Branch"><GitBranch size={12} aria-hidden="true" />{session.branch}</span> : null}
           <span className={cn('tag', `agent-${agentTone(session.source)}`)}>{session.sourceLabel}</span>
-          {models.slice(0, 2).map((model) => <span className="tag mono-tag" key={model}>{model}</span>)}
-          {models.length > 2 ? <span className="tag" title={models.slice(2).join(', ')}>+{models.length - 2} models</span> : null}
-          {machineName ? <span className="tag">{machineName}</span> : null}
           {pinned ? <span className="tag">Pinned</span> : null}
         </div>
         <div className="session-actions" role="group" aria-label="Session actions">

@@ -1,6 +1,6 @@
 /* The frame: a translucent sidebar over the product field, and the page. */
 
-.app-shell { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); min-height: 100vh; }
+.app-shell { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); min-height: 100vh; min-height: 100dvh; }
 
 .sidebar {
   position: sticky;
@@ -9,6 +9,8 @@
   flex-direction: column;
   gap: 3px;
   height: 100vh;
+  height: 100dvh;
+  overscroll-behavior: contain;
   padding: 20px 14px 14px;
   overflow-y: auto;
   background: var(--side);
@@ -70,6 +72,7 @@
   flex-direction: column;
   width: min(620px, calc(100vw - var(--search-left, 14px) - 16px));
   max-height: min(70vh, 560px);
+  max-height: min(560px, 100dvh - var(--search-top, 70px) - 12px);
   overflow: hidden;
   color: var(--text);
   background: var(--bg);
@@ -142,6 +145,8 @@
 .page {
   width: 100%;
   min-height: calc(100vh - 28px);
+  min-height: calc(100dvh - 28px);
+  overflow-wrap: anywhere;
   padding: 30px 36px 40px;
   background: var(--bg);
   border-radius: var(--r-card);
@@ -149,6 +154,12 @@
   animation: fade-in var(--t-med) var(--ease);
 }
 .page > * { max-width: var(--content-max); }
+.page-actions, .section-head > * { min-width: 0; max-width: 100%; }
+@media (min-width: 1500px) {
+  .page { max-width: calc(var(--content-max) + 72px); margin-inline: auto; }
+  .page:is(.projects-page, .project-page) { max-width: 1072px; }
+  .page.narrow-page { max-width: 832px; }
+}
 .page-header { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); align-items: baseline; margin-bottom: var(--sp-5); }
 .page-header h1, .page-title { font-size: var(--fs-title); font-weight: var(--fw-bold); letter-spacing: -0.03em; line-height: 1.2; }
 .page-count { color: var(--text-2); font-size: var(--fs-base); font-weight: var(--fw-medium); }

@@ -74,7 +74,7 @@ describe('unreadable artifacts on the machines page', () => {
 
     const panel = await screen.findByRole('region', { name: 'Files the archive could not read' });
     expect(within(panel).getByText('Cursor')).toBeInTheDocument();
-    expect(within(panel).getByText('No sessions from this source')).toBeInTheDocument();
+    expect(within(panel).getByText('No sessions reported by connected machines')).toBeInTheDocument();
   });
 
   it('says nothing at all when the archive will not answer', async () => {
