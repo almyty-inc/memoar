@@ -209,7 +209,8 @@ test("chat accounts lists each service and its sync status", async () => {
   expect(app.shows("id:sync-claude")).toBeFalsy();
   expect(app.shows("id:sync-chatgpt")).toBeTruthy();
   // No web view in this run, which the page says.
-  expect(line(app, "Signing in needs macOS 14 or later")).toBeTruthy();
+  expect(line(app, "Chat sign-in and sync are disabled for this run.")).toBeTruthy();
+  expect(line(app, "WebView2")).toBeFalsy();
 });
 
 test("attachment progress and a file search stay separate from chat uploads", async () => {

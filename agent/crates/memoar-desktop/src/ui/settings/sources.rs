@@ -48,7 +48,7 @@ pub(super) fn page(ctl: Controller) -> impl IntoElement {
         }
         if !missing.is_empty() {
             let count = missing.len();
-            list = list.child(view().mt(px(12.0)).flex_row().child(button(
+            list = list.child(view().py(px(10.0)).flex_row().child(button(
                 move || {
                     if show_missing.get() {
                         "Hide undetected sources".into()

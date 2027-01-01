@@ -41,8 +41,19 @@ struct Selection {
     file_query: Signal<String>,
 }
 
-const UNAVAILABLE: &str =
-    "Signing in needs macOS 14 or later, WebView2 on Windows, or WebKitGTK 6 on Linux.";
+fn unavailable_reason() -> &'static str {
+    if std::env::var(crate::account_sync::web::WEBVIEW_VAR).as_deref() == Ok("0") {
+        "Chat sign-in and sync are disabled for this run."
+    } else if cfg!(target_os = "macos") {
+        "Chat sign-in is unavailable. Check that your Mac is running macOS 14 or later."
+    } else if cfg!(target_os = "windows") {
+        "Chat sign-in is unavailable. Check that WebView2 is installed."
+    } else if cfg!(target_os = "linux") {
+        "Chat sign-in is unavailable. Check that WebKitGTK 6 is installed."
+    } else {
+        "Chat sign-in is unavailable on this device."
+    }
+}
 
 pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
     let accounts = ctl.accounts;
@@ -110,7 +121,7 @@ pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
             })
         }))
         .child(maybe(8.0, move || {
-            (!accounts.available()).then(|| note(|| UNAVAILABLE.to_owned()))
+            (!accounts.available()).then(|| note(|| unavailable_reason().to_owned()))
         }))
         .child(below(
             16.0,
