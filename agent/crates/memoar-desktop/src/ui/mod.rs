@@ -93,7 +93,8 @@ fn navigation(ctl: Controller) -> impl IntoElement {
                 .items_center()
                 .flex_row()
                 .justify_between()
-                .gap(px(16.0))
+                .gap(px(12.0))
+                .child(brand::wordmark(16.0))
                 .child(tabs)
                 .child(controls::button(
                     || "Open archive ↗".into(),
@@ -163,9 +164,8 @@ fn content(ctl: Controller) -> impl IntoElement {
 pub(crate) fn root(ctl: Controller) -> impl IntoElement {
     let l = look();
     chrome::configure();
-    view()
+    look::canvas()
         .flex_1()
-        .bg(l.canvas)
         .text_color(l.text)
         .font_family("system-ui")
         .child(content(ctl))

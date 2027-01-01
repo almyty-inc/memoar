@@ -108,6 +108,7 @@ fn source_row(ctl: Controller, first: bool, source: SourceRow) -> impl IntoEleme
         .child(text(detail).text_size(px(SMALL)).text_color(l.text_2));
     row(first)
         .opacity(if source.found { 1.0_f32 } else { 0.7_f32 })
+        .child(crate::ui::brand::provider_mark(&source.name))
         .child(about)
         .child(switch(
             format!("Capture {}", source.name),

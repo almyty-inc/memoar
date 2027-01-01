@@ -66,7 +66,7 @@ pub(crate) fn named_button(
         })
         .disabled(move || !enabled())
         .border(px(1.0))
-        .border_color(move || if primary() { l.primary } else { l.rule })
+        .border_color(move || if primary() { l.primary } else { l.control })
         .bg(fill)
         .opacity(move || if enabled() { 1.0_f32 } else { 0.5_f32 })
         .transition_colors()
@@ -145,7 +145,7 @@ pub(crate) fn segment(
             text(words)
                 .text_size(px(BASE))
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(move || if chosen() { l.text } else { l.text_2 }),
+                .text_color(move || if chosen() { l.link } else { l.text_2 }),
         )
 }
 
@@ -170,7 +170,7 @@ pub(crate) fn field(
                 .px(px(12.0))
                 .rounded(px(RADIUS))
                 .border(px(1.0))
-                .border_color(l.rule)
+                .border_color(l.control)
                 .bg(l.surface)
                 .text_color(l.text)
                 .text_size(px(14.0))
@@ -212,7 +212,7 @@ pub(crate) fn switch(
             .h(px(height))
             .p(px(2.0))
             .rounded(px(height / 2.0))
-            .bg(move || if on() { l.primary } else { l.rule })
+            .bg(move || if on() { l.primary } else { l.control })
             .transition_colors()
             .duration(motion())
             .ease_out()

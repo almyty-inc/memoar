@@ -95,6 +95,7 @@ fn header(ctl: Controller, status: impl Fn() -> Status + Copy + 'static) -> impl
             })
             .test_id("mode")
             .text_size(px(17.0))
+            .font_family(super::brand::SANS)
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(l.text),
         );

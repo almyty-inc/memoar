@@ -28,6 +28,7 @@ fn heading(
         .child(
             view().flex_1().child(
                 text(name)
+                    .font_family(super::brand::SANS)
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(px(13.0)),
             ),
@@ -156,7 +157,14 @@ pub(super) fn account_summary(service: &ServiceView, line: String) -> View {
         }
         panel = panel.child(metrics);
     }
-    panel
+    view().gap(px(4.0)).child(
+        view()
+            .flex_row()
+            .gap(px(12.0))
+            .items_center()
+            .child(super::brand::provider_mark(service.name))
+            .child(panel.flex_1()),
+    )
 }
 
 pub(super) fn overview(ctl: Controller) -> impl IntoElement {
@@ -293,6 +301,7 @@ pub(super) fn overview(ctl: Controller) -> impl IntoElement {
                 };
                 list = list.child(
                     row(index == 0)
+                        .child(super::brand::provider_mark(&name))
                         .child(view().flex_1().child(text(name).text_size(px(BASE))))
                         .children(
                             (state != "On")

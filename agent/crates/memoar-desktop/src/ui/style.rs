@@ -30,6 +30,7 @@ pub(crate) fn group() -> View {
 /// A page title.
 pub(crate) fn title(words: &'static str) -> impl IntoElement {
     text(words)
+        .font_family(super::brand::SANS)
         .text_size(px(17.0))
         .line_height(px(23.0))
         .font_weight(FontWeight::SEMIBOLD)
@@ -38,6 +39,7 @@ pub(crate) fn title(words: &'static str) -> impl IntoElement {
 /// The name of a section, above its list.
 pub(crate) fn section(words: &'static str) -> impl IntoElement {
     text(words)
+        .font_family(super::brand::SANS)
         .text_size(px(BASE))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(look().text_2)
