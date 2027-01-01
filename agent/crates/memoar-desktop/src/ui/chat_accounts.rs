@@ -410,7 +410,7 @@ fn actions(
         move || {
             let prompt = note(move || {
                 format!(
-                    "Disconnect {name}? This clears the saved sign-in and sync history on this computer. Uploaded chats stay in your archive."
+                    "Disconnect {name}? This clears the saved sign-in and sync history on this computer. Uploaded chats stay in your archive. Chats not uploaded yet are removed from the queue."
                 )
             });
             let cancel = named_button(

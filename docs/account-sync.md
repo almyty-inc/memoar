@@ -48,9 +48,9 @@ With Desktop open, the regular CLI background service finishes its current pass 
 | Cookies and site storage on Linux and Windows | `<data dir>/account-sync/<service>/web/` |
 | Cookies and site storage on macOS | WebKit's per-app store for the identifier derived from the service id (`WKWebsiteDataStore dataStoreForIdentifier:`). WebKit does not let an app choose that directory. |
 
-No cookie, token or response body is logged, written to `state.json` or uploaded other than as the conversation itself. **Disconnect** deletes the service's web view store and its progress. Conversations already fetched stay queued and archived.
+No cookie, token or response body is logged, written to `state.json` or uploaded other than as the conversation itself. **Disconnect** deletes the service's web view store and its progress. Chats and attachments the archive already acknowledged stay archived. Those still queued are held at once and then removed from the queue, so a later connection never sends them to another account or another archive. Connecting again fetches the history anew.
 
-You can connect, pause or disconnect each service separately.
+You can connect, pause or disconnect each service separately. **Pause** holds the service's queued chats and attachments where they are. Uploads stop before the next request, a body already being sent is finished, and nothing is charged a retry. **Resume** sends them with the next sync. A pause in the desktop app holds every upload the same way, including a `memoar sync` run in a terminal, which then exits with `MEMOAR_PAUSED` and sends nothing.
 
 ## Code
 
