@@ -177,6 +177,17 @@ impl AppError {
         }
     }
 
+    /// Memoar Desktop is paused. It shares the lock kind and exit code:
+    /// another process owns uploads for now, and retrying after a resume works.
+    #[must_use]
+    pub fn paused(message: impl Into<String>) -> Self {
+        Self {
+            code: "MEMOAR_PAUSED".to_owned(),
+            hint: "Resume syncing in Memoar Desktop, then run memoar sync again.".to_owned(),
+            ..Self::locked(message)
+        }
+    }
+
     #[must_use]
     pub fn internal(message: impl Into<String>) -> Self {
         Self {

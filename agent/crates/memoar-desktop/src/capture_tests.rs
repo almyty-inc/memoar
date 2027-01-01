@@ -102,6 +102,21 @@ fn an_archive_that_is_down_is_a_retryable_failure() {
     assert!(failure.message.contains("http://127.0.0.1:1/v1"));
 }
 
+/// Pausing while a capture is starting stops it before its first request,
+/// and that is not a failure to show.
+#[test]
+fn a_capture_raced_by_a_pause_sends_nothing_and_is_no_failure() {
+    let (_temp, paths) = scratch();
+    configured(&paths);
+    let lease = memoar_cli::desktop_lease(&paths.runtime()).unwrap();
+    lease.set_paused(&paths.runtime(), true);
+    let state = State::default();
+
+    let status = sync_now(&paths, &state, "2026-09-04T10:00:00Z").unwrap();
+
+    assert_eq!(status.last_error, None);
+}
+
 /// What is masked was decided at sign-in and never again: the old window
 /// offered nothing, so somebody who is not going to edit `config.json` by
 /// hand had no way to turn masking on after seeing what was being uploaded.

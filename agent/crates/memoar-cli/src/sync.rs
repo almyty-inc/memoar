@@ -1,8 +1,6 @@
 use chrono::Utc;
 use memoar_connectors::SOURCES;
-use memoar_daemon::{
-    CapturePolicy, CaptureSummary, OfflineQueue, SyncEngine, check_space, memory::MemorySync,
-};
+use memoar_daemon::{CapturePolicy, CaptureSummary, OfflineQueue, check_space, memory::MemorySync};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
@@ -13,14 +11,14 @@ use crate::capture_policy::{Origin, disk_json, effective_policy, space_floor};
 use crate::capture_step::{backfill_value, capture_step};
 use crate::config::{Config, RuntimePaths, load_config, load_credential};
 use crate::credential::Credential;
-use crate::error::{AppError, map_queue_error, map_sync_error};
+use crate::delivery::Delivery;
+use crate::error::{AppError, map_queue_error};
+use crate::hold::refuse_if_paused;
 use crate::lock::acquire_sync_lock;
-use crate::machine::{
-    capture_transport, issue_machine_token, machine_refusal, patch_machine_state,
-};
+use crate::machine::capture_transport;
 use crate::plan_report::plan;
-use crate::progress::{ProgressMode, ProgressPrinter};
-use crate::sync_archive::{archived_workspaces, machine_token_refusal};
+use crate::progress::ProgressMode;
+use crate::sync_archive::archived_workspaces;
 use crate::watch::watch;
 
 pub(crate) fn sync(
@@ -67,6 +65,9 @@ fn run(args: &SyncArgs, json_mode: bool, paths: &RuntimePaths) -> Result<Command
     if args.plan {
         return plan(args, json_mode, paths, &config, &enabled);
     }
+    // A pause in Desktop is a decision about this machine's uploads, not only
+    // about the app's own schedule. Nothing is read or sent.
+    refuse_if_paused(paths)?;
     let credential = load_credential(paths)?;
     // Held until this function returns, a watch included.
     let _lock = match acquire_sync_lock(paths) {
@@ -201,87 +202,6 @@ pub(crate) struct Sweep<'a> {
     delivery: Option<Result<Delivery, AppError>>,
 }
 
-struct Delivery {
-    engine: SyncEngine<memoar_daemon::HttpTransport>,
-    token: String,
-    expires_at: Option<String>,
-    report: memoar_daemon::SyncReport,
-}
-
-impl Sweep<'_> {
-    // Reuse the token and rate limiter for the whole sweep. On failure,
-    // keep scanning offline and return the error at the normal sync boundary.
-    fn checkpoint(
-        &self,
-        delivery_sources: &HashSet<String>,
-        delivery: &mut Option<Result<Delivery, AppError>>,
-    ) {
-        if matches!(delivery, Some(Err(_)))
-            || !self.queue.pending(1).is_ok_and(|rows| !rows.is_empty())
-            || !self
-                .queue
-                .matches_upload_scope(delivery_sources, self.config.redaction)
-                .unwrap_or(false)
-        {
-            return;
-        }
-        let current = delivery.take().unwrap_or_else(|| self.start_delivery());
-        *delivery = Some(current.and_then(|mut d| {
-            self.send_pending(&mut d)?;
-            Ok(d)
-        }));
-    }
-
-    fn start_delivery(&self) -> Result<Delivery, AppError> {
-        let Self {
-            config,
-            credential,
-            paths,
-            ..
-        } = *self;
-        let api = ApiClient::new(&config.endpoint, Some(credential));
-        patch_machine_state(&api, config, paths)
-            .map_err(|error| machine_refusal(&api, &config.machine_id, error))?;
-        let (token, expires_at) = issue_machine_token(&api, &config.machine_id)
-            .map_err(|error| machine_refusal(&api, &config.machine_id, error))?;
-        let profile = paths.clone();
-        let engine = SyncEngine::new(capture_transport(
-            config,
-            credential,
-            &token,
-            expires_at.as_deref(),
-        ))
-        .with_source_filter(move || {
-            load_config(&profile)
-                .map(|config| config.blocked_sources())
-                .map_err(|e| memoar_daemon::DaemonError::Transport(e.message))
-        })
-        .with_workers(self.workers)
-        .with_upload_rate(self.uploads_per_minute)
-        .with_requeue(config.redaction);
-        Ok(Delivery {
-            engine,
-            token,
-            expires_at,
-            report: Default::default(),
-        })
-    }
-
-    fn send_pending(&self, delivery: &mut Delivery) -> Result<(), AppError> {
-        let mut printer = ProgressPrinter::new(self.progress);
-        let pass = delivery.engine.drain_with_progress(
-            self.queue,
-            &self.config.machine_id,
-            &mut |progress| printer.update(progress),
-        );
-        printer.finish();
-        delivery
-            .report
-            .absorb(&pass.map_err(|error| machine_token_refusal(map_sync_error(error)))?);
-        Ok(())
-    }
-}
-
 pub(crate) fn enabled_sources(config: &Config) -> HashSet<String> {
     let mut enabled: HashSet<String> = SOURCES
         .iter()
@@ -297,15 +217,33 @@ pub(crate) fn enabled_sources(config: &Config) -> HashSet<String> {
 
 pub(crate) fn sync_pending(sweep: &mut Sweep, captured: CaptureSummary) -> Result<Value, AppError> {
     let Sweep {
-        queue,
         config,
         credential,
         paths,
         ..
     } = *sweep;
-    let early = sweep.delivery.take();
-    let must_send = early.is_none() || !queue.pending(1).map_err(map_queue_error)?.is_empty();
-    let mut delivery = early.unwrap_or_else(|| sweep.start_delivery())?;
+    let early = sweep.delivery.take().transpose()?;
+    let skipped: Vec<_> = captured
+        .skipped
+        .iter()
+        .map(|path| path.display().to_string())
+        .collect();
+    if sweep.hold()?.all {
+        // Desktop paused after this run started. What was sent stays sent,
+        // and nothing more goes, instruction files included.
+        return Ok(json!({
+            "captured": captured.captured,
+            "skipped": skipped,
+            "backfill": backfill_value(&captured, &sweep.policy, sweep.origin),
+            "sync": early.map(|delivery| delivery.report).unwrap_or_default(),
+            "paused": true,
+        }));
+    }
+    let must_send = early.is_none() || sweep.has_sendable()?;
+    let mut delivery = match early {
+        Some(delivery) => delivery,
+        None => sweep.start_delivery()?,
+    };
     if must_send {
         sweep.send_pending(&mut delivery)?;
     }
@@ -345,7 +283,7 @@ pub(crate) fn sync_pending(sweep: &mut Sweep, captured: CaptureSummary) -> Resul
     // because the report the daemon returns carries only a number.
     Ok(json!({
         "captured": captured.captured,
-        "skipped": captured.skipped.iter().map(|path| path.display().to_string()).collect::<Vec<_>>(),
+        "skipped": skipped,
         "memoryRefused": memory.refused,
         "backfill": backfill_value(&captured, &sweep.policy, sweep.origin),
         "sync": report,

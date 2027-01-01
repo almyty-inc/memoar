@@ -15,6 +15,7 @@ mod etl;
 mod files;
 mod header_path;
 mod held;
+mod hold;
 mod limits;
 mod manifest;
 mod patient;
@@ -23,6 +24,7 @@ mod policy;
 mod progress;
 mod queue;
 mod redaction;
+mod report;
 mod resend;
 mod secret_catalogue;
 mod secret_url;
@@ -54,6 +56,7 @@ pub use crate::enqueue::sha256_bytes;
 pub use crate::error::DaemonError;
 pub use crate::files::{FileMeta, is_text_media};
 pub use crate::held::PolicyApplied;
+pub use crate::hold::Hold;
 pub use crate::manifest::{IngestManifest, IngestReceipt, ManifestArtifact, SyncTransport};
 pub use crate::plan::{
     CapturePlan, PlanCounts, ProjectPlan, SourcePlan, UNKNOWN_WORKSPACE, plan_capture,

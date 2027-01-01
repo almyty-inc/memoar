@@ -13,7 +13,7 @@ use chrono::{DateTime, Utc};
 use super::engine::{self, Outcome};
 use super::pacing::{Jitter, Limits, SystemClock};
 use super::service::{Service, SyncError};
-use super::sink::{QueueSink, configured_redaction};
+use super::sink::{QueueSink, configured_redaction, discard_unsent};
 use super::state::{Health, ServiceDir, SyncState};
 use super::web::{Site, WebHost, WebTransport};
 use super::{by_id, services};
@@ -252,6 +252,10 @@ impl AccountSync {
         match account {
             Ok(_) => {
                 host.close_sign_in(&site);
+                if requested && !state.connected {
+                    // A new connection starts with nothing left by the last one.
+                    discard_unsent(&self.data_dir, service.info())?;
+                }
                 if requested {
                     state.connected = true;
                     state.paused = false;
@@ -345,10 +349,11 @@ impl AccountSync {
     }
 
     /// Deletes the stored session and forgets the service's progress. What
-    /// was already fetched stays queued and archived.
+    /// the archive already acknowledged stays there. What is still queued is
+    /// held from this moment, then discarded.
     ///
     /// # Errors
-    /// When the session could not be deleted.
+    /// When the session could not be deleted or the queue not cleared.
     pub fn disconnect(&self, id: &str) -> Result<SyncState, String> {
         let service = by_id(id).ok_or("No such service")?;
         let _turn = self.turn(id);
@@ -357,11 +362,17 @@ impl AccountSync {
         }
         let dir = self.dir(id);
         dir.remove_web_data().map_err(|error| error.to_string())?;
+        // Saved first: the upload hold reads it before every request.
         let state = SyncState::default();
         self.save(id, &state)?;
+        discard_unsent(&self.data_dir, service.info())?;
         Ok(state)
     }
 }
+
+#[cfg(test)]
+#[path = "hold_tests.rs"]
+mod hold_tests;
 
 #[cfg(test)]
 mod tests {

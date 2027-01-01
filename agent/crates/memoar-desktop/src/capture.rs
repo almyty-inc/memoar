@@ -243,9 +243,10 @@ pub fn sync_now(paths: &Paths, state: &State, now: &str) -> Result<Status, Failu
         ..SyncArgs::default()
     });
     let outcome = memoar_cli::execute(&base_cli(command), &paths.runtime());
+    // Paused in this window while the capture started: it sent nothing.
     if let Err(error) = &outcome
-        && error.code == "MEMOAR_LOCKED"
-        && error.message.starts_with("another memoar sync ")
+        && (error.code == "MEMOAR_PAUSED"
+            || (error.code == "MEMOAR_LOCKED" && error.message.starts_with("another memoar sync ")))
     {
         return Ok(status(paths, state));
     }

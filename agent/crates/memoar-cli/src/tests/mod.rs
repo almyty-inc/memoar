@@ -11,6 +11,7 @@ mod doctor_contract;
 mod download;
 mod files;
 mod health;
+mod hold;
 mod integrate;
 mod integrate_files;
 mod integrate_paths;

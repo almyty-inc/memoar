@@ -70,6 +70,23 @@ impl QueueSink {
 
 pub use memoar_cli::chats::{file_name, stored_file_name};
 
+/// Drops the chats and attachments this service queued that the archive has
+/// not acknowledged, so a later connection never sends them: it may be another
+/// account, or the machine may be signed in to another archive by then.
+/// Acknowledged rows stay, and so do the files on disk.
+///
+/// # Errors
+/// When the queue cannot be opened or written.
+pub(super) fn discard_unsent(data_dir: &Path, info: &ServiceInfo) -> Result<u64, String> {
+    let file = data_dir.join("queue.sqlite3");
+    if !file.is_file() {
+        return Ok(0);
+    }
+    OfflineQueue::open(&file)
+        .and_then(|queue| queue.discard_unsent(&[info.source, info.file_source]))
+        .map_err(|error| error.to_string())
+}
+
 /// The masks the CLI's configuration sets, read as capture reads them.
 #[must_use]
 pub fn configured_redaction(config_dir: &Path) -> RedactionConfig {
