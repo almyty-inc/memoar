@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { memoarApi } from './lib/api';
@@ -43,7 +43,11 @@ describe('an address with no screen behind it', () => {
 
     render(<App />);
 
-    expect(await screen.findByRole('heading', { name: 'Sessions', level: 1 })).toBeInTheDocument();
+    // Check the mounted timeline after the empty dashboard has loaded.
+    await waitFor(() => {
+      expect(screen.getByText('No sessions yet.')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Sessions', level: 1 })).toBeInTheDocument();
+    });
     expect(screen.queryByRole('heading', { name: /Nothing lives at this address/u })).not.toBeInTheDocument();
   });
 });
