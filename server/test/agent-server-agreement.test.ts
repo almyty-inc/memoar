@@ -6,13 +6,19 @@ import { connectorTable } from "./helpers/connector-table.js";
 
 /**
  * The chat services the desktop app reads through account sync: the `source`
- * of each `ServiceInfo` in `agent/crates/memoar-desktop/src/account_sync`.
+ * of each `ServiceInfo` in `agent/crates/memoar-desktop/src/account_sync` and
+ * in the shared engine `agent/crates/memoar-account-sync/src`, which holds
+ * the services the browser extension reads too.
  */
+const ACCOUNT_SYNC_DIRECTORIES = ["../agent/crates/memoar-desktop/src/account_sync", "../agent/crates/memoar-account-sync/src"];
+
 async function accountSyncSources(): Promise<string[]> {
-  const directory = resolve(process.cwd(), "../agent/crates/memoar-desktop/src/account_sync");
-  const files = (await readdir(directory)).filter((name) => name.endsWith(".rs"));
-  const texts = await Promise.all(files.map((name) => readFile(resolve(directory, name), "utf8")));
-  return texts.flatMap((text) => [...text.matchAll(/^\s*source: "([a-z0-9-]+-web)",$/gmu)].map((match) => match[1]!));
+  const texts = await Promise.all(ACCOUNT_SYNC_DIRECTORIES.map(async (relative) => {
+    const directory = resolve(process.cwd(), relative);
+    const files = (await readdir(directory)).filter((name) => name.endsWith(".rs"));
+    return Promise.all(files.map((name) => readFile(resolve(directory, name), "utf8")));
+  }));
+  return texts.flat().flatMap((text) => [...text.matchAll(/^\s*source: "([a-z0-9-]+-web)",$/gmu)].map((match) => match[1]!));
 }
 
 /**
