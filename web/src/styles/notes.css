@@ -19,6 +19,9 @@
 .inline-note-author { color: var(--text); font-weight: var(--fw-semibold); }
 .inline-note-link { margin-left: auto; color: var(--accent); }
 .turn-has-notes { content-visibility: visible; }
+/* The turns a note, summary or fact cites, opened from that note. */
+.turn-cited { content-visibility: visible; margin-left: -12px; padding-left: 9px; border-left: 3px solid var(--accent); scroll-margin-top: 80px; }
+.turn-cited:focus-visible { outline: none; box-shadow: var(--ring); }
 
 .note-count { display: inline-flex; gap: 3px; align-items: center; color: var(--accent); font-weight: var(--fw-semibold); }
 .result-note-hit .tag { margin-right: 4px; color: var(--accent); background: var(--accent-soft); }

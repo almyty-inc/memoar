@@ -17,6 +17,7 @@ import { Shell } from './components/Shell';
 import { memoarApi } from './lib/api';
 import type { CurrentUser, DashboardState, SessionSummary, ViewId } from './lib/types';
 import { pathForRoute, routeForPath, type Route } from './lib/routes';
+import type { TurnSpan } from './lib/turn-span';
 import { ConnectionError } from './views/ConnectionError';
 import { ConnectAgentsView } from './views/connect-agents/ConnectAgents';
 import { DeviceView } from './views/Device';
@@ -146,6 +147,10 @@ export function App() {
   const openSession = useCallback((session: SessionSummary) => {
     go({ view: 'session', sessionId: session.id });
   }, [go]);
+  // A note, summary or fact opens its session at the turns it cites.
+  const openSessionAt = useCallback((sessionId: string, turns?: TurnSpan) => {
+    go({ view: 'session', sessionId, ...(turns ? { turns } : {}) });
+  }, [go]);
   const searchSources = useSearchSources(user !== null && connectionError === null, openSession, navigate);
 
   // Moving through the list with j and k: the address follows the selection
@@ -265,7 +270,7 @@ export function App() {
       <ConnectionError connectionError={connectionError} loadDashboard={loadDashboard} />
     );
   } else if (view === 'search') {
-    content = <SearchView key={searchSeed} initialQuery={searchSeed} onOpen={openSession} workspaces={[...new Set(allSessions.map((session) => session.workspace))]} />;
+    content = <SearchView key={searchSeed} initialQuery={searchSeed} onOpen={openSession} onOpenAt={openSessionAt} workspaces={[...new Set(allSessions.map((session) => session.workspace))]} />;
   } else if (view === 'projects' || view === 'project') {
     content = (
       <ProjectsRoute slug={view === 'project' ? route.project ?? '' : undefined} projects={projects} machines={dashboard.machines}
@@ -276,7 +281,7 @@ export function App() {
     content = <CollectionsRoute collectionId={route.collectionId} collections={dashboard.collections} machines={dashboard.machines} onOpen={openSession}
       onOpenCollection={openCollection} onAllCollections={() => navigate('collections')} setDashboard={setDashboard} />;
   } else if (view === 'memory') {
-    content = <MemoryView machines={dashboard.machines} onOpenSession={(sessionId) => go({ view: 'session', sessionId })} onConnectAgents={() => navigate('agents')} />;
+    content = <MemoryView machines={dashboard.machines} onOpenSession={openSessionAt} onConnectAgents={() => navigate('agents')} />;
   } else if (view === 'agents') {
     content = <ConnectAgentsView mcpEndpoint={memoarApi.mcpEndpoint} onMemory={() => navigate('memory')} onSettings={() => navigate('settings')} />;
   } else if (view === 'import') {
@@ -305,6 +310,7 @@ export function App() {
         )}
         detail={openDetail ? (
           <SessionPane userId={user?.id} detail={openDetail} collections={dashboard.collections} machines={dashboard.machines} onBack={leaveSession} onChanged={() => void loadDashboard()}
+            focusTurns={route.view === 'session' ? route.turns : undefined}
             onLoadMore={() => sessionCache.loadMore(openDetail.session.id)}
             onOpenSession={(sessionId) => go({ view: 'session', sessionId })}
             onDeleted={() => { sessionCache.drop(openDetail.session.id); void loadDashboard(); navigate('timeline'); }} />

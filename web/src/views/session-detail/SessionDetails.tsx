@@ -1,6 +1,7 @@
 import { formatDate, redactionSentence } from '../../components/ui';
+import type { SessionNote } from '../../lib/notes';
 import { projectPath } from '../../lib/projects';
-import type { SessionDetailData } from '../../lib/types';
+import type { ProvenanceEntry, SessionDetailData } from '../../lib/types';
 
 const HISTORY_LABELS: Record<SessionDetailData['provenance'][number]['kind'], string> = {
   native: 'Captured',
@@ -10,13 +11,26 @@ const HISTORY_LABELS: Record<SessionDetailData['provenance'][number]['kind'], st
 };
 
 /**
- * Where the session lives, the secret scan, and how it reached the archive,
- * behind a disclosure. The figures are in the strip above; the transcript is
- * what the page is for.
+ * What the source id of a history entry names. A native capture names the
+ * file it was read from. A copy names the transfer or link and the session it
+ * was copied from, as `transfer:<id>:<session>`.
  */
-export function SessionDetails({ detail, tags, machineName, models }: { detail: SessionDetailData; tags: string[]; machineName: string | null; models: readonly string[] }) {
+function historySource(kind: ProvenanceEntry['kind'], sourceId: string): string {
+  if (kind === 'native') return `original file ${sourceId}`;
+  const [via, id, session] = sourceId.split(':');
+  if (via && id && session) return `${via === 'transfer' ? 'transfer' : via} ${id}, copied from session ${session}`;
+  return `source ${sourceId}`;
+}
+
+/**
+ * Where the session lives, the secret scan, how it reached the archive, and
+ * what was derived from it, behind a disclosure. The figures are in the strip
+ * above; the transcript is what the page is for.
+ */
+export function SessionDetails({ detail, tags, machineName, models, notes = [] }: { detail: SessionDetailData; tags: string[]; machineName: string | null; models: readonly string[]; notes?: readonly SessionNote[] }) {
   const { session, provenance } = detail;
   const names = (models.length ? models : session.model ? [session.model] : []).filter((model) => model !== '<synthetic>');
+  const cited = notes.filter((note) => note.span).length;
   return (
     <details className="session-details">
       <summary>Details</summary>
@@ -35,10 +49,13 @@ export function SessionDetails({ detail, tags, machineName, models }: { detail: 
             <dd>
               {formatDate(item.capturedAt)}
               {item.parserVersion ? <> with <span className="mono">{item.parserVersion}</span></> : null}
-              {item.sourceId ? <><br /><span className="mono meta">original file {item.sourceId}</span></> : null}
+              {item.sourceId ? <><br /><span className="mono meta">{historySource(item.kind, item.sourceId)}</span></> : null}
             </dd>
           </div>
         ))}
+        {notes.length ? (
+          <><dt>Notes and summaries</dt><dd>{notes.length} on top of this transcript, {cited} citing the turns they came from. The transcript stays the original.</dd></>
+        ) : null}
       </dl>
     </details>
   );

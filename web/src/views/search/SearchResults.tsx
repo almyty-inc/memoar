@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { AgentMark } from '../../components/AgentMark';
 import { HighlightText, cn, formatRelative, plural } from '../../components/ui';
 import { isPlainClick } from '../../components/Shell';
+import { formatTurnSpan, spanLabel, turnSpan, type OpenSessionAt } from '../../lib/turn-span';
 import type { SessionSummary } from '../../lib/types';
 import { workspaceLabel } from '../../lib/workspace';
 import { NoteCount } from '../timeline/NoteCount';
@@ -9,12 +10,14 @@ import { useListKeys } from '../timeline/use-list-keys';
 
 /**
  * Results as two-line rows: the title, then the passage that matched, with
- * every query term marked. j and k move, Enter opens.
+ * every query term marked. j and k move, Enter opens. A row a note matched
+ * opens at the turns that note cites.
  */
-export function SearchResults({ items, query, onOpen }: {
+export function SearchResults({ items, query, onOpen, onOpenAt }: {
   items: SessionSummary[];
   query: string;
   onOpen: (session: SessionSummary) => void;
+  onOpenAt?: OpenSessionAt | undefined;
 }) {
   const listRef = useRef<HTMLOListElement>(null);
   const [selected, setSelected] = useState<number | null>(null);
@@ -22,16 +25,19 @@ export function SearchResults({ items, query, onOpen }: {
 
   return (
     <ol className="result-list" ref={listRef}>
-      {items.map((session, index) => (
+      {items.map((session, index) => {
+        const span = onOpenAt ? turnSpan(session.noteHit?.turnStart, session.noteHit?.turnEnd) : undefined;
+        return (
         <li key={session.id} data-index={index}>
           <a
-            href={`/sessions/${encodeURIComponent(session.id)}`}
+            href={`/sessions/${encodeURIComponent(session.id)}${span ? `?turns=${formatTurnSpan(span)}` : ''}`}
             className={cn('result-row', selected === index && 'row-selected')}
             onFocus={() => setSelected(index)}
             onClick={(event) => {
               if (!isPlainClick(event)) return;
               event.preventDefault();
-              onOpen(session);
+              if (span && onOpenAt) onOpenAt(session.id, span);
+              else onOpen(session);
             }}
           >
             <AgentMark source={session.source} label={session.sourceLabel} />
@@ -39,7 +45,7 @@ export function SearchResults({ items, query, onOpen }: {
               <span className="result-title"><HighlightText text={session.title} query={query} /></span>
               {session.noteHit ? (
                 <span className="result-snippet result-note-hit">
-                  <span className="tag">Matched in a {session.noteHit.kind}</span>{' '}
+                  <span className="tag">Matched in a {session.noteHit.kind}{span ? `, ${spanLabel(span)}` : ''}</span>{' '}
                   <HighlightText text={session.noteHit.excerpt} query={query} />
                 </span>
               ) : null}
@@ -56,7 +62,8 @@ export function SearchResults({ items, query, onOpen }: {
             </span>
           </a>
         </li>
-      ))}
+        );
+      })}
     </ol>
   );
 }

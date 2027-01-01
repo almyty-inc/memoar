@@ -51,6 +51,9 @@ export interface NoteHit {
   annotationId: string;
   kind: 'note' | 'summary';
   excerpt: string;
+  /** The turns the matched note cites, inclusive. */
+  turnStart?: number;
+  turnEnd?: number;
 }
 
 /** The signed-in account, as reported by the server. Never assembled locally. */
@@ -329,7 +332,11 @@ export interface PackEvidence {
   turnStart: number;
   turnEnd: number;
   ageDays: number;
+  /** The archived turns themselves, never a summary of them. */
   excerpt: string;
+  /** Set when a note or summary matched and the excerpt quotes the turns it cites. */
+  noteId?: string;
+  noteKind?: 'note' | 'summary';
 }
 
 export interface PackResponse {

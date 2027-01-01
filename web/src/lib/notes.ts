@@ -1,3 +1,4 @@
+import { spanOfValue, type TurnSpan } from './turn-span';
 import type { Annotation, AnnotationAuthor } from './types';
 
 /** A note or summary on a session, in the shape the session view draws it. */
@@ -8,8 +9,15 @@ export interface SessionNote {
   topic: string | null;
   turnId?: string;
   blockId?: string;
+  /** The turns the note was written from. A summary cites the whole session. */
+  span?: TurnSpan;
   author: AnnotationAuthor | null;
   createdAt: string;
+}
+
+function spanEntry(value: Record<string, unknown>): { span?: TurnSpan } {
+  const span = spanOfValue(value);
+  return span ? { span } : {};
 }
 
 /** The keys a note keeps its words under, in the order the server reads them. */
@@ -34,6 +42,7 @@ export function notesOf(annotations: readonly Annotation[]): SessionNote[] {
       topic: typeof annotation.value.topic === 'string' && annotation.value.topic.trim() ? annotation.value.topic : null,
       ...(annotation.turnId ? { turnId: annotation.turnId } : {}),
       ...(annotation.blockId ? { blockId: annotation.blockId } : {}),
+      ...spanEntry(annotation.value),
       author: annotation.author ?? null,
       createdAt: annotation.createdAt,
     }))

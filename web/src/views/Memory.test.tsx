@@ -194,8 +194,9 @@ describe('the memory page', () => {
     await user.click(await screen.findByText('Raw bytes'));
     expect(await screen.findByText(/From the session/u)).toHaveTextContent('Fix the ingest pipeline');
 
-    await user.click(screen.getByRole('button', { name: 'Open session' }));
-    expect(openSession).toHaveBeenCalledWith('s-1');
+    // A fact with a span opens its session at those turns.
+    await user.click(screen.getByRole('button', { name: 'Show source turns' }));
+    expect(openSession).toHaveBeenCalledWith('s-1', { start: 0, end: 1 });
 
     await user.click(screen.getByRole('button', { name: 'Edit' }));
     const box = screen.getByRole('textbox', { name: 'Fact' });

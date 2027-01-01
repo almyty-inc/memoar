@@ -2,11 +2,13 @@ import { Fragment, memo, useCallback, useEffect, useRef, useState } from 'react'
 import { AgentMark } from '../../components/AgentMark';
 import { Button, cn, formatNumber, formatTime } from '../../components/ui';
 import { turnAnchor, type SessionNote } from '../../lib/notes';
+import { inSpan, type TurnSpan } from '../../lib/turn-span';
 import type { SessionDetailData } from '../../lib/types';
 import { BlockView } from './BlockView';
 import { InlineNotes } from './InlineNotes';
 import { buildTurnViews, type TurnView } from './transcript-model';
 import { placeNotes, type TurnNotes } from './transcript-notes';
+import { useTurnFocus } from './use-turn-focus';
 
 const NO_NOTES: readonly SessionNote[] = [];
 
@@ -26,10 +28,12 @@ function roleLabel(role: string, sourceLabel: string): string {
  * because another transcript arrived in the cache, draws only the rows that
  * changed rather than parsing every message's markdown again.
  */
-export function Transcript({ detail, notes = NO_NOTES, showThinking, setShowThinking, onLoadMore }: {
+export function Transcript({ detail, notes = NO_NOTES, focus, showThinking, setShowThinking, onLoadMore }: {
   detail: SessionDetailData;
   /** Notes on the session. Those bound to a turn or block are drawn at that place. */
   notes?: readonly SessionNote[] | undefined;
+  /** Turns a note, summary or fact cites: highlighted, and scrolled to once loaded. */
+  focus?: TurnSpan | undefined;
   showThinking: boolean;
   setShowThinking: (value: boolean) => void;
   onLoadMore?: (() => Promise<void>) | undefined;
@@ -45,12 +49,13 @@ export function Transcript({ detail, notes = NO_NOTES, showThinking, setShowThin
     setModel({ turns: detail.turns, notes, views, placed });
   }
   const { source, sourceLabel } = detail.session;
+  useTurnFocus(focus, views, Boolean(detail.nextCursor), onLoadMore);
 
   return (
     <>
     <ol className="transcript">
       {views.map((view) => (
-        <TurnRow key={view.turn.id} view={view} notes={placed.get(view.turn.id)} source={source} sourceLabel={sourceLabel} showThinking={showThinking} setShowThinking={setShowThinking} />
+        <TurnRow key={view.turn.id} view={view} notes={placed.get(view.turn.id)} cited={inSpan(focus, view.turn.ordinal)} source={source} sourceLabel={sourceLabel} showThinking={showThinking} setShowThinking={setShowThinking} />
       ))}
     </ol>
     {detail.nextCursor && onLoadMore ? (
@@ -60,10 +65,12 @@ export function Transcript({ detail, notes = NO_NOTES, showThinking, setShowThin
   );
 }
 
-const TurnRow = memo(function TurnRow({ view, notes, source, sourceLabel, showThinking, setShowThinking }: {
+const TurnRow = memo(function TurnRow({ view, notes, cited, source, sourceLabel, showThinking, setShowThinking }: {
   view: TurnView;
   /** Absent for a turn without notes, and the same object while its notes do not change. */
   notes: TurnNotes | undefined;
+  /** Inside the span a note, summary or fact cites. */
+  cited: boolean;
   source: string;
   sourceLabel: string;
   showThinking: boolean;
@@ -71,7 +78,8 @@ const TurnRow = memo(function TurnRow({ view, notes, source, sourceLabel, showTh
 }) {
   const { turn, blocks, results } = view;
   return (
-    <li id={turnAnchor(turn.id)} className={cn('turn', `turn-${turn.role}`, notes && 'turn-has-notes')}>
+    <li id={turnAnchor(turn.id)} data-ordinal={turn.ordinal} aria-current={cited ? 'location' : undefined}
+      className={cn('turn', `turn-${turn.role}`, notes && 'turn-has-notes', cited && 'turn-cited')}>
       <div className="turn-head">
         {turn.role === 'assistant' ? <AgentMark source={source} label={sourceLabel} size={22} /> : null}
         <span className={turn.role === 'user' ? 'turn-role sr-only' : 'turn-role'}>{roleLabel(turn.role, sourceLabel)}</span>

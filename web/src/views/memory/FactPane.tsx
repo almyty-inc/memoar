@@ -3,6 +3,7 @@ import { Markdown } from '../../components/Markdown';
 import { Button } from '../../components/ui';
 import { memoarApi } from '../../lib/api';
 import { authorLabel } from '../../lib/notes';
+import { spanLabel, turnSpan, type OpenSessionAt } from '../../lib/turn-span';
 import { MEMORY_FACT_KINDS, type MemoryFact, type MemoryFactKind } from '../../lib/types';
 import { ChangedAt } from './ChangedAt';
 import { FACT_KIND_LABELS, FACT_ORIGIN_LABELS } from './fact-labels';
@@ -15,7 +16,7 @@ import type { MemoryProject } from './memory-catalog';
 export function FactPane({ fact, project, onOpenSession, onChanged, onDeleted }: {
   fact: MemoryFact;
   project: MemoryProject;
-  onOpenSession?: ((sessionId: string) => void) | undefined;
+  onOpenSession?: OpenSessionAt | undefined;
   onChanged: (fact: MemoryFact) => void;
   onDeleted: (factId: string) => void;
 }) {
@@ -52,7 +53,8 @@ export function FactPane({ fact, project, onOpenSession, onChanged, onDeleted }:
     }
   };
 
-  const turns = fact.turnStart !== null ? `, turns ${fact.turnStart} to ${fact.turnEnd ?? fact.turnStart}` : '';
+  const span = turnSpan(fact.turnStart, fact.turnEnd);
+  const turns = span ? `, ${spanLabel(span)}` : '';
   return (
     <article className="memory-detail" aria-label={fact.topic ?? 'Fact'}>
       <header className="memory-detail-head">
@@ -60,7 +62,9 @@ export function FactPane({ fact, project, onOpenSession, onChanged, onDeleted }:
           <h2>{fact.topic ?? FACT_KIND_LABELS[fact.kind]}</h2>
           <div className="memory-detail-actions" role="group" aria-label="Fact actions">
             {editing ? null : <Button size="sm" onClick={() => setEditing(true)}>Edit</Button>}
-            {onOpenSession ? <Button size="sm" variant="ghost" onClick={() => onOpenSession(fact.sessionId)}>Open session</Button> : null}
+            {onOpenSession && span ? (
+              <Button size="sm" variant="ghost" onClick={() => onOpenSession(fact.sessionId, span)}>Show source turns</Button>
+            ) : onOpenSession ? <Button size="sm" variant="ghost" onClick={() => onOpenSession(fact.sessionId)}>Open session</Button> : null}
             {confirmDelete ? (
               <>
                 <Button size="sm" variant="danger" disabled={busy} onClick={() => void remove()}>Delete fact</Button>
