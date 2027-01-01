@@ -11,9 +11,9 @@ import {
 import { PostgresArchiveStore } from "./postgres-archive-store.js";
 import {
   DeterministicLexicalBackend, DisabledSemanticSearchProvider, embeddingProviderFromEnv,
-  PostgresFtsBackend, PostgresVectorSearchProvider,
+  PostgresFtsBackend, PostgresVectorSearchProvider, rerankerFromEnv, warmReranker,
 } from "./search.js";
-import { ARCHIVE_STORE, DISTILLATION_PROVIDER, JOB_QUEUE, OBJECT_STORAGE, SEARCH_BACKEND, SEMANTIC_SEARCH_PROVIDER } from "./tokens.js";
+import { ARCHIVE_STORE, DISTILLATION_PROVIDER, JOB_QUEUE, OBJECT_STORAGE, RERANKER, SEARCH_BACKEND, SEMANTIC_SEARCH_PROVIDER } from "./tokens.js";
 
 /**
  * Backing services shared by every domain module: database, archive store,
@@ -85,8 +85,18 @@ import { ARCHIVE_STORE, DISTILLATION_PROVIDER, JOB_QUEUE, OBJECT_STORAGE, SEARCH
           : new DisabledSemanticSearchProvider();
       },
     },
+    {
+      // MEMOAR_RERANKER, off by default. The model loads in the background:
+      // searches skip reranking until it is in memory instead of waiting.
+      provide: RERANKER,
+      useFactory: () => {
+        const reranker = rerankerFromEnv();
+        if (reranker) warmReranker(reranker).catch((error: unknown) => console.error("[search] reranker failed to load", error));
+        return reranker;
+      },
+    },
     { provide: DISTILLATION_PROVIDER, useFactory: () => distillationProviderFromEnv() },
   ],
-  exports: [DataSource, ARCHIVE_STORE, OBJECT_STORAGE, JOB_QUEUE, SEARCH_BACKEND, SEMANTIC_SEARCH_PROVIDER, DISTILLATION_PROVIDER],
+  exports: [DataSource, ARCHIVE_STORE, OBJECT_STORAGE, JOB_QUEUE, SEARCH_BACKEND, SEMANTIC_SEARCH_PROVIDER, RERANKER, DISTILLATION_PROVIDER],
 })
 export class InfrastructureModule {}

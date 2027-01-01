@@ -1,7 +1,9 @@
 import { Inject, Injectable, Optional } from "@nestjs/common";
 import type { TenantContext } from "../archive-store.js";
 import { sessionSummary } from "../sessions.js";
-import { ARCHIVE_STORE, SEARCH_BACKEND, SEMANTIC_SEARCH_PROVIDER } from "../tokens.js";
+import { ARCHIVE_STORE, RERANKER, SEARCH_BACKEND, SEMANTIC_SEARCH_PROVIDER } from "../tokens.js";
+import { RERANK_DEPTH, rerankCandidates } from "./rerank-stage.js";
+import type { Reranker } from "./rerank.js";
 import { augmentWithNotes, type NoteAugment, type NoteSearchStore } from "./note-hits.js";
 import { evidenceTerms, passages, type Passage } from "./evidence.js";
 import { type SearchBackend, type SearchCandidate, type SearchFilters, words } from "./backends.js";
@@ -69,6 +71,8 @@ export class SearchService {
     @Inject(SEMANTIC_SEARCH_PROVIDER) private readonly semantic: SemanticSearchProvider,
     /** Where notes are searched. Absent, a search reads transcripts only. */
     @Optional() @Inject(ARCHIVE_STORE) private readonly notes: NoteSearchStore | null = null,
+    /** Reorders the leading hybrid results when configured. Absent, the fused order stands. */
+    @Optional() @Inject(RERANKER) private readonly reranker: Reranker | null = null,
   ) {}
 
   async evidence(context: TenantContext, candidate: SearchCandidate, query: string, maximum: number): Promise<Passage[]> {
@@ -106,16 +110,24 @@ export class SearchService {
     // Awaiting the semantic leg first left the same window open: a lexical
     // failure landing while an embedding call was still in flight was an
     // unhandled rejection, not a failed request.
+    // With a reranker, both legs supply its depth, and the page is cut after it.
+    const depth = this.reranker ? Math.max(limit, RERANK_DEPTH) : limit;
     const [lexical, semantic] = await Promise.allSettled([
-      this.backend.lexical(context, query, filters, limit),
-      this.semantic.search(context, query, filters, limit),
+      this.backend.lexical(context, query, filters, depth),
+      this.semantic.search(context, query, filters, depth),
     ]);
     if (lexical.status === "rejected") throw asError(lexical.reason);
     if (semantic.status === "rejected") {
-      return { candidates: lexical.value, requestedMode, realizedMode: "lexical", semanticFailure: semanticFailureOf(semantic.reason) };
+      return { candidates: await this.reranked(query, lexical.value, limit), requestedMode, realizedMode: "lexical", semanticFailure: semanticFailureOf(semantic.reason) };
     }
     const weights = [1, lexical.value.length > 0 ? SEMANTIC_WEIGHT_BESIDE_LEXICAL : 1];
-    return { candidates: combine(words(query).length >= 2 ? 5 : 0, [lexical.value, semantic.value], weights).slice(0, limit), requestedMode, realizedMode: "hybrid", semanticFailure: null };
+    const fused = combine(words(query).length >= 2 ? 5 : 0, [lexical.value, semantic.value], weights);
+    return { candidates: await this.reranked(query, fused, limit), requestedMode, realizedMode: "hybrid", semanticFailure: null };
+  }
+
+  private async reranked(query: string, candidates: SearchCandidate[], limit: number): Promise<SearchCandidate[]> {
+    const ordered = this.reranker ? await rerankCandidates(this.reranker, query, candidates) : candidates;
+    return ordered.slice(0, limit);
   }
 
   async response(context: TenantContext, query: string, mode: "hybrid" | "lexical" | "semantic", filters: SearchFilters, limit: number): Promise<Record<string, unknown>> {
