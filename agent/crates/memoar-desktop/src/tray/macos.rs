@@ -149,6 +149,18 @@ fn install(mtm: MainThreadMarker, actions: Sender<Action>, start_hidden: bool) {
     let Some(window) = app_window(&app) else {
         return;
     };
+    // The packaged runner otherwise opens a 1200 x 800 window for a single
+    // column. Keep isolated test windows out of the user's saved layout.
+    window.setContentMinSize(NSSize::new(540.0, 420.0));
+    let remember = std::env::var_os("MEMOAR_DESKTOP_STATE_DIR").is_none();
+    let frame = NSString::from_str("MemoarMainWindow");
+    if !remember || !window.setFrameUsingName(&frame) {
+        window.setContentSize(NSSize::new(560.0, 680.0));
+        window.center();
+    }
+    if remember {
+        let _ = window.setFrameAutosaveName(&frame);
+    }
     let item = NSStatusBar::systemStatusBar().statusItemWithLength(NSVariableStatusItemLength);
     let menu = NSMenu::new(mtm);
     menu.setAutoenablesItems(false);

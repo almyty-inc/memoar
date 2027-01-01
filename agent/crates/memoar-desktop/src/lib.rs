@@ -17,8 +17,8 @@
 //! Settings ([`setup`]) cover what a person sets up on their own computer
 //! with the CLI: the server, connecting agents, sources, masking, capture
 //! rules, receiving sessions sent here, and a check of the whole setup.
-//! Closing the window leaves it running there. The first launch shows the
-//! window for sign-in, and later launches start in the tray.
+//! Closing the window keeps sync running. Opening the app shows the window.
+//! Only the optional login item starts in the background.
 
 pub mod account;
 pub mod account_sync;
