@@ -3,7 +3,7 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
-const typedFiles = ['server/src/**/*.ts', 'server/test/**/*.ts', 'server/libs/**/*.ts', 'web/src/**/*.{ts,tsx}'];
+const typedFiles = ['server/src/**/*.ts', 'server/test/**/*.ts', 'server/libs/**/*.ts', 'web/src/**/*.{ts,tsx}', 'packages/extension/src/**/*.ts', 'packages/extension/test/**/*.ts'];
 const testFiles = ['web/e2e/**/*.ts', 'web/*.ts'];
 
 export default tseslint.config(
@@ -39,6 +39,14 @@ export default tseslint.config(
   {
     files: ['server/**/*.ts'],
     languageOptions: { globals: globals.node },
+  },
+  {
+    files: ['packages/extension/src/**/*.ts'],
+    languageOptions: { globals: { ...globals.browser, ...globals.webextensions } },
+  },
+  {
+    files: ['packages/extension/test/**/*.ts', 'packages/extension/scripts/**/*.mjs'],
+    languageOptions: { globals: { ...globals.node, ...globals.browser } },
   },
   {
     files: ['web/src/**/*.{ts,tsx}'],
