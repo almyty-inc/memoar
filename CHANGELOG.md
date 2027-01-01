@@ -7,7 +7,10 @@ here. The contract has its own version in `contracts/VERSION`. See
 
 ## Unreleased
 
+## 0.6.1 (2027-01-01)
+
 ### Desktop and sync
+- The desktop app uses Memoar’s light and dark colors, wordmark and provider initials.
 - Switch between Overview, Accounts and Settings without leaving the current window. Select a chat account on Overview to inspect its files.
 - On macOS, Memoar opens in a compact window and remembers its size and position. New login items start in the menu bar.
 - The desktop app refreshes upload counts during long syncs. The CLI reports a desktop pause separately from an idle sync.
