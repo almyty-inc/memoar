@@ -41,11 +41,13 @@ export class MemoryRecallStore implements RecallCandidateStore {
   }
 
   candidates(_context: TenantContext, query: CandidateQuery): Promise<CandidateWithText[]> {
-    const text = (row: CandidateRecord) => this.spans.get(row.sessionId)?.find((span) => span.hash === row.spanHash)?.text;
+    const texts = new Map<string, string>();
+    for (const [sessionId, spans] of this.spans) for (const span of spans) texts.set(`${sessionId}|${span.hash}`, span.text);
+    const text = (row: CandidateRecord) => texts.get(`${row.sessionId}|${row.spanHash}`);
     return Promise.resolve(this.rows
-      .filter((row) => row.workspace === query.workspace && row.modelRevision === query.modelRevision
-        && row.promptHash === query.promptHash && row.role !== "none" && row.writtenAt <= query.before
-        && row.writtenAt >= query.after && (query.includeStale || !row.stale) && text(row) !== undefined)
+      .filter((row) => row.workspace === query.workspace && row.role !== "none" && row.writtenAt <= query.before
+        && row.writtenAt >= query.after && row.modelRevision === query.modelRevision
+        && row.promptHash === query.promptHash && (query.includeStale || !row.stale) && text(row) !== undefined)
       .sort((left, right) => right.writtenAt.localeCompare(left.writtenAt))
       .slice(0, query.limit)
       .map((row) => ({ ...row, text: text(row)! })));

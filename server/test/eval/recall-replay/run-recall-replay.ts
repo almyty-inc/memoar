@@ -69,7 +69,9 @@ async function scorePhase(): Promise<void> {
     ["baseline", new EmbeddingThresholdDecider(embedder, revision), false],
     ["encoder", new LocalEncoderDecider(biEncoderPairs(embedder, revision), BI_ENCODER_DEFAULTS), true],
   ] as const) {
-    const corpus = await judgeCorpus(decider, sessions, spans);
+    const corpus = await judgeCorpus(decider, sessions, spans, (_session, judged) => {
+      if (judged % 5_000 < 500) log(`${name}: judged ${judged}/${spans.length}`);
+    });
     log(`${name}: ${corpus.candidates} candidates, ${corpus.stale} stale, ${corpus.msPerSpan.toFixed(2)} ms per span`);
     runs.push({ name, decider, corpus, candidatesOnly });
   }
