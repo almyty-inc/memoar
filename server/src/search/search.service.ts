@@ -9,7 +9,7 @@ import type { Reranker } from "./rerank.js";
 import { augmentWithNotes, type NoteAugment, type NoteSearchStore } from "./note-hits.js";
 import { commitCandidates, withCommitHits, type CommitSearchStore } from "./commit-hits.js";
 import { evidenceTerms, passages, type Passage } from "./evidence.js";
-import { type SearchBackend, type SearchCandidate, type SearchFilters, words } from "./backends.js";
+import type { SearchBackend, SearchCandidate, SearchFilters } from "./backends.js";
 import type { SemanticSearchProvider } from "./embeddings.js";
 
 /**
@@ -23,7 +23,7 @@ import type { SemanticSearchProvider } from "./embeddings.js";
  * pretending the scores line up. Two lists in, behaviour is unchanged.
  */
 export function fuse(...lists: readonly (readonly SearchCandidate[])[]): SearchCandidate[] {
-  return combine(0, lists);
+  return combine(lists);
 }
 
 /**
@@ -32,20 +32,23 @@ export function fuse(...lists: readonly (readonly SearchCandidate[])[]): SearchC
  * something for every query, so a session only the semantic leg found ranks
  * below the lexical hits at the same position and a session both found ranks
  * above either.
+ *
+ * No lexical hit is kept ahead of the fusion. The top five of a multi-word
+ * query used to be, which made the first page the lexical order whatever the
+ * vectors said: on a replica of the production archive with 47 evaluation
+ * queries that cost MRR 0.51 against 0.59 with plain fusion, keyword queries
+ * included.
  */
 const SEMANTIC_WEIGHT_BESIDE_LEXICAL = 0.5;
 
-function combine(protectedHits: number, lists: readonly (readonly SearchCandidate[])[], weights: readonly number[] = []): SearchCandidate[] {
+function combine(lists: readonly (readonly SearchCandidate[])[], weights: readonly number[] = []): SearchCandidate[] {
   const fused = new Map<string, SearchCandidate & { fused: number }>();
   for (const [position, list] of lists.entries()) {
     const weight = weights[position] ?? 1;
     for (const [index, candidate] of list.entries()) {
-      // Preserve precise multi-word matches before expanding to related topics.
-      // A bonus above both legs combined also preserves their lexical order.
-      const bonus = list === lists[0] && index < protectedHits ? (protectedHits - index) / 30 : 0;
       const current = fused.get(candidate.session.id);
       if (current) current.fused += weight / (60 + index + 1);
-      else fused.set(candidate.session.id, { ...candidate, fused: bonus + weight / (60 + index + 1) });
+      else fused.set(candidate.session.id, { ...candidate, fused: weight / (60 + index + 1) });
     }
   }
   return [...fused.values()].sort((left, right) => right.fused - left.fused || left.session.id.localeCompare(right.session.id))
@@ -134,7 +137,7 @@ export class SearchService {
       return { candidates: await this.reranked(query, lexical.value, limit), requestedMode, realizedMode: "lexical", semanticFailure: semanticFailureOf(semantic.reason) };
     }
     const weights = [1, lexical.value.length > 0 ? SEMANTIC_WEIGHT_BESIDE_LEXICAL : 1];
-    const fused = combine(words(query).length >= 2 ? 5 : 0, [lexical.value, semantic.value], weights);
+    const fused = combine([lexical.value, semantic.value], weights);
     return { candidates: await this.reranked(query, fused, limit), requestedMode, realizedMode: "hybrid", semanticFailure: null };
   }
 

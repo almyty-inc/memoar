@@ -179,7 +179,7 @@ it("begins a short pack at the later matching turn and skips tool output", async
   expect(pack.markdown).not.toContain("hidden output");
 });
 
-it("keeps precise multi-word results ahead of a weak semantic overlap and adds related hits", async () => {
+it("ranks a session both legs found first, keeps the lexical order of the rest and adds related hits after them", async () => {
   const candidates = Array.from({ length: 7 }, (_, i) => ({
     session: sessionWith(String(i), "clear"), score: 10 - i, highlight: "archive parser",
   }));
@@ -188,7 +188,7 @@ it("keeps precise multi-word results ahead of a weak semantic overlap and adds r
     sessions: () => Promise.resolve([]),
   }, { search: () => Promise.resolve([candidates[5]!, candidates[6]!]) });
   const result = await search.execute(TEST_CONTEXT, "archive parser", "hybrid");
-  expect(result.candidates.map((item) => item.session.id)).toEqual(["0", "1", "2", "3", "4", "5", "6"]);
+  expect(result.candidates.map((item) => item.session.id)).toEqual(["5", "0", "1", "2", "3", "4", "6"]);
 });
 
 describe("codex approval reviews", () => {
