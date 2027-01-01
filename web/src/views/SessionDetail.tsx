@@ -3,6 +3,7 @@ import { isTyping } from '../components/Shell';
 import { Button } from '../components/ui';
 import { memoarApi } from '../lib/api';
 import { DEFAULT_PACK_TOKEN_BUDGET } from '../lib/limits';
+import type { TurnSpan } from '../lib/turn-span';
 import type { Collection as CollectionRecord, ConversionJob, Machine, PackResponse, SessionDetailData } from '../lib/types';
 import { CollectionModal } from './session-detail/CollectionModal';
 import { handoffText, openCodeFile } from './session-detail/handoff';
@@ -27,7 +28,7 @@ import { useSessionAnnotations } from './session-detail/use-annotations';
 
 const loadRelated = (sessionId: string) => memoarApi.relatedSessions(sessionId);
 
-export function SessionDetailView({ userId, detail, collections, machines, onBack, onBuildPack, onConvert, onConversionStatus, onDeleted, onArchiveChanged, onLoadMore, onOpenSession, loadStats }: {
+export function SessionDetailView({ userId, detail, collections, machines, onBack, onBuildPack, onConvert, onConversionStatus, onDeleted, onArchiveChanged, onLoadMore, onOpenSession, focusTurns, loadStats }: {
   userId?: string | undefined;
   detail: SessionDetailData;
   /** Where the whole-session figures come from. The archive by default. */
@@ -45,7 +46,10 @@ export function SessionDetailView({ userId, detail, collections, machines, onBac
   onLoadMore?: (() => Promise<void>) | undefined;
   /** Opens a related session: the one that ran this, another part of it, or a subagent. */
   onOpenSession?: ((sessionId: string) => void) | undefined;
+  /** Turns to highlight and scroll to on open: the span a note or fact cites. */
+  focusTurns?: TurnSpan | undefined;
 }) {
+  const [focus, setFocus] = useState(focusTurns);
   const [showThinking, setShowThinking] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [convertOpen, setConvertOpen] = useState(false);
@@ -239,7 +243,7 @@ export function SessionDetailView({ userId, detail, collections, machines, onBac
       <div className="session-body">
         <SessionStatsStrip stats={stats} session={session} loadedTurns={detail.turns.length} />
         {onOpenSession ? <SessionRelations session={session} load={loadRelated} onOpen={onOpenSession} /> : null}
-        <SessionDetails detail={detail} tags={tags} machineName={machineName} models={stats.models} />
+        <SessionDetails detail={detail} tags={tags} machineName={machineName} models={stats.models} notes={notes} />
         {userId ? <CodingFiles key={userId + ':' + session.id} userId={userId} detail={detail} archive={memoarApi.privateFiles} /> : null}
         <SessionFiles turns={detail.turns} more={detail.nextCursor !== null} />
         {loadFailed && !shareOpen ? (
@@ -248,7 +252,7 @@ export function SessionDetailView({ userId, detail, collections, machines, onBac
             <Button size="sm" onClick={reloadNotes}>Retry</Button>
           </div>
         ) : null}
-        <NotesPanel notes={notes} />
+        <NotesPanel notes={notes} onShowTurns={setFocus} />
 
         {/* Pinning and exporting happen with every dialog closed, so their
             failures are said here, on the page. */}
@@ -257,7 +261,7 @@ export function SessionDetailView({ userId, detail, collections, machines, onBac
         ) : null}
         {notice ? <p className="toast" role="status">{notice}</p> : null}
 
-        <Transcript detail={detail} notes={notes} showThinking={showThinking} setShowThinking={setShowThinking} onLoadMore={onLoadMore} />
+        <Transcript detail={detail} notes={notes} focus={focus} showThinking={showThinking} setShowThinking={setShowThinking} onLoadMore={onLoadMore} />
       </div>
 
       {shareOpen ? (

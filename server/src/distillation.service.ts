@@ -11,6 +11,7 @@ import type { DistillationProvider, DistillationResult } from "./distillation.ty
 import { providerForSettings } from "./distillation-provider-for.js";
 import { isMemoryFact } from "./memory/memory-fact.js";
 import { DISTILLATION_AUTHOR } from "./annotations/system-authors.js";
+import { storedSpan } from "./annotations/source-span.js";
 import { mergeDistillationSettings } from "./distillation/tenant-settings.js";
 
 /** The window the store enforces a budget over, in milliseconds. */
@@ -201,13 +202,9 @@ export class DistillationService {
       .flat().filter(isMemoryFact);
     const title = format === "claude" ? "# Project memory for CLAUDE.md" : "# Project memory for AGENTS.md";
     const markdown = [title, "", ...notes.map((note) => {
-      const source = note.value.source && typeof note.value.source === "object" && !Array.isArray(note.value.source)
-        ? note.value.source as Record<string, unknown> : undefined;
+      const span = storedSpan(note);
       const body = typeof note.value.markdown === "string" ? note.value.markdown : "";
-      const sessionId = typeof source?.sessionId === "string" ? source.sessionId : note.sessionId;
-      const turnStart = typeof source?.turnStart === "number" || typeof source?.turnStart === "string" ? source.turnStart : "?";
-      const turnEnd = typeof source?.turnEnd === "number" || typeof source?.turnEnd === "string" ? source.turnEnd : "?";
-      return `${body}\n\nSource: ${sessionId} turns ${turnStart}-${turnEnd}`;
+      return `${body}\n\nSource: ${note.sessionId} turns ${span?.turnStart ?? "?"}-${span?.turnEnd ?? "?"}`;
     })].join("\n\n");
     return { workspace, format, markdown, noteCount: notes.length };
   }

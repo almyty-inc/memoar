@@ -119,12 +119,15 @@ export interface SessionStore {
   deleteSession(context: TenantContext, sessionId: string): Promise<boolean>;
 }
 
-/** A note or summary whose text matched a search, with the text it matched in. */
+/** A note or summary whose text matched a search, with the text it matched in and the turns it cites. */
 export interface NoteMatch {
   annotationId: string;
   sessionId: string;
   kind: "note" | "summary";
   text: string;
+  /** The inclusive turn span the note was written from. Absent only on a note stored without one. */
+  turnStart?: number;
+  turnEnd?: number;
 }
 
 export interface AnnotationStore {

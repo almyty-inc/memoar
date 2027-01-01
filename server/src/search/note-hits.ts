@@ -2,11 +2,13 @@ import type { AnnotationStore, SessionHeader, SessionStore, TenantContext } from
 import { excerptAround, words, type SearchCandidate, type SearchFilters } from "./backends.js";
 import { workspaceMatches } from "../store/context.js";
 
-/** What a search row says when a note on the session matched. */
+/** What a search row says when a note on the session matched, with the turns the note cites. */
 export interface NoteHit {
   annotationId: string;
   kind: "note" | "summary";
   excerpt: string;
+  turnStart?: number;
+  turnEnd?: number;
 }
 
 /** What notes add to a search: which rows a note matched, rows only a note found, and every row's note count. */
@@ -50,7 +52,12 @@ export async function augmentWithNotes(
   const hits = new Map<string, NoteHit>();
   for (const match of matches) {
     if (hits.has(match.sessionId)) continue;
-    hits.set(match.sessionId, { annotationId: match.annotationId, kind: match.kind, excerpt: excerptAround(match.text, terms) });
+    hits.set(match.sessionId, {
+      annotationId: match.annotationId,
+      kind: match.kind,
+      excerpt: excerptAround(match.text, terms),
+      ...(match.turnStart !== undefined && match.turnEnd !== undefined ? { turnStart: match.turnStart, turnEnd: match.turnEnd } : {}),
+    });
   }
   const found = new Set(candidates.map((candidate) => candidate.session.id));
   const missing = [...hits.keys()].filter((id) => !found.has(id)).slice(0, limit);

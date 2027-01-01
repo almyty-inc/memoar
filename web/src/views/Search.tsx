@@ -4,13 +4,16 @@ import { Button, EmptyState, PageHeader, plural } from '../components/ui';
 import { projectName } from '../lib/projects';
 import { memoarApi } from '../lib/api';
 import { DEFAULT_PACK_TOKEN_BUDGET, formatTokenBudget } from '../lib/limits';
+import type { OpenSessionAt } from '../lib/turn-span';
 import type { PackResponse, SearchResponse, SessionSummary } from '../lib/types';
 import { PackPreviewModal } from './search/PackPreviewModal';
 import { SearchFilters } from './search/SearchFilters';
 import { SearchResults } from './search/SearchResults';
 
-export function SearchView({ onOpen, workspaces = [], initialQuery = '' }: {
+export function SearchView({ onOpen, onOpenAt, workspaces = [], initialQuery = '' }: {
   onOpen: (session: SessionSummary) => void;
+  /** Opens a session at the turns a matched note cites. */
+  onOpenAt?: OpenSessionAt | undefined;
   /** The account's own workspaces, offered as starting points. */
   workspaces?: string[];
   /** What the sidebar's search box was asked to search for. */
@@ -156,7 +159,7 @@ export function SearchView({ onOpen, workspaces = [], initialQuery = '' }: {
             {loading ? Array.from({ length: 4 }, (_, index) => (
               <div className="result-skeleton" key={index}><span className="skeleton" style={{ width: '48%' }} /><span className="skeleton" style={{ width: '78%' }} /></div>
             )) : null}
-            {!loading && items.length > 0 ? <SearchResults items={items} query={query} onOpen={onOpen} /> : null}
+            {!loading && items.length > 0 ? <SearchResults items={items} query={query} onOpen={onOpen} onOpenAt={onOpenAt} /> : null}
             {!loading && !searchError && response && items.length === 0 ? (
               <EmptyState
                 title="No matching sessions"

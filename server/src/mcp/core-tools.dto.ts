@@ -145,4 +145,18 @@ export class SaveNoteDto {
   @MinLength(1)
   @MaxLength(200)
   topic?: string;
+
+  /** First turn the note came from. Absent, the note cites the whole session. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(1_000_000)
+  turnStart?: number;
+
+  /** Last turn, inclusive. Defaults to turnStart. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(1_000_000)
+  turnEnd?: number;
 }

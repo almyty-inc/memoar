@@ -1,5 +1,6 @@
 import type { Annotation, AnnotationAuthor } from "../../libs/canonical/src/generated.js";
 import { noteText, type NoteKind } from "../annotations/note-text.js";
+import { storedSpan } from "../annotations/source-span.js";
 
 /** What a fact is about. The first four are what distillation produces. */
 export const MEMORY_FACT_KINDS = ["decision", "solution", "environment", "convention", "fact"] as const;
@@ -54,15 +55,6 @@ function text(value: unknown): string | null {
   return typeof value === "string" && value.trim() !== "" ? value : null;
 }
 
-function turn(value: unknown): number | null {
-  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
-}
-
-function sourceOf(value: Record<string, unknown>): Record<string, unknown> {
-  const source = value.source;
-  return source && typeof source === "object" && !Array.isArray(source) ? source as Record<string, unknown> : {};
-}
-
 export function factOrigin(value: Record<string, unknown>): MemoryFactOrigin {
   if (value.provenance === "distillation") return "distillation";
   if (value.source === "mcp") return "agent";
@@ -77,7 +69,7 @@ export function factKind(value: Record<string, unknown>): MemoryFactKind {
 /** The fact an annotation holds, joined to the session it cites. */
 export function toMemoryFact(annotation: Annotation, session: FactSession | undefined): MemoryFact {
   const value = annotation.value;
-  const source = sourceOf(value);
+  const span = storedSpan(annotation);
   return {
     id: annotation.id,
     sessionId: annotation.sessionId,
@@ -86,8 +78,8 @@ export function toMemoryFact(annotation: Annotation, session: FactSession | unde
     topic: text(value.topic),
     kind: factKind(value),
     markdown: noteText(value),
-    turnStart: turn(source.turnStart),
-    turnEnd: turn(source.turnEnd),
+    turnStart: span?.turnStart ?? null,
+    turnEnd: span?.turnEnd ?? null,
     origin: factOrigin(value) === "manual" && annotation.author?.kind === "agent" ? "agent" : factOrigin(value),
     noteKind: annotation.kind === "summary" ? "summary" : "note",
     ...(annotation.turnId ? { turnId: annotation.turnId } : {}),

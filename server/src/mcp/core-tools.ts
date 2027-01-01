@@ -12,6 +12,7 @@ import { parseToolArguments } from "./arguments.js";
 import {
   GetExcerptDto, GetMemoryDto, GetSessionDto, ListCollectionsDto, SaveNoteDto, SearchSessionsDto,
 } from "./core-tools.dto.js";
+import { turnExcerpt } from "./excerpt.js";
 import { pageSize, toolNames, type McpToolGroup } from "./tool-group.js";
 
 const DEFAULT_COLLECTION_LIMIT = 50;
@@ -38,7 +39,7 @@ export const CORE_TOOLS: readonly Tool[] = [
   },
   {
     name: "get_excerpt",
-    description: "Read a bounded turn span after search. Prefer this before pack when one session is enough. The returned turnEnd is the last turn whose text fit in maxChars, which is earlier than the one asked for when truncated is true. A span that selects no turn is an error naming the session's turn count, never an empty excerpt.",
+    description: "Read a bounded turn span after search. Prefer this before pack when one session is enough. It also opens the source span a note, summary or pack evidence cites. excerpt is the readable form and turns carries each turn's stored text unchanged. The returned turnEnd is the last turn whose text fit in maxChars, which is earlier than the one asked for when truncated is true. A span that selects no turn is an error naming the session's turn count, never an empty excerpt.",
     inputSchema: {
       type: "object",
       required: ["sessionId", "turnStart", "turnEnd"],
@@ -94,11 +95,17 @@ export const CORE_TOOLS: readonly Tool[] = [
   },
   {
     name: "save_note",
-    description: "Save a durable note linked to a source session after significant work.",
+    description: "Save a durable note linked to a source session after significant work. Pass turnStart and turnEnd to cite the turns it came from, so a reader can open the original words. Without them the note cites the whole session.",
     inputSchema: {
       type: "object",
       required: ["sessionId", "markdown"],
-      properties: { sessionId: { type: "string", format: "uuid" }, markdown: { type: "string", maxLength: 20_000 }, topic: { type: "string", maxLength: 200 } },
+      properties: {
+        sessionId: { type: "string", format: "uuid" },
+        markdown: { type: "string", maxLength: 20_000 },
+        topic: { type: "string", maxLength: 200 },
+        turnStart: { type: "integer", minimum: 0, description: "First turn ordinal the note came from." },
+        turnEnd: { type: "integer", minimum: 0, description: "Last turn ordinal, inclusive. Defaults to turnStart." },
+      },
     },
   },
 ] as const;
@@ -172,43 +179,7 @@ export class McpCoreTools implements McpToolGroup {
       ? await this.workspace.readSession(context, request.teamId, request.sessionId)
       : await this.store.getSession(context, request.sessionId);
     if (!session) throw new Error("session_not_found");
-    const maximum = request.maxChars ?? 4_000;
-    const turns = session.turns.filter((turn) => turn.ordinal >= request.turnStart && turn.ordinal <= request.turnEnd);
-    /*
-      A span that selects no turn is a wrong question, not a blank answer.
-
-      Nothing refused `turnStart: 40, turnEnd: 20`, and nothing refused turns
-      20-40 of a twelve-turn session. Both filtered to `[]`, and both came back
-      as `{ turnStart: 40, turnEnd: 20, excerpt: "", truncated: false }` —
-      which a model reads as "that part of the session is empty" and quotes as
-      an absence. The count of turns the session actually has is the one fact
-      that lets the caller fix the call, so the refusal carries it.
-    */
-    if (turns.length === 0) {
-      throw new Error(
-        `empty_turn_span: session ${session.id} has ${session.turns.length} turns `
-        + `(ordinals ${session.turns[0]?.ordinal ?? 0}-${session.turns.at(-1)?.ordinal ?? 0}); `
-        + `turnStart ${request.turnStart} to turnEnd ${request.turnEnd} selected none`,
-      );
-    }
-    const pieces = turns.map((turn) => `[${turn.role} ${turn.ordinal}] ${turn.blocks.map((block) => block.text ?? "").join("\n")}`);
-    const full = pieces.join("\n");
-    const excerpt = full.slice(0, maximum);
-    const truncated = full.length > maximum;
-    return {
-      sessionId: session.id,
-      turnStart: turns[0]!.ordinal,
-      // The last turn whose text actually survived the budget, not the last one
-      // asked for. `PackService` learned this and cites `citedTurnEnd`; this
-      // tool kept reporting the requested end beside a cut excerpt, so an agent
-      // handed `turns 0-40, truncated: true` believed it had read to turn 40.
-      turnEnd: turns[lastKeptIndex(pieces, excerpt.length)]!.ordinal,
-      requestedTurnEnd: turns.at(-1)!.ordinal,
-      turnCount: session.turns.length,
-      excerpt,
-      truncated,
-      redactionStatus: session.redactionStatus,
-    };
+    return turnExcerpt(session, request);
   }
 
   private async session(context: TenantContext, args: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -244,22 +215,17 @@ export class McpCoreTools implements McpToolGroup {
     const annotation = await this.annotations.create(context, {
       sessionId: request.sessionId,
       kind: "note",
-      value: { markdown: request.markdown, ...(request.topic ? { topic: request.topic } : {}), source: "mcp" },
+      // The span is a hint the store resolves against the session's turns.
+      // Without one the note points at the whole session.
+      value: {
+        markdown: request.markdown,
+        ...(request.topic ? { topic: request.topic } : {}),
+        ...(request.turnStart !== undefined ? { span: { turnStart: request.turnStart, turnEnd: request.turnEnd ?? request.turnStart } } : {}),
+        source: "mcp",
+      },
     });
     return { annotation };
   }
-}
-
-/** The index of the last piece that begins inside the first `kept` characters. */
-function lastKeptIndex(pieces: readonly string[], kept: number): number {
-  let offset = 0;
-  let last = 0;
-  for (const [index, piece] of pieces.entries()) {
-    if (offset >= kept) break;
-    last = index;
-    offset += piece.length + 1;
-  }
-  return last;
 }
 
 /**

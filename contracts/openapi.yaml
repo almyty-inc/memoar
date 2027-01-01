@@ -93,6 +93,20 @@ paths:
                         type: boolean
                         description: Files under `<service>-file` sources are kept and served by `GET /sessions/{sessionId}/attachments/{blockId}`.
                       maxArtifactBytes: { type: integer, description: The largest decompressed artifact the server stores. }
+                  notes:
+                    type: object
+                    description: >-
+                      How notes and summaries relate to the turns they came
+                      from. Absent on deployments that predate it, which a
+                      client treats as all false.
+                    required: [sourceSpans]
+                    properties:
+                      sourceSpans:
+                        type: boolean
+                        description: >-
+                          Every stored note and summary carries the turn span it
+                          cites, and note hits, pack evidence and memory facts
+                          report turnStart and turnEnd for it.
   /mcp/status:
     get:
       tags: [MCP]
@@ -3321,7 +3335,15 @@ components:
               turnStart: { type: integer }
               turnEnd: { type: integer }
               ageDays: { type: integer }
-              excerpt: { type: string }
+              excerpt: { type: string, description: 'The archived turns of the span, never a summary of them.' }
+              noteId: { $ref: '#/components/schemas/Uuid' }
+              noteKind:
+                type: string
+                enum: [note, summary]
+                description: >-
+                  Set with noteId when a note or summary matched the query. The
+                  excerpt then quotes the turns that note cites, and the note's own
+                  words accompany it in markdown.
         tokenEstimate: { type: integer }
         staleCount: { type: integer }
         redactionStatus: { type: string, enum: [clear, findings, mixed] }
@@ -3333,7 +3355,15 @@ components:
         turnId: { $ref: '#/components/schemas/Uuid' }
         blockId: { $ref: '#/components/schemas/Uuid' }
         kind: { type: string, enum: [tag, collection, pin, note, summary, redaction_mask] }
-        value: { type: object, additionalProperties: true }
+        value:
+          type: object
+          additionalProperties: true
+          description: >-
+            Free-form. On a note or summary the server stamps span, an object with
+            sessionId, turnStart, turnEnd and, for a note on a block, blockId: the
+            turns the note was written from. A span sent by the client is a hint
+            the server clamps to the session. An edit without span keeps the
+            stored one.
     Annotation:
       allOf:
         - { $ref: '#/components/schemas/AnnotationWrite' }
@@ -3369,6 +3399,8 @@ components:
         annotationId: { $ref: '#/components/schemas/Uuid' }
         kind: { type: string, enum: [note, summary] }
         excerpt: { type: string }
+        turnStart: { type: integer, description: 'First turn the matched note or summary cites, inclusive. Open it with get_excerpt.' }
+        turnEnd: { type: integer, description: 'Last turn the matched note or summary cites, inclusive.' }
     RedactionSettings:
       type: object
       required: [secretScan, pathScan, emailScan, customPatterns]
@@ -3475,8 +3507,14 @@ components:
         topic: { type: [string, 'null'] }
         kind: { $ref: '#/components/schemas/MemoryFactKind' }
         markdown: { type: string }
-        turnStart: { type: [integer, 'null'] }
-        turnEnd: { type: [integer, 'null'] }
+        turnStart:
+          type: [integer, 'null']
+          description: >-
+            First turn of the source span, inclusive. The server stamps a span on
+            every note and summary it stores: a note on a turn or block cites that
+            turn, a note with a range keeps it clamped to the session, anything else
+            cites the whole session. Null only for a note on a session without turns.
+        turnEnd: { type: [integer, 'null'], description: 'Last turn of the source span, inclusive.' }
         origin:
           type: string
           enum: [distillation, manual, agent]

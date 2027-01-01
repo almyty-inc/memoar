@@ -1,4 +1,5 @@
 import type { Annotation, AnnotationKind } from "../../../libs/canonical/src/generated.js";
+import { keepSpan, withSpan } from "../../annotations/source-span.js";
 import { AnnotationEntity } from "../../entities.js";
 import { uuidV7 } from "../../ids.js";
 import type { TenantContext } from "../context.js";
@@ -58,7 +59,8 @@ export class PostgresAnnotationStore implements AnnotationStore {
     input: Parameters<AnnotationStore["createAnnotation"]>[1],
   ): Promise<Annotation> {
     return this.runner.inTenant(context, async (manager) => {
-      if (!await this.sessions.getSessionWithManager(manager, context, input.sessionId)) throw new Error("session_not_found");
+      const session = await this.sessions.getSessionWithManager(manager, context, input.sessionId);
+      if (!session) throw new Error("session_not_found");
       const repository = manager.getRepository(AnnotationEntity);
       const row = await repository.save(repository.create({
         id: uuidV7(),
@@ -67,7 +69,7 @@ export class PostgresAnnotationStore implements AnnotationStore {
         turnId: input.turnId ?? null,
         blockId: input.blockId ?? null,
         kind: input.kind,
-        value: input.value,
+        value: withSpan(session, input),
         authorKind: input.author?.kind ?? null,
         authorId: input.author?.id ?? null,
         authorName: input.author?.name ?? null,
@@ -139,7 +141,7 @@ export class PostgresAnnotationStore implements AnnotationStore {
       const repository = manager.getRepository(AnnotationEntity);
       const row = await repository.findOneBy({ id: annotationId, tenantId: context.tenantId });
       if (!row) return null;
-      row.value = value;
+      row.value = keepSpan(row, value);
       return toAnnotation(await repository.save(row));
     });
   }

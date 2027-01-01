@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Button } from '../../components/ui';
+import type { OpenSessionAt } from '../../lib/turn-span';
 import type { MemoryDocument, MemoryFact } from '../../lib/types';
 import { FactPane } from './FactPane';
 import { GLOBAL_PROJECT, type MemoryItem } from './memory-catalog';
@@ -20,7 +21,7 @@ export function MemoryDetail({ selection, catalog, documents, machineNames, onSe
   machineNames: Map<string, string>;
   onSelect: (selection: MemorySelection) => void;
   onClose: () => void;
-  onOpenSession?: ((sessionId: string) => void) | undefined;
+  onOpenSession?: OpenSessionAt | undefined;
   onDocumentChanged: (document: MemoryDocument) => void;
   onDocumentDeleted: (documentId: string) => void;
   onFactChanged: (fact: MemoryFact) => void;

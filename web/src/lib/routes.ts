@@ -1,3 +1,4 @@
+import { formatTurnSpan, parseTurnSpan, type TurnSpan } from './turn-span';
 import type { ViewId } from './types';
 
 /**
@@ -30,6 +31,11 @@ export interface Route {
   view: ViewId;
   /** Present on /sessions/:id, which is what makes a session linkable. */
   sessionId?: string;
+  /**
+   * Present on /sessions/:id?turns=3-5: the turns a note or fact cites, drawn
+   * highlighted and scrolled to when the session opens.
+   */
+  turns?: TurnSpan;
   /** Present on /projects/:name: the project's name, or its key when names collide. */
   project?: string;
   /** Present on /collections/:id, one collection opened as a page. */
@@ -57,7 +63,10 @@ export const SIGN_UP_PATH = '/signup';
  * address to push; the address the reader typed stays where it is.
  */
 export function pathForRoute(route: Route): string {
-  if (route.view === 'session') return route.sessionId ? `/sessions/${route.sessionId}` : VIEW_PATHS.timeline;
+  if (route.view === 'session') {
+    if (!route.sessionId) return VIEW_PATHS.timeline;
+    return `/sessions/${route.sessionId}${route.turns ? `?turns=${formatTurnSpan(route.turns)}` : ''}`;
+  }
   if (route.view === 'project') return route.project ? `${VIEW_PATHS.projects}/${encodeURIComponent(route.project)}` : VIEW_PATHS.projects;
   if (route.view === 'collections' && route.collectionId) return `${VIEW_PATHS.collections}/${encodeURIComponent(route.collectionId)}`;
   if (route.view === 'not-found') return window.location.pathname;
@@ -91,7 +100,10 @@ export function routeForPath(pathname: string, search = ''): Route {
   if (path === SIGN_UP_PATH) return { view: 'signin', creating: true };
 
   const session = /^\/sessions\/([^/]+)$/u.exec(path);
-  if (session) return { view: 'session', sessionId: decodeURIComponent(session[1]!) };
+  if (session) {
+    const turns = parseTurnSpan(new URLSearchParams(search).get('turns'));
+    return { view: 'session', sessionId: decodeURIComponent(session[1]!), ...(turns ? { turns } : {}) };
+  }
   const project = /^\/projects\/([^/]+)$/u.exec(path);
   if (project) return { view: 'project', project: decodeURIComponent(project[1]!) };
 

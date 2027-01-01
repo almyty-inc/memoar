@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button, EmptyState, PageHeader, cn, plural } from '../components/ui';
 import { memoarApi } from '../lib/api';
+import type { OpenSessionAt } from '../lib/turn-span';
 import type { Machine, MemoryDocument, MemoryFact } from '../lib/types';
 import { AddFactsModal } from './memory/AddFactsModal';
 import { MemoryDetail, type MemorySelection } from './memory/MemoryDetail';
@@ -16,7 +17,7 @@ import { NO_MEMORY_FILTERS, applyFilters, buildCatalog, catalogTotals, type Memo
  */
 export function MemoryView({ machines = [], onOpenSession, onConnectAgents }: {
   machines?: Machine[];
-  onOpenSession?: ((sessionId: string) => void) | undefined;
+  onOpenSession?: OpenSessionAt | undefined;
   onConnectAgents?: (() => void) | undefined;
 }) {
   const [documents, setDocuments] = useState<MemoryDocument[] | null>(null);
