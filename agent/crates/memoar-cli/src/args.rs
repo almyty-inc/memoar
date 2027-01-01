@@ -61,7 +61,7 @@ pub enum Command {
     /// Show or change how far back capture reaches, which projects it leaves
     /// out, and the free space it keeps. Offline.
     Policy(PolicyArgs),
-    /// Find the git commits captured sessions produced, as Agent Trace records. Offline.
+    /// Find the git commits captured sessions produced, as Agent Trace records. Sends them only with --upload.
     Commits(crate::commits::CommitsArgs),
     /// Search the archive.
     Search(SearchArgs),

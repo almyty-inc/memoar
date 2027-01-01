@@ -71,7 +71,7 @@ pub fn introspect_value() -> Value {
             { "name": "service logs", "requiresAuth": false, "network": false },
             { "name": "redaction", "requiresAuth": true, "network": false },
             { "name": "policy", "requiresAuth": true, "network": false },
-            { "name": "commits", "requiresAuth": true, "network": false },
+            { "name": "commits", "requiresAuth": true, "network": true },
             { "name": "search", "requiresAuth": true, "network": true },
             { "name": "view", "requiresAuth": true, "network": true },
             { "name": "pack", "requiresAuth": true, "network": true },

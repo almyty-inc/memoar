@@ -1,6 +1,7 @@
 //! `memoar commits` over a synthetic Claude Code transcript and repository.
 
-use super::mock::configured_paths;
+use super::mock::{configured_paths, spawn_mock_api};
+use crate::commits::upload::wire_link;
 use crate::args::PolicyArgs;
 use crate::capture_policy::policy;
 use crate::commits::{CommitsArgs, commits};
@@ -59,7 +60,8 @@ fn args(since: &str) -> CommitsArgs {
     CommitsArgs {
         since: Some(since.to_owned()),
         sources: vec!["claude-code".to_owned()],
-        list: true,
+        no_notes: false,
+        upload: false,
         no_notes: false,
     }
 }
@@ -125,4 +127,67 @@ fn commits_refuses_a_source_it_does_not_read() {
     let mut unknown = args("all");
     unknown.sources = vec!["chatgpt-web".to_owned()];
     assert!(commits(&unknown, &paths).is_err());
+}
+
+#[test]
+fn commits_upload_sends_links_with_their_trace_record_to_a_machine_token() {
+    let temp = tempfile::tempdir().unwrap();
+    // capabilities, machine token, one upload.
+    let (endpoint, requests, server) = spawn_mock_api(3, None);
+    let paths = configured_paths(&temp, &endpoint);
+    let repo = temp.path().join("repo");
+    let sha = session_and_repo(&paths.home, &repo);
+    let mut sending = args("all");
+    sending.upload = true;
+
+    let data = commits(&sending, &paths).unwrap().data;
+    server.join().unwrap();
+    assert_eq!(data["upload"]["supported"], true, "{data}");
+    assert_eq!(data["upload"]["sent"], 1);
+    let requests = requests.lock().unwrap();
+    let upload = requests
+        .iter()
+        .find(|r| r.path == "/v1/ingest/commit-links")
+        .expect("links were sent");
+    assert!(upload.headers.to_ascii_lowercase().contains("bearer machine-token"));
+    let body: serde_json::Value = serde_json::from_slice(&upload.body).unwrap();
+    let link = &body["links"][0];
+    assert_eq!(link["commitSha"], sha.as_str());
+    assert_eq!(link["trace"]["vcs"]["revision"], sha.as_str());
+    assert_eq!(link["trace"]["version"], "0.1.0");
+}
+
+#[test]
+fn wire_link_keeps_to_the_contract_limits_and_drops_a_record_for_another_commit() {
+    use memoar_trace::{CommitLink, LinkOrigin, LinkedFile, LinkedRange};
+    let sha = "0123456789abcdef0123456789abcdef01234567";
+    let mut link = CommitLink {
+        tool: "claude-code".into(),
+        native_session_id: "s".into(),
+        commit_sha: sha.into(),
+        repository: None,
+        committed_at: chrono::Utc::now(),
+        turns_from: None,
+        turns_to: None,
+        files: vec![LinkedFile {
+            path: "a.rs".into(),
+            ranges: vec![
+                LinkedRange { start_line: 0, end_line: 1 },
+                LinkedRange { start_line: 5, end_line: 2 },
+                LinkedRange { start_line: 3, end_line: 4 },
+            ],
+        }],
+        pull_requests: vec!["javascript:alert(1)".into(), "https://git.example.test/a/b/pull/1".into()],
+        origin: LinkOrigin::Detected,
+        trace: None,
+    };
+    let other = memoar_trace::trace_for(
+        &CommitLink { commit_sha: "f".repeat(40), ..link.clone() },
+        None,
+    );
+    link.trace = other;
+    let wire = wire_link(&link);
+    assert_eq!(wire["files"][0]["ranges"], json!([{ "startLine": 3, "endLine": 4 }]));
+    assert_eq!(wire["pullRequests"], json!(["https://git.example.test/a/b/pull/1"]));
+    assert!(wire.get("trace").is_none(), "{wire}");
 }

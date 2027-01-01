@@ -267,7 +267,7 @@ pub(crate) fn spawn_mock(
                     json!({"contractVersion": match archive_contract {
                         "" => memoar_canonical::CONTRACT_VERSION,
                         claimed => claimed,
-                    }}),
+                    }, "ingest": {"commitLinks": true}}),
                 ),
                 ("POST", "/v1/pack") => (202, json!({"id": "pack-job"})),
                 ("POST", "/v1/convert") => (
@@ -285,6 +285,7 @@ pub(crate) fn spawn_mock(
                         .clone()
                         .expect("bundle response configured"),
                 ),
+                ("POST", "/v1/ingest/commit-links") => (200, json!({"accepted": 1, "unresolved": []})),
                 other => panic!("unexpected mock request: {other:?}"),
             };
             let response = serde_json::to_vec(&response).unwrap();

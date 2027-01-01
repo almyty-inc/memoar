@@ -1,11 +1,13 @@
 //! `memoar commits`: which git commits the captured sessions on this computer
 //! produced, as Agent Trace records.
 //!
-//! Local: it reads transcripts and repositories and prints what it found. A
+//! It reads transcripts and repositories and prints what it found. A
 //! repository that set `git config memoar.traceNotes true` also gets the
-//! records as notes under `refs/notes/agent-trace`. Nothing is sent anywhere.
+//! records as notes under `refs/notes/agent-trace`. Nothing is sent anywhere
+//! unless `--upload` asks for it.
 
 mod scan;
+pub(crate) mod upload;
 
 use clap::Args;
 use memoar_trace::{CommitLink, LinkOrigin, SOURCES, notes_enabled, write_notes};
@@ -32,6 +34,10 @@ pub struct CommitsArgs {
     /// Do not write notes, even to repositories that opted in.
     #[arg(long)]
     pub no_notes: bool,
+    /// Send the links to the archive, when it takes them. Without this flag
+    /// nothing leaves the computer.
+    #[arg(long)]
+    pub upload: bool,
 }
 
 pub(crate) fn commits(args: &CommitsArgs, paths: &RuntimePaths) -> Result<CommandOutput, AppError> {
@@ -88,6 +94,9 @@ pub(crate) fn commits(args: &CommitsArgs, paths: &RuntimePaths) -> Result<Comman
     });
     if args.list {
         data["linkList"] = Value::Array(all_links.iter().map(|l| link_value(l)).collect());
+    }
+    if args.upload {
+        data["upload"] = upload::upload(paths, &all_links)?;
     }
     Ok(CommandOutput {
         command: "commits".to_owned(),

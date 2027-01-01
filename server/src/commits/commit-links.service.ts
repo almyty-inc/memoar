@@ -102,6 +102,7 @@ export class CommitLinksService {
     return { items: await this.store.commitLinks.forSession(context, sessionId) };
   }
 
+  async find(context: TenantContext, query: CommitLinkQueryDto): Promise<{ items: CommitLinkMatch[] }> {
     if (!query.commit && !query.pr) throw new BadRequestException("Name a commit or a pull request URL");
     const repository = sanitizeRepository(query.repository);
     const links = await this.store.commitLinks.find(context, {
