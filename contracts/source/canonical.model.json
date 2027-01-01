@@ -261,8 +261,52 @@
           "pin",
           "note",
           "summary",
-          "redaction_mask"
+          "redaction_mask",
+          "candidate"
         ]
+      },
+      "RecallCandidateRole": {
+        "enum": ["fact", "decision", "constraint", "preference"]
+      },
+      "RecallOutcome": {
+        "enum": ["worked", "failed", "abandoned", "open"]
+      },
+      "RecallScopeTier": {
+        "enum": ["workspace", "related", "archive"]
+      },
+      "RecallSpan": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sessionId", "turnStart", "turnEnd", "spanHash"],
+        "properties": {
+          "sessionId": { "$ref": "#/$defs/Uuid" },
+          "turnStart": { "type": "integer", "minimum": 0 },
+          "turnEnd": { "type": "integer", "minimum": 0 },
+          "passageOrdinal": { "type": "integer", "minimum": 1 },
+          "spanHash": { "type": "string", "minLength": 1 }
+        }
+      },
+      "RecallCandidateValue": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["span", "role", "outcome", "changingFacts", "score", "mechanism", "modelRevision", "promptHash", "workspace", "repoKey", "branch", "files", "writtenAt", "stale", "staleBy"],
+        "properties": {
+          "span": { "$ref": "#/$defs/RecallSpan" },
+          "role": { "$ref": "#/$defs/RecallCandidateRole" },
+          "outcome": { "$ref": "#/$defs/RecallOutcome" },
+          "changingFacts": { "type": "boolean" },
+          "score": { "type": "number", "minimum": 0, "maximum": 1 },
+          "mechanism": { "enum": ["local-encoder", "embedding-threshold", "logit-readout", "remote", "rules"] },
+          "modelRevision": { "type": "string", "minLength": 1 },
+          "promptHash": { "type": "string", "minLength": 1 },
+          "workspace": { "type": "string", "minLength": 1 },
+          "repoKey": { "oneOf": [{ "type": "string" }, { "type": "null" }] },
+          "branch": { "oneOf": [{ "type": "string" }, { "type": "null" }] },
+          "files": { "type": "array", "maxItems": 32, "items": { "type": "string", "maxLength": 300 } },
+          "writtenAt": { "type": "string", "format": "date-time" },
+          "stale": { "type": "boolean" },
+          "staleBy": { "oneOf": [{ "$ref": "#/$defs/Uuid" }, { "type": "null" }] }
+        }
       },
       "AnnotationAuthorKind": {
         "enum": [
