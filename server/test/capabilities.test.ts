@@ -14,6 +14,7 @@ describe("capabilities", () => {
     connectorCount: number;
     uploadFormats: string[];
     contractVersion: string;
+    notes: { sourceSpans: boolean };
   };
 
   it("counts the agents whose stores are read, not the parsers", () => {
@@ -32,6 +33,10 @@ describe("capabilities", () => {
 
   it("names the contract it speaks", () => {
     expect(body.contractVersion).toMatch(/^\d+\.\d+\.\d+$/u);
+  });
+
+  it("tells a client that notes cite their source turns", () => {
+    expect(body.notes).toEqual({ sourceSpans: true });
   });
 
   /**
