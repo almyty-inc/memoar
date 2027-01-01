@@ -107,6 +107,20 @@ paths:
                           Every stored note and summary carries the turn span it
                           cites, and note hits, pack evidence and memory facts
                           report turnStart and turnEnd for it.
+                  recall:
+                    type: object
+                    description: >-
+                      What this deployment's recall serves. Absent on
+                      deployments that predate it, which a client treats as
+                      all false. Whether a tenant uses it is its own
+                      `recall.enabled` setting, false by default.
+                    required: [candidates, events, feedback, scopes, deciders]
+                    properties:
+                      candidates: { type: boolean, description: The ingest worker judges candidates and GET /recall/candidates serves them. }
+                      events: { type: boolean }
+                      feedback: { type: boolean }
+                      scopes: { type: array, items: { $ref: '#/components/schemas/RecallScopeTier' } }
+                      deciders: { type: array, items: { type: string } }
   /mcp/status:
     get:
       tags: [MCP]
@@ -1814,6 +1828,102 @@ paths:
               schema: { $ref: '#/components/schemas/SessionChunk' }
         '403': { $ref: '#/components/responses/ProblemResponse' }
         '404': { $ref: '#/components/responses/ProblemResponse' }
+  /recall/candidates:
+    get:
+      tags: [Recall]
+      operationId: listRecallCandidates
+      description: >-
+        Recall candidates for the machine's local index, newest first, each with
+        the verbatim text of the passage it cites. `scope` names the widest tier
+        asked for: `workspace` (that workspace path), `related` (the same
+        repository, worktrees and other checkouts included) or `archive` (every
+        candidate, sessions without a workspace included). The server caps it at
+        the tenant's `recall.scope.requestMax`. Answers 403 `recall_disabled`
+        while the tenant's `recall.enabled` is false, the default.
+      parameters:
+        - { name: workspace, in: query, required: true, schema: { type: string, minLength: 1 } }
+        - { name: scope, in: query, schema: { $ref: '#/components/schemas/RecallScopeTier' } }
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }
+        - { name: includeStale, in: query, schema: { type: boolean, default: false } }
+      responses:
+        '200':
+          description: One page of candidates in the granted scope
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, scope, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/RecallCandidateItem' } }
+                  scope: { $ref: '#/components/schemas/RecallScopeTier' }
+                  nextCursor: { type: [string, 'null'] }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+  /recall/events:
+    get:
+      tags: [Recall]
+      operationId: listRecallEvents
+      parameters:
+        - { name: workspace, in: query, schema: { type: string } }
+        - { name: fired, in: query, schema: { type: boolean } }
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        '200':
+          description: Recall events, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/RecallEvent' } }
+                  nextCursor: { type: [string, 'null'] }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+    post:
+      tags: [Recall]
+      operationId: createRecallEvent
+      description: >-
+        Records one prompt the hook saw, fired or not. The cue never leaves the
+        machine, only its sha256. Scope ingest:write, so a machine credential
+        can post.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecallEventWrite' }
+      responses:
+        '201':
+          description: The stored event
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecallEvent' }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+  /recall/events/{eventId}/feedback:
+    post:
+      tags: [Recall]
+      operationId: postRecallFeedback
+      description: >-
+        Says whether a recall was useful. The last answer wins. This is the
+        signal a per-workspace calibrator is fitted on.
+      parameters:
+        - { name: eventId, in: path, required: true, schema: { $ref: '#/components/schemas/Uuid' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [verdict]
+              properties:
+                verdict: { type: string, enum: [useful, not_relevant] }
+                candidateId: { $ref: '#/components/schemas/Uuid' }
+      responses:
+        '204': { description: Recorded }
+        '403': { $ref: '#/components/responses/ProblemResponse' }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
   /settings:
     get:
       tags: [Settings]
@@ -1837,6 +1947,7 @@ paths:
               properties:
                 redaction: { $ref: '#/components/schemas/RedactionSettings' }
                 retention: { $ref: '#/components/schemas/RetentionSettings' }
+                recall: { $ref: '#/components/schemas/RecallSettingsUpdate' }
       responses:
         '200':
           description: Updated tenant settings
@@ -3551,11 +3662,187 @@ components:
         kind: { $ref: '#/components/schemas/MemoryFactKind' }
     TenantSettings:
       type: object
-      required: [redaction, retention]
+      required: [redaction, retention, recall]
       properties:
         redaction: { $ref: '#/components/schemas/RedactionSettings' }
         retention: { $ref: '#/components/schemas/RetentionSettings' }
+        recall: { $ref: '#/components/schemas/RecallSettings' }
         updatedAt: { type: [string, 'null'], format: date-time }
+    RecallScopeTier:
+      type: string
+      enum: [workspace, related, archive]
+      description: >-
+        How far recall reaches, narrowest first. workspace is the same workspace
+        path. related is the same repository: the same normalized git remote,
+        or the same checkout root when a worktree has no remote. archive is the
+        whole archive, sessions without a workspace (web chats, imports)
+        included.
+    RecallTierNumbers:
+      type: object
+      required: [workspace, related, archive]
+      properties:
+        workspace: { type: number, minimum: 0, maximum: 1 }
+        related: { type: number, minimum: 0, maximum: 1 }
+        archive: { type: number, minimum: 0, maximum: 1 }
+    RecallScopeSettings:
+      type: object
+      description: >-
+        Selection tries the narrowest allowed tier first and widens only while a
+        tier leaves its share of the budget unused with nothing more above its
+        threshold. A prompt from a session without a workspace starts at
+        archive. minScoreByTier must not decrease as the tier widens, and the
+        shares must not add up to more than 1. Shares are renormalized over the
+        tiers a prompt may try.
+      required: [max, escalate, requestMax, minScoreByTier, budgetShareByTier]
+      properties:
+        max: { $ref: '#/components/schemas/RecallScopeTier' }
+        escalate: { type: boolean }
+        requestMax:
+          allOf: [{ $ref: '#/components/schemas/RecallScopeTier' }]
+          description: The widest tier an explicit per-request scope may ask for.
+        minScoreByTier: { $ref: '#/components/schemas/RecallTierNumbers' }
+        budgetShareByTier: { $ref: '#/components/schemas/RecallTierNumbers' }
+    RecallOverride:
+      type: object
+      description: Per machine, per workspace, or both. The most specific match wins.
+      properties:
+        machineId: { $ref: '#/components/schemas/Uuid' }
+        workspace: { type: string, minLength: 1 }
+        enabled: { type: boolean }
+        budgetTokens: { type: integer, minimum: 50, maximum: 2000 }
+        scope:
+          type: object
+          description: Any subset of RecallScopeSettings.
+          additionalProperties: false
+          properties:
+            max: { $ref: '#/components/schemas/RecallScopeTier' }
+            escalate: { type: boolean }
+            requestMax: { $ref: '#/components/schemas/RecallScopeTier' }
+            minScoreByTier: { $ref: '#/components/schemas/RecallTierNumbers' }
+            budgetShareByTier: { $ref: '#/components/schemas/RecallTierNumbers' }
+    RecallSettings:
+      type: object
+      required: [enabled, decider, budgetTokens, teamScope, scope, overrides]
+      properties:
+        enabled: { type: boolean, description: 'False by default. While false the recall endpoints answer 403 recall_disabled.' }
+        decider: { type: string, enum: [local-encoder, embedding-threshold, logit-readout, remote] }
+        budgetTokens: { type: integer, minimum: 50, maximum: 2000 }
+        teamScope: { type: boolean, description: Candidates of team-visible sessions reach the team. }
+        scope: { $ref: '#/components/schemas/RecallScopeSettings' }
+        overrides: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/RecallOverride' } }
+    RecallSettingsUpdate:
+      type: object
+      description: Partial. Omitted fields keep their values. `scope` merges field by field, `overrides` replaces the list.
+      properties:
+        enabled: { type: boolean }
+        decider: { type: string, enum: [local-encoder, embedding-threshold, logit-readout, remote] }
+        budgetTokens: { type: integer, minimum: 50, maximum: 2000 }
+        teamScope: { type: boolean }
+        scope:
+          type: object
+          properties:
+            max: { $ref: '#/components/schemas/RecallScopeTier' }
+            escalate: { type: boolean }
+            requestMax: { $ref: '#/components/schemas/RecallScopeTier' }
+            minScoreByTier: { $ref: '#/components/schemas/RecallTierNumbers' }
+            budgetShareByTier: { $ref: '#/components/schemas/RecallTierNumbers' }
+        overrides: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/RecallOverride' } }
+    RecallCandidateValue:
+      description: The value of an annotation of kind candidate. See RecallCandidateValue in canonical.schema.json.
+      type: object
+      required: [span, role, outcome, changingFacts, score, mechanism, modelRevision, promptHash, workspace, repoKey, branch, files, writtenAt, stale, staleBy]
+      properties:
+        span:
+          type: object
+          required: [sessionId, turnStart, turnEnd, spanHash]
+          properties:
+            sessionId: { $ref: '#/components/schemas/Uuid' }
+            turnStart: { type: integer, minimum: 0 }
+            turnEnd: { type: integer, minimum: 0 }
+            passageOrdinal: { type: integer, minimum: 1 }
+            spanHash: { type: string }
+        role: { type: string, enum: [fact, decision, constraint, preference] }
+        outcome: { type: string, enum: [worked, failed, abandoned, open] }
+        changingFacts: { type: boolean }
+        score: { type: number, minimum: 0, maximum: 1, description: A score, not a probability. Not called confidence until calibrated. }
+        mechanism: { type: string, enum: [local-encoder, embedding-threshold, logit-readout, remote, rules] }
+        modelRevision: { type: string }
+        promptHash: { type: string }
+        workspace: { type: string }
+        repoKey: { type: [string, 'null'] }
+        branch: { type: [string, 'null'] }
+        files: { type: array, maxItems: 32, items: { type: string } }
+        writtenAt: { type: string, format: date-time }
+        stale: { type: boolean }
+        staleBy: { type: [string, 'null'], format: uuid }
+    RecallCandidateItem:
+      type: object
+      required: [annotation, text, tier]
+      properties:
+        annotation:
+          type: object
+          required: [id, sessionId, kind, value, createdAt, updatedAt]
+          properties:
+            id: { $ref: '#/components/schemas/Uuid' }
+            sessionId: { $ref: '#/components/schemas/Uuid' }
+            kind: { type: string, enum: [candidate] }
+            value: { $ref: '#/components/schemas/RecallCandidateValue' }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+        text: { type: string, description: Verbatim passage text. Never a rewrite. }
+        tier: { $ref: '#/components/schemas/RecallScopeTier' }
+    RecallEventWrite:
+      type: object
+      required: [machineId, agent, workspace, cueHash, fired, triedTiers, decider, items, injectedTokens, latencyMs]
+      properties:
+        machineId: { $ref: '#/components/schemas/Uuid' }
+        agent: { type: string, minLength: 1, maxLength: 100 }
+        workspace: { type: string, minLength: 1 }
+        branch: { type: [string, 'null'] }
+        cueHash: { type: string, pattern: '^[0-9a-f]{64}$' }
+        fired: { type: boolean }
+        abstain: { type: [string, 'null'], enum: [nothing_relevant, secret_shaped_prompt, budget_exhausted, disabled, error, null] }
+        firedTier: { oneOf: [{ $ref: '#/components/schemas/RecallScopeTier' }, { type: 'null' }] }
+        triedTiers: { type: array, maxItems: 3, items: { $ref: '#/components/schemas/RecallScopeTier' } }
+        requestedScope: { oneOf: [{ $ref: '#/components/schemas/RecallScopeTier' }, { type: 'null' }] }
+        decider:
+          type: object
+          required: [mechanism, modelRevision, promptHash]
+          properties:
+            mechanism: { type: string, maxLength: 100 }
+            modelRevision: { type: string, maxLength: 300 }
+            promptHash: { type: string, maxLength: 100 }
+        items:
+          type: array
+          maxItems: 32
+          items:
+            type: object
+            required: [candidateId, role, score, injected, tokens, tier]
+            properties:
+              candidateId: { $ref: '#/components/schemas/Uuid' }
+              role: { type: string, maxLength: 40 }
+              score: { type: number, minimum: 0, maximum: 1 }
+              injected: { type: boolean }
+              tokens: { type: integer, minimum: 0 }
+              tier: { $ref: '#/components/schemas/RecallScopeTier' }
+        injectedTokens: { type: integer, minimum: 0 }
+        latencyMs: { type: integer, minimum: 0 }
+        cache:
+          type: [object, 'null']
+          description: Prompt-cache usage of the turn, where the agent reports it.
+          properties:
+            readTokens: { type: integer, minimum: 0 }
+            writeTokens: { type: integer, minimum: 0 }
+    RecallEvent:
+      allOf:
+        - { $ref: '#/components/schemas/RecallEventWrite' }
+        - type: object
+          required: [id, feedback, createdAt]
+          properties:
+            id: { $ref: '#/components/schemas/Uuid' }
+            feedback: { type: [string, 'null'], enum: [useful, not_relevant, null] }
+            feedbackCandidateId: { type: [string, 'null'], format: uuid }
+            createdAt: { type: string, format: date-time }
     Team:
       type: object
       required: [id, orgId, name, memberCount]

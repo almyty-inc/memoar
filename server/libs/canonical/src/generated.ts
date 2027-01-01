@@ -64,7 +64,39 @@ export interface Turn {
   ext?: Record<string, unknown>;
 }
 
-export type AnnotationKind = "tag" | "collection" | "pin" | "note" | "summary" | "redaction_mask";
+export type AnnotationKind = "tag" | "collection" | "pin" | "note" | "summary" | "redaction_mask" | "candidate";
+
+export type RecallCandidateRole = "fact" | "decision" | "constraint" | "preference";
+
+export type RecallOutcome = "worked" | "failed" | "abandoned" | "open";
+
+export type RecallScopeTier = "workspace" | "related" | "archive";
+
+export interface RecallSpan {
+  sessionId: Uuid;
+  turnStart: number;
+  turnEnd: number;
+  passageOrdinal?: number;
+  spanHash: string;
+}
+
+export interface RecallCandidateValue {
+  span: RecallSpan;
+  role: RecallCandidateRole;
+  outcome: RecallOutcome;
+  changingFacts: boolean;
+  score: number;
+  mechanism: "local-encoder" | "embedding-threshold" | "logit-readout" | "remote" | "rules";
+  modelRevision: string;
+  promptHash: string;
+  workspace: string;
+  repoKey: string | null;
+  branch: string | null;
+  files: Array<string>;
+  writtenAt: string;
+  stale: boolean;
+  staleBy: Uuid | null;
+}
 
 export type AnnotationAuthorKind = "user" | "api_key" | "agent";
 

@@ -1,5 +1,7 @@
 import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
+import { DataSource } from "typeorm";
+import { candidatePassFromEnv } from "./recall/candidate-pass-from-env.js";
 import type { ArchiveStore, RawArtifactRecord, TenantContext } from "./archive-store.js";
 import { AppModule } from "./app.module.js";
 import { uuidV5 } from "./ids.js";
@@ -77,7 +79,11 @@ export async function runReprocess(): Promise<void> {
   try {
     const store = application.get<ArchiveStore>(ARCHIVE_STORE);
     const objects = application.get<ObjectStorage>(OBJECT_STORAGE);
-    const pipeline = new IngestPipeline(store, objects, new ParserRegistry(), new FormatDetector(), new SecretScanner(), new DefaultPipelineSeedFactory(), embeddingProviderFromEnv());
+    const embeddings = embeddingProviderFromEnv();
+    // The same candidate pass as the worker: judged spans are skipped, so a
+    // reprocess judges only what changed or what a new decider has not seen.
+    const candidates = candidatePassFromEnv(application.get(DataSource, { strict: false }), embeddings);
+    const pipeline = new IngestPipeline(store, objects, new ParserRegistry(), new FormatDetector(), new SecretScanner(), new DefaultPipelineSeedFactory(), embeddings, candidates);
     const context: TenantContext = { tenantId, userId, scopes: ["ingest:write"], authType: "machine", ...(machineId ? { machineId } : {}) };
     if (flag("dry-run")) {
       printDryRun(tenantId, await selectArtifacts(store, context, machineId ?? uuidV5(`${tenantId}:uploads`)));

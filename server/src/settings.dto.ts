@@ -1,5 +1,5 @@
 import { Type } from "class-transformer";
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUrl, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from "class-validator";
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUrl, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from "class-validator";
 import { DISTILLATION_PROVIDERS, type DistillationProviderName } from "./distillation/providers/catalog.js";
 
 export class RedactionSettingsDto {
@@ -53,6 +53,11 @@ export class UpdateSettingsDto {
   @ValidateNested()
   @Type(() => RetentionSettingsDto)
   retention?: RetentionSettingsDto;
+
+  /** Validated field by field in the service, which names every problem it finds. */
+  @IsOptional()
+  @IsObject()
+  recall?: Record<string, unknown>;
 }
 
 export class UpdateDistillationSettingsDto {

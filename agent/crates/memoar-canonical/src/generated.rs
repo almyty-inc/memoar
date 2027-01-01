@@ -104,6 +104,63 @@ pub enum AnnotationKind {
     Note,
     Summary,
     RedactionMask,
+    Candidate,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecallCandidateRole {
+    Fact,
+    Decision,
+    Constraint,
+    Preference,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecallOutcome {
+    Worked,
+    Failed,
+    Abandoned,
+    Open,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecallScopeTier {
+    Workspace,
+    Related,
+    Archive,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecallSpan {
+    pub session_id: Uuid,
+    pub turn_start: u64,
+    pub turn_end: u64,
+    pub passage_ordinal: Option<u64>,
+    pub span_hash: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecallCandidateValue {
+    pub span: RecallSpan,
+    pub role: RecallCandidateRole,
+    pub outcome: RecallOutcome,
+    pub changing_facts: bool,
+    pub score: f64,
+    pub mechanism: String,
+    pub model_revision: String,
+    pub prompt_hash: String,
+    pub workspace: String,
+    pub repo_key: Option<String>,
+    pub branch: Option<String>,
+    pub files: Vec<String>,
+    pub written_at: String,
+    pub stale: bool,
+    pub stale_by: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -3,6 +3,7 @@ import { uuidV7 } from "../../ids.js";
 import type { TenantContext } from "../context.js";
 import type { RetentionStore, SettingsStore } from "../interfaces.js";
 import { DEFAULT_TENANT_SETTINGS, defaultDistillationSettings, type DistillationSettings, type TenantSettingsRecord } from "../records.js";
+import { recallSettingsFrom } from "../../recall/settings.js";
 import { TenantRunner } from "./runner.js";
 
 export class PostgresSettingsStore implements SettingsStore, RetentionStore {
@@ -14,6 +15,7 @@ export class PostgresSettingsStore implements SettingsStore, RetentionStore {
       return {
         redaction: (row?.redaction as TenantSettingsRecord["redaction"] | null | undefined) ?? structuredClone(DEFAULT_TENANT_SETTINGS.redaction),
         retention: (row?.retention as TenantSettingsRecord["retention"] | null | undefined) ?? structuredClone(DEFAULT_TENANT_SETTINGS.retention),
+        recall: recallSettingsFrom(row?.recall),
         updatedAt: row?.settingsUpdatedAt ? row.settingsUpdatedAt.toISOString() : null,
       };
     });
@@ -28,6 +30,7 @@ export class PostgresSettingsStore implements SettingsStore, RetentionStore {
         tenantId: context.tenantId,
         redaction: settings.redaction as unknown as Record<string, unknown>,
         retention: settings.retention as unknown as Record<string, unknown>,
+        recall: settings.recall as unknown as Record<string, unknown>,
         settingsUpdatedAt: settings.updatedAt ? new Date(settings.updatedAt) : new Date(),
       });
     });

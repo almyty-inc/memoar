@@ -1,6 +1,7 @@
 import { BadRequestException, Body, Controller, Get, Inject, Injectable, Put } from "@nestjs/common";
 import type { RedactionSettingsRecord, RetentionSettingsRecord, RetentionStore, SettingsStore, TenantContext, TenantSettingsRecord } from "./archive-store.js";
 import { Tenant } from "./auth.js";
+import { DEFAULT_RECALL_SETTINGS, mergeRecallSettings } from "./recall/settings.js";
 import { UpdateSettingsDto } from "./settings.dto.js";
 import { ARCHIVE_STORE } from "./tokens.js";
 
@@ -19,7 +20,8 @@ export class SettingsService {
   constructor(@Inject(ARCHIVE_STORE) private readonly store: SettingsStore) {}
 
   get(context: TenantContext): Promise<TenantSettingsRecord> {
-    return this.store.getTenantSettings(context);
+    // Older rows and stores predate the recall block: they read as recall off.
+    return this.store.getTenantSettings(context).then((settings) => ({ ...settings, recall: settings.recall ?? structuredClone(DEFAULT_RECALL_SETTINGS) }));
   }
 
   async update(
@@ -50,7 +52,9 @@ export class SettingsService {
     } else {
       delete retention.days;
     }
-    const settings: TenantSettingsRecord = { redaction, retention, updatedAt: new Date().toISOString() };
+    const recall = mergeRecallSettings(current.recall ?? DEFAULT_RECALL_SETTINGS, body.recall);
+    if (recall.problems.length > 0) invalidSettings(recall.problems.join("; "));
+    const settings: TenantSettingsRecord = { redaction, retention, recall: recall.settings, updatedAt: new Date().toISOString() };
     await this.store.saveTenantSettings(context, settings);
     return settings;
   }
