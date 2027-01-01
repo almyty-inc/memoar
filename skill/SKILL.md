@@ -27,6 +27,7 @@ To recall the conventions of a project, also read what was already distilled and
 - `export_project_memory` with the exact `workspace` path renders the facts saved for that workspace as AGENTS.md or CLAUDE.md style markdown, each cited to its session. It includes facts a person saved in the memoar web app, facts saved with `save_note`, and distilled ones.
 - `list_annotations` with a `sessionId` reads the notes, tags and summaries on one session.
 - `list_memory_documents` lists the captured instruction files (CLAUDE.md, AGENTS.md, GEMINI.md, .goosehints) from every machine on the account. Filter with `workspacePath`, `scope` (`global` or `project`) or a `pathPattern` glob. `get_memory_document` with its `documentId` reads one file and its revision history.
+- `sessions_for_commit` with a `commit` id or a `pr` URL finds the sessions that produced that change. Read the linked `turnRange` with `get_excerpt`.
 
 ## After work: save what will matter later
 

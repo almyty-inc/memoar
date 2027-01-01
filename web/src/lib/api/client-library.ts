@@ -1,4 +1,4 @@
-import { MemoryFactsApi } from './client-memory';
+import { CommitLinksApi } from './client-commits';
 import { mapCollection, mapSession } from './mappers';
 import type { ListResponse, WireCollection, WireSessionSummary } from './wire';
 import type {
@@ -11,7 +11,7 @@ import type {
   SessionSummary,
 } from '../types';
 
-export class MemoarApiClient extends MemoryFactsApi {
+export class MemoarApiClient extends CommitLinksApi {
   listMemory(): Promise<{ items: MemoryDocument[] }> {
     return this.request<{ items: MemoryDocument[] }>('/memory');
   }

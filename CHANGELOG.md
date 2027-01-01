@@ -7,6 +7,12 @@ here. The contract has its own version in `contracts/VERSION`. See
 
 ## Unreleased
 
+### Commit linkage
+- `memoar commits` links captured Claude Code and Codex sessions to the git commits they produced, as Agent Trace 0.1.0 records. It also reads Agent Trace notes and checkpoint metadata already in a repository. Git is only read, except for notes in repositories that set `memoar.traceNotes`.
+- `memoar commits --upload` sends the links to an archive that reports `ingest.commitLinks`. Only commit ids, repository-relative paths, line numbers, times and review URLs leave the machine.
+- The session page lists its commits with files, turns and pull requests, and opens other sessions behind the same commit.
+- Search for a commit id or a pull request URL to find the sessions behind it. MCP adds `sessions_for_commit`. New API: `POST /ingest/commit-links`, `GET /sessions/{id}/commits`, `GET /commit-links`.
+
 ## 0.6.1 (2027-01-01)
 
 ### Desktop and sync

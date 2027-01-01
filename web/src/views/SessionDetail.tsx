@@ -11,6 +11,7 @@ import { DeleteSessionModal } from './session-detail/DeleteSessionModal';
 import { PackModal } from './session-detail/PackModal';
 import { isWritable, resumeTargets } from '../lib/resume-targets';
 import { CodingFiles } from './session-detail/CodingFiles';
+import { SessionCommits } from './session-detail/SessionCommits';
 import { SessionFiles } from './session-detail/SessionFiles';
 import { SaveToMemoryModal } from './session-detail/SaveToMemoryModal';
 import { SelectionToMemory } from './session-detail/SelectionToMemory';
@@ -241,6 +242,7 @@ export function SessionDetailView({ userId, detail, collections, machines, onBac
         {onOpenSession ? <SessionRelations session={session} load={loadRelated} onOpen={onOpenSession} /> : null}
         <SessionDetails detail={detail} tags={tags} machineName={machineName} models={stats.models} />
         {userId ? <CodingFiles key={userId + ':' + session.id} userId={userId} detail={detail} archive={memoarApi.privateFiles} /> : null}
+        <SessionCommits sessionId={session.id} archive={memoarApi.commitLinks} onOpen={onOpenSession} />
         <SessionFiles turns={detail.turns} more={detail.nextCursor !== null} />
         {loadFailed && !shareOpen ? (
           <div className="notice notice-error" role="alert">
