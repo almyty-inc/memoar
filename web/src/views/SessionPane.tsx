@@ -21,6 +21,7 @@ export function SessionPane({ userId, detail, collections, machines, focusTurns,
     <SessionDetailView
       // A new span from the address is a new view, so it highlights and scrolls again.
       key={`${detail.session.id}:${focusTurns ? formatTurnSpan(focusTurns) : ''}`}
+      userId={userId}
       focusTurns={focusTurns}
       detail={detail}
       collections={collections}
