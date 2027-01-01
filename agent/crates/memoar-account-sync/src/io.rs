@@ -49,8 +49,13 @@ impl Future for Perform<'_> {
 
 /// Answers an adapter from recorded responses and notes the first request it
 /// has no answer for.
+///
+/// Answers go by position: the n-th request of a run gets the n-th answer. An
+/// adapter may build a request a little differently on every run (Gemini puts
+/// a clock-derived `_reqid` in its URL), but which requests it makes follows
+/// from the answers alone, so position is what identifies one.
 struct Replay<'a> {
-    recorded: &'a [(Request, Result<Response, TransportError>)],
+    recorded: &'a [Result<Response, TransportError>],
     at: usize,
     wanted: Option<Request>,
 }
@@ -58,8 +63,7 @@ struct Replay<'a> {
 impl Transport for Replay<'_> {
     fn send(&mut self, request: &Request) -> Result<Response, TransportError> {
         if self.wanted.is_none()
-            && let Some((asked, answer)) = self.recorded.get(self.at)
-            && asked == request
+            && let Some(answer) = self.recorded.get(self.at)
         {
             self.at += 1;
             return answer.clone();
@@ -136,10 +140,7 @@ impl Io {
             let Some(request) = replay.wanted else {
                 return out;
             };
-            let at = replay.at;
-            recorded.truncate(at);
-            let answer = self.send(request.clone()).await;
-            recorded.push((request, answer));
+            recorded.push(self.send(request).await);
         }
     }
 

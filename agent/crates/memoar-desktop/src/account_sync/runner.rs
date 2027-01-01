@@ -8,7 +8,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 
 use super::engine::{self, Outcome};
 use super::pacing::{Jitter, Limits, SystemClock};

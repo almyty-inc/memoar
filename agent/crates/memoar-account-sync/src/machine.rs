@@ -11,8 +11,10 @@
 //! `send`. [`Io::call`] runs an adapter against the answers it has so far. When
 //! the adapter asks for one more, the call is suspended, the request goes to
 //! the host, and the adapter runs again from the start with the answer
-//! recorded. An adapter call makes one or two requests and is a pure function
-//! of their answers, so this costs at most one extra run of cheap code.
+//! recorded. Which requests an adapter makes follows from the answers it got,
+//! so answers are replayed by position. Most calls make one or two requests;
+//! one that reads n pages (Gemini) runs n + 1 times, cheap next to the
+//! requests themselves, which are paced seconds apart.
 
 use std::future::Future;
 use std::pin::Pin;

@@ -156,3 +156,91 @@ fn an_adapter_is_suspended_at_its_second_request_and_resumed_with_both_answers()
         crate::files::FileStatus::Failed { tries: 1, .. }
     ));
 }
+
+/// An adapter whose requests differ on every run, as Gemini's clock-derived
+/// `_reqid` does, and which reads pages until one says it is the last.
+struct Paging;
+
+static RUNS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+static PAGING: crate::service::ServiceInfo = crate::service::ServiceInfo {
+    id: "paging",
+    name: "Paging",
+    source: "paging-web",
+    file_source: "paging-web-file",
+    home: "https://paging.invalid/",
+    sign_in: "https://paging.invalid/",
+    verified: false,
+};
+
+impl crate::service::Service for Paging {
+    fn info(&self) -> &'static crate::service::ServiceInfo {
+        &PAGING
+    }
+    fn account(
+        &self,
+        _: &mut dyn crate::service::Transport,
+    ) -> Result<crate::service::Account, crate::service::SyncError> {
+        Ok(crate::service::Account::default())
+    }
+    fn list(
+        &self,
+        _: &mut dyn crate::service::Transport,
+        _: &crate::service::Account,
+        _: Option<&str>,
+    ) -> Result<crate::service::Page, crate::service::SyncError> {
+        Ok(crate::service::Page {
+            items: vec![crate::service::Summary {
+                created: None,
+                id: "p".to_owned(),
+                updated: "1".to_owned(),
+                title: None,
+            }],
+            next: None,
+        })
+    }
+    fn fetch(
+        &self,
+        transport: &mut dyn crate::service::Transport,
+        _: &crate::service::Account,
+        _: &crate::service::Summary,
+    ) -> Result<Vec<u8>, crate::service::SyncError> {
+        let run = RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let mut pages = Vec::new();
+        for page in 0.. {
+            let url = format!("https://paging.invalid/page/{page}?reqid={run}");
+            let body =
+                crate::service::checked(transport.send(&crate::service::Request::get(url))?)?.body;
+            pages.push(body.clone());
+            if body == "last" {
+                break;
+            }
+        }
+        Ok(pages.join(",").into_bytes())
+    }
+}
+
+#[test]
+fn answers_replay_by_position_when_an_adapter_builds_its_requests_differently_each_run() {
+    let mut machine = Machine::new(
+        &Paging,
+        connected(),
+        Limits::default(),
+        Jitter::seeded(4),
+        now(),
+    );
+    let mut pages = 0;
+    let stored = loop {
+        match machine.next(now()) {
+            Action::Fetch(request) if request.url.contains("/page/") => {
+                pages += 1;
+                machine.feed(ok(if pages == 3 { "last" } else { "more" }));
+            }
+            Action::Store { bytes, .. } => break bytes,
+            Action::Wait(_) => {}
+            other => panic!("unexpected {other:?}"),
+        }
+    };
+    assert_eq!(pages, 3);
+    assert_eq!(stored, b"more,more,last");
+}
