@@ -1,9 +1,9 @@
 //! `memoar commits` over a synthetic Claude Code transcript and repository.
 
 use super::mock::{configured_paths, spawn_mock_api};
-use crate::commits::upload::wire_link;
 use crate::args::PolicyArgs;
 use crate::capture_policy::policy;
+use crate::commits::upload::wire_link;
 use crate::commits::{CommitsArgs, commits};
 use serde_json::json;
 use std::path::Path;
@@ -149,7 +149,12 @@ fn commits_upload_sends_links_with_their_trace_record_to_a_machine_token() {
         .iter()
         .find(|r| r.path == "/v1/ingest/commit-links")
         .expect("links were sent");
-    assert!(upload.headers.to_ascii_lowercase().contains("bearer machine-token"));
+    assert!(
+        upload
+            .headers
+            .to_ascii_lowercase()
+            .contains("bearer machine-token")
+    );
     let body: serde_json::Value = serde_json::from_slice(&upload.body).unwrap();
     let link = &body["links"][0];
     assert_eq!(link["commitSha"], sha.as_str());
@@ -172,22 +177,43 @@ fn wire_link_keeps_to_the_contract_limits_and_drops_a_record_for_another_commit(
         files: vec![LinkedFile {
             path: "a.rs".into(),
             ranges: vec![
-                LinkedRange { start_line: 0, end_line: 1 },
-                LinkedRange { start_line: 5, end_line: 2 },
-                LinkedRange { start_line: 3, end_line: 4 },
+                LinkedRange {
+                    start_line: 0,
+                    end_line: 1,
+                },
+                LinkedRange {
+                    start_line: 5,
+                    end_line: 2,
+                },
+                LinkedRange {
+                    start_line: 3,
+                    end_line: 4,
+                },
             ],
         }],
-        pull_requests: vec!["javascript:alert(1)".into(), "https://git.example.test/a/b/pull/1".into()],
+        pull_requests: vec![
+            "javascript:alert(1)".into(),
+            "https://git.example.test/a/b/pull/1".into(),
+        ],
         origin: LinkOrigin::Detected,
         trace: None,
     };
     let other = memoar_trace::trace_for(
-        &CommitLink { commit_sha: "f".repeat(40), ..link.clone() },
+        &CommitLink {
+            commit_sha: "f".repeat(40),
+            ..link.clone()
+        },
         None,
     );
     link.trace = other;
     let wire = wire_link(&link);
-    assert_eq!(wire["files"][0]["ranges"], json!([{ "startLine": 3, "endLine": 4 }]));
-    assert_eq!(wire["pullRequests"], json!(["https://git.example.test/a/b/pull/1"]));
+    assert_eq!(
+        wire["files"][0]["ranges"],
+        json!([{ "startLine": 3, "endLine": 4 }])
+    );
+    assert_eq!(
+        wire["pullRequests"],
+        json!(["https://git.example.test/a/b/pull/1"])
+    );
     assert!(wire.get("trace").is_none(), "{wire}");
 }

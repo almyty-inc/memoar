@@ -39,7 +39,8 @@ pub(crate) fn accepts_commit_links(capabilities: &Value) -> bool {
 pub(crate) fn wire_link(link: &CommitLink) -> Value {
     let mut link = link.clone();
     link.files.truncate(MAX_FILES);
-    link.files.retain(|file| !file.path.is_empty() && file.path.len() <= MAX_PATH);
+    link.files
+        .retain(|file| !file.path.is_empty() && file.path.len() <= MAX_PATH);
     for file in &mut link.files {
         file.ranges
             .retain(|r| r.start_line >= 1 && r.end_line >= r.start_line);

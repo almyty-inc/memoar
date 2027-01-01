@@ -285,7 +285,9 @@ pub(crate) fn spawn_mock(
                         .clone()
                         .expect("bundle response configured"),
                 ),
-                ("POST", "/v1/ingest/commit-links") => (200, json!({"accepted": 1, "unresolved": []})),
+                ("POST", "/v1/ingest/commit-links") => {
+                    (200, json!({"accepted": 1, "unresolved": []}))
+                }
                 other => panic!("unexpected mock request: {other:?}"),
             };
             let response = serde_json::to_vec(&response).unwrap();
