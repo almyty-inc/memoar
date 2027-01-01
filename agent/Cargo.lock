@@ -1214,7 +1214,7 @@ dependencies = [
 
 [[package]]
 name = "memoar-cli"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1240,7 +1240,7 @@ dependencies = [
 
 [[package]]
 name = "memoar-connectors"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "serde",
  "tempfile",
@@ -1249,7 +1249,7 @@ dependencies = [
 
 [[package]]
 name = "memoar-daemon"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "chrono",
  "hex",
@@ -1271,7 +1271,7 @@ dependencies = [
 
 [[package]]
 name = "memoar-materializer"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "base64 0.23.1",
  "memoar-canonical",
@@ -1286,7 +1286,7 @@ dependencies = [
 
 [[package]]
 name = "memoar-trace"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "chrono",
  "regex",

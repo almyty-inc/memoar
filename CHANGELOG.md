@@ -5,7 +5,17 @@ the server and the web app. Every production rollout is a tagged version listed
 here. The contract has its own version in `contracts/VERSION`. See
 `docs/releasing.md` for the rules.
 
-## Unreleased
+## 0.7.0 (2027-01-01)
+
+### Search
+- Passages are ranked with BM25, weighted by how rare each term is across the archive, in every language and script. Questions in full sentences no longer lose to filler words.
+- A search hit quotes its best matching passage, not the start of the session. MCP search results are leaner, with short summaries.
+- An optional multilingual cross-encoder reorders the leading hits within a fixed time budget. It is off unless `MEMOAR_RERANKER` is set.
+
+### Recall
+- The ingest worker judges passages as decisions, constraints, known failures and preferences, and marks older candidates superseded by newer ones. Candidates store references to passages, not text.
+- Recall scopes escalate from the workspace to related projects to the whole archive, each with its own stricter threshold and budget share. Sessions without a project start at the archive tier.
+- `GET /recall/candidates`, recall events and feedback are served behind the account's `recall.enabled` setting, which is off by default. `GET /capabilities` reports `recall`.
 
 ### Traceable learnings
 - Every note and summary records the turns it was written from. Existing notes get the span of their turn, block or session on upgrade.
@@ -19,6 +29,10 @@ here. The contract has its own version in `contracts/VERSION`. See
 - `memoar commits --upload` sends the links to an archive that reports `ingest.commitLinks`. Only commit ids, repository-relative paths, line numbers, times and review URLs leave the machine.
 - The session page lists its commits with files, turns and pull requests, and opens other sessions behind the same commit.
 - Search for a commit id or a pull request URL to find the sessions behind it. MCP adds `sessions_for_commit`. New API: `POST /ingest/commit-links`, `GET /sessions/{id}/commits`, `GET /commit-links`.
+
+### Desktop and sync
+- The desktop app lists local and account sources in one place and has simpler archive settings.
+- Source opt-outs also hold back uploads that were already queued.
 
 ## 0.6.1 (2027-01-01)
 
