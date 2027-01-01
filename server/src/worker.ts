@@ -2,6 +2,7 @@ import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
 import { Worker, type Job } from "bullmq";
 import { DataSource } from "typeorm";
+import { candidatePassFromEnv } from "./recall/candidate-pass-from-env.js";
 import { startPassageBackfill } from "./search/passages/backfill-schedule.js";
 import type { ArchiveStore } from "./archive-store.js";
 import { AppModule } from "./app.module.js";
@@ -27,7 +28,9 @@ export async function runWorker(): Promise<void> {
   const store = context.get<ArchiveStore>(ARCHIVE_STORE);
   const objects = context.get<ObjectStorage>(OBJECT_STORAGE);
   const embeddings = embeddingProviderFromEnv();
-  const pipeline = new IngestPipeline(store, objects, new ParserRegistry(), new FormatDetector(), new SecretScanner(), new DefaultPipelineSeedFactory(), embeddings);
+  const dataSource = context.get(DataSource, { strict: false });
+  const candidates = candidatePassFromEnv(dataSource, embeddings);
+  const pipeline = new IngestPipeline(store, objects, new ParserRegistry(), new FormatDetector(), new SecretScanner(), new DefaultPipelineSeedFactory(), embeddings, candidates);
   const conversions = context.get(ConversionService);
   const settler = new ArtifactSettler(store, context.get<JobQueue>(JOB_QUEUE));
   // Conversion is processor work and belongs here rather than in a request:
@@ -80,7 +83,7 @@ export async function runWorker(): Promise<void> {
   };
   await sweep();
   const sweepTimer = setInterval(() => { void sweep(); }, Number(process.env.RETENTION_SWEEP_INTERVAL_MS ?? 3_600_000));
-  const passages = startPassageBackfill(context.get(DataSource, { strict: false }), store, embeddings);
+  const passages = startPassageBackfill(dataSource, store, embeddings);
 
   const shutdown = async (): Promise<void> => {
     passages.stop();

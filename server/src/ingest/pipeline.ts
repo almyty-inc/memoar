@@ -27,6 +27,11 @@ export const SUPERSEDED_DIAGNOSTIC = "superseded: the session already holds a la
 /** Begins the diagnostic on an artifact the parser read and found no conversation in. */
 export const EMPTY_DIAGNOSTIC_PREFIX = "empty: ";
 
+/** The recall candidate pass, as the pipeline calls it. See `CandidatePass`. */
+export interface PipelineCandidatePass {
+  run(context: TenantContext, session: ArchivedSession): Promise<unknown>;
+}
+
 export interface PipelineSeedFactory {
   create(context: TenantContext, artifact: RawArtifactRecord, format: { source: string; version: string }): SessionSeed;
 }
@@ -93,6 +98,7 @@ export class IngestPipeline {
     private readonly scanner = new SecretScanner(),
     private readonly seeds: PipelineSeedFactory = new DefaultPipelineSeedFactory(),
     private readonly embeddings: EmbeddingProvider | null = null,
+    private readonly candidates: PipelineCandidatePass | null = null,
   ) {}
 
   async process(context: TenantContext, sha256: string): Promise<{ status: string; sessionIds: string[] }> {
@@ -259,6 +265,9 @@ export class IngestPipeline {
           }
         }
       }
+      // Recall candidates read the passages the save wrote. Best-effort: a
+      // decider failure never fails the capture, and the next run catches up.
+      await this.candidates?.run(context, session).catch(() => undefined);
       savedSessionIds.push(session.id);
       // Labelled by tool, not by tenant: "how much is Codex capture producing"
       // is a question about the product, and one series per customer is how a
