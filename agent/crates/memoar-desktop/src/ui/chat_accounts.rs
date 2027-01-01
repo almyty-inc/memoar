@@ -9,12 +9,13 @@ use nsh_core::ui::prelude::*;
 
 use super::controls::{button, field, named_button};
 use super::look::look;
-use super::page::page_with;
+use super::page::page;
 use super::style::{BASE, SMALL, below, maybe, note, row, title};
 use crate::account_sync::control::{Accounts, Activity, ServiceView};
 use crate::account_sync::state::Health;
 use crate::account_sync::status;
 use crate::controller::Controller;
+use crate::setup_ctl::Route;
 
 thread_local! {
     static IDS: RefCell<HashMap<String, &'static str>> = RefCell::new(HashMap::new());
@@ -46,10 +47,15 @@ const UNAVAILABLE: &str =
 pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
     let accounts = ctl.accounts;
     let fetched: Rc<dyn Fn()> = Rc::new(move || ctl.capture_if_due());
+    let initial = untracked(|| ctl.route.get());
+    let selected = match initial {
+        Route::AccountDetails(id) => Some(id),
+        _ => None,
+    };
     let selection = Selection {
-        more: signal(None),
+        more: signal(selected),
         confirming: signal(None),
-        adding: signal(false),
+        adding: signal(initial == Route::AddAccount),
         query: signal(String::new()),
         file_query: signal(String::new()),
     };
@@ -63,14 +69,20 @@ pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .justify_between()
-                .child(title("Chat accounts"))
+                .child(dynamic(move || {
+                    if choosing() {
+                        title("Add account")
+                    } else {
+                        title("Chat accounts")
+                    }
+                }))
                 .child(when(
                     move || accounts.views.get().iter().any(active),
                     move || {
                         view().flex_row().child(button(
                             move || {
                                 if selection.adding.get() {
-                                    "Show accounts"
+                                    "Cancel"
                                 } else {
                                     "Add account"
                                 }
@@ -103,12 +115,13 @@ pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
         .child(below(
             16.0,
             dynamic(move || {
-                let mut list = view();
+                let mut list = super::style::group();
                 if choosing() {
-                    return list.into_element();
+                    return view().into_element();
                 }
-                for (index, service) in accounts.views.get().into_iter().filter(active).enumerate()
-                {
+                let mut services = accounts.views.get();
+                services.sort_by_key(|s| Some(s.id) != selected);
+                for (index, service) in services.into_iter().filter(active).enumerate() {
                     if service.activity == Activity::Idle
                         && (service.state.next_slot.is_some()
                             || matches!(
@@ -147,7 +160,7 @@ pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
                 }))
                 .child(dynamic(move || {
                     let query = selection.query.get().trim().to_lowercase();
-                    let mut list = view();
+                    let mut list = super::style::group();
                     let mut first = true;
                     let _ = ctl.now.get();
                     for service in accounts
@@ -172,21 +185,7 @@ pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
                     .child(note(move || notice.clone()))
             })
         }));
-    let footer = view().flex_row().child(button(
-        || "Back".to_owned(),
-        "accounts-back",
-        || false,
-        || true,
-        None,
-        move || {
-            if selection.adding.get() && accounts.views.get().iter().any(active) {
-                selection.adding.set(false);
-            } else {
-                ctl.open(crate::setup_ctl::Route::Home)
-            }
-        },
-    ));
-    page_with(body, footer)
+    page(body)
 }
 
 fn entry(
@@ -245,8 +244,8 @@ fn entry(
     row(first)
         .flex_col()
         .items_start()
-        .gap(px(12.0))
-        .py(px(16.0))
+        .gap(px(9.0))
+        .py(px(12.0))
         .child(about.w_full())
         .child(controls)
 }
@@ -263,7 +262,7 @@ fn actions(
     let idle = service.activity == Activity::Idle;
     let syncing = service.activity == Activity::Importing;
     let available = accounts.available();
-    let mut buttons = view().flex_row().gap(px(8.0));
+    let mut buttons = view().flex_row().items_center().gap(px(7.0));
     if service.activity == Activity::SigningIn {
         return buttons
             .child(named_button(
@@ -325,24 +324,24 @@ fn actions(
         buttons = buttons
             .child(named_button(
                 name,
-                move || label.to_owned(),
-                id_for("sync", id),
-                || false,
-                move || idle && !paused && !waiting && available && accounts.allowed(),
-                None,
-                move || accounts.sync_now(id, fetched.clone(), None),
-            ))
-            .child(named_button(
-                name,
                 move || if paused { "Resume" } else { "Pause" }.to_owned(),
                 id_for("pause", id),
                 || false,
                 move || idle,
                 None,
                 move || accounts.toggle_pause(id),
+            ))
+            .child(named_button(
+                name,
+                move || label.to_owned(),
+                id_for("sync", id),
+                || false,
+                move || idle && !paused && !waiting && available && accounts.allowed(),
+                None,
+                move || accounts.sync_now(id, fetched.clone(), None),
             ));
     }
-    buttons = buttons.child(named_button(
+    let more = named_button(
         name,
         move || {
             if selection.more.get() == Some(id) {
@@ -354,7 +353,7 @@ fn actions(
         },
         id_for("more", id),
         || false,
-        move || idle,
+        || true,
         None,
         move || {
             selection.confirming.set(None);
@@ -363,7 +362,13 @@ fn actions(
                 .more
                 .set((selection.more.get() != Some(id)).then_some(id));
         },
-    ));
+    );
+    let buttons = view()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .child(more)
+        .child(buttons);
     let explanations = when(
         move || selection.more.get() == Some(id) && selection.confirming.get().is_none(),
         move || {
@@ -419,10 +424,14 @@ fn actions(
                     accounts.disconnect(id);
                 },
             );
-            view()
-                .gap(px(8.0))
-                .child(prompt)
-                .child(view().flex_row().gap(px(8.0)).child(cancel).child(remove))
+            view().gap(px(8.0)).child(prompt).child(
+                view()
+                    .flex_row()
+                    .justify_end()
+                    .gap(px(8.0))
+                    .child(cancel)
+                    .child(remove),
+            )
         },
     );
     view()

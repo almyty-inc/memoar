@@ -5,11 +5,14 @@ use nsh_core::ui::prelude::*;
 
 pub(crate) struct Look {
     pub canvas: AdaptiveColor,
+    pub surface: AdaptiveColor,
+    pub button: AdaptiveColor,
     /// Wells: the segmented control, a switch's track when off.
     pub inset: AdaptiveColor,
     pub rule: AdaptiveColor,
     pub text: AdaptiveColor,
     pub text_2: AdaptiveColor,
+    pub link: AdaptiveColor,
     pub primary: AdaptiveColor,
     pub primary_hover: AdaptiveColor,
     pub on_primary: AdaptiveColor,
@@ -19,14 +22,17 @@ pub(crate) struct Look {
 }
 
 const BRAND: Look = Look {
-    canvas: AdaptiveColor::rgb(0xffffff, 0x1e1e20),
-    inset: AdaptiveColor::rgb(0xeff3f8, 0x2d2d30),
+    canvas: AdaptiveColor::rgb(0xf5f5f7, 0x1e1e20),
+    surface: AdaptiveColor::rgb(0xffffff, 0x2a2a2c),
+    button: AdaptiveColor::rgb(0xffffff, 0x47474a),
+    inset: AdaptiveColor::rgb(0xe9e9ec, 0x39393c),
     rule: AdaptiveColor::rgb(0xdedee3, 0x424245),
     text: AdaptiveColor::rgb(0x1d1d1f, 0xedf3fc),
     text_2: AdaptiveColor::rgb(0x606068, 0xb9b9c0),
-    primary: AdaptiveColor::rgb(0x1469ec, 0x7ab5ff),
-    primary_hover: AdaptiveColor::rgb(0x105bd0, 0x96c4ff),
-    on_primary: AdaptiveColor::rgb(0xffffff, 0x0d2440),
+    link: AdaptiveColor::rgb(0x075bbb, 0x7dbaff),
+    primary: AdaptiveColor::rgb(0x096adc, 0x096bd3),
+    primary_hover: AdaptiveColor::rgb(0x0757ba, 0x147deb),
+    on_primary: AdaptiveColor::rgb(0xffffff, 0xffffff),
     danger: AdaptiveColor::rgb(0xb72e35, 0xffb3bc),
     warning: AdaptiveColor::rgb(0x9a5b00, 0xf5c36b),
     ok: AdaptiveColor::rgb(0x276c52, 0x86dbb4),

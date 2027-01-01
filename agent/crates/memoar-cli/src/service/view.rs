@@ -56,14 +56,21 @@ pub(crate) fn background_with(paths: &RuntimePaths, activity: &QueueActivity) ->
         }
     };
     let holder = sync_holder(paths);
+    let desktop = crate::lock::desktop_active(paths);
+    let paused = desktop && crate::lock::desktop_paused(paths);
     let state = capture_state::load(paths);
-    let health = assess(&HealthInputs {
+    let mut health = assess(&HealthInputs {
         now: Utc::now(),
         service: &view,
-        sync_running: holder.is_some(),
+        sync_running: holder.is_some() || (desktop && !paused),
         state: state.as_ref(),
         activity,
     });
+    if paused && holder.is_none() {
+        health.state = "not_running";
+        health.summary = "Background capture is paused in Memoar Desktop.".to_owned();
+        health.hint = Some("Choose Resume in Memoar Desktop.".to_owned());
+    }
     (health, service)
 }
 

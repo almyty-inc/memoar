@@ -4,7 +4,7 @@ use nsh_core::ui::prelude::*;
 
 use super::controls::button;
 use super::look::look;
-use super::style::{BASE, SMALL, row};
+use super::style::{BASE, SMALL, group, row};
 use crate::account_sync::control::{Activity, ServiceView};
 use crate::account_sync::state::Health;
 use crate::account_sync::status;
@@ -16,12 +16,11 @@ fn heading(
     name: &'static str,
     id: &'static str,
     route: Route,
-    filter: Option<View>,
 ) -> impl IntoElement {
-    let action = if route == Route::ChatAccounts {
-        "Manage accounts"
+    let action = if route == Route::AddAccount {
+        "Add account…"
     } else {
-        "Manage sources"
+        "Choose sources…"
     };
     view()
         .flex_row()
@@ -30,22 +29,21 @@ fn heading(
             view().flex_1().child(
                 text(name)
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(px(16.0)),
+                    .text_size(px(13.0)),
             ),
         )
-        .children(filter)
         .child(
             view()
                 .test_id(id)
                 .role(|| AccessibilityRole::Button)
                 .label(move || action.to_owned())
-                .py(px(9.0))
+                .py(px(6.0))
                 .px(px(6.0))
                 .rounded(px(7.0))
                 .focus(super::controls::focused)
                 .hover(|style| style.bg(look().inset))
                 .on_press(move || ctl.open(route))
-                .child(text(action).text_size(px(BASE)).text_color(look().primary)),
+                .child(text(action).text_size(px(BASE)).text_color(look().link)),
         )
 }
 
@@ -74,13 +72,14 @@ fn metric(label: String, uploaded: Option<usize>, total: usize) -> View {
         text(label)
             .text_size(px(BASE))
             .tabular_nums()
-            .font_weight(FontWeight::MEDIUM),
+            .text_color(l.text_2),
     );
     if let Some(n) = uploaded
+        && n < total
         && total > 0
     {
         let fraction = n.min(total) as f32 / total as f32;
-        let fill = if n >= total { l.ok } else { l.primary };
+        let fill = l.primary;
         column = column.child(
             view().h(px(4.0)).rounded(px(2.0)).bg(l.rule).child(
                 view()
@@ -111,7 +110,7 @@ pub(super) fn account_summary(service: &ServiceView, line: String) -> View {
         .gap(px(9.0))
         .child(
             text(service.name)
-                .text_size(px(15.0))
+                .text_size(px(14.0))
                 .font_weight(FontWeight::SEMIBOLD),
         )
         .child(view().flex_1().items_end().children(show_status.then(|| {
@@ -119,7 +118,7 @@ pub(super) fn account_summary(service: &ServiceView, line: String) -> View {
                 .text_size(px(SMALL))
                 .text_color(if attention { l.warning } else { l.text_2 })
         })));
-    let mut panel = view().gap(px(10.0)).child(name);
+    let mut panel = view().gap(px(4.0)).child(name);
     let total = state.known.len();
     let counts = state.file_counts();
     if state.connected && (total > 0 || counts.known > 0) {
@@ -167,13 +166,12 @@ pub(super) fn overview(ctl: Controller) -> impl IntoElement {
         .child(heading(
             ctl,
             "Chat accounts",
-            "chat-accounts",
-            Route::ChatAccounts,
-            None,
+            "manage-accounts",
+            Route::AddAccount,
         ))
         .child(dynamic(move || {
             let now = ctl.now.get();
-            let mut list = view();
+            let mut list = group();
             let mut first = true;
             for service in ctl.accounts.views.get() {
                 let state = &service.state;
@@ -185,16 +183,28 @@ pub(super) fn overview(ctl: Controller) -> impl IntoElement {
                     Activity::Importing => "Importing…".into(),
                     Activity::Updating => "Updating…".into(),
                 };
+                let id = service.id;
+                let label = format!("{} · {line} · Show details", service.name);
                 list = list.child(
                     row(first)
+                        .test_id(&format!("overview-{id}"))
+                        .role(|| AccessibilityRole::Button)
+                        .label(move || label.clone())
+                        .focus(super::controls::focused)
+                        .hover(move |style| style.bg(l.inset))
+                        .on_press(move || {
+                            ctl.open(Route::AccountDetails(id));
+                        })
                         .py(px(10.0))
-                        .child(account_summary(&service, line).flex_1()),
+                        .child(account_summary(&service, line).flex_1())
+                        .child(text("›").text_size(px(18.0)).text_color(l.text_2)),
                 );
                 first = false;
             }
             if first {
                 list = list.child(
-                    text("Connect a chat account to import your history.")
+                    text("Connect an account to sync your chats.")
+                        .py(px(12.0))
                         .text_size(px(SMALL))
                         .text_color(l.text_2),
                 );
@@ -219,7 +229,7 @@ pub(super) fn overview(ctl: Controller) -> impl IntoElement {
                     entries.entry(source.name).or_insert((0, state)).1 = state;
                 }
             }
-            let mut list = view();
+            let mut list = group();
             let mut entries: Vec<_> = entries.into_iter().collect();
             entries.sort_by_key(|(_, (_, state))| match *state {
                 "On" | "Paused" => 0,
@@ -229,6 +239,7 @@ pub(super) fn overview(ctl: Controller) -> impl IntoElement {
             if entries.is_empty() {
                 list = list.child(
                     text("No coding sessions found on this computer.")
+                        .py(px(12.0))
                         .text_size(px(BASE))
                         .text_color(l.text_2),
                 );
@@ -239,12 +250,15 @@ pub(super) fn overview(ctl: Controller) -> impl IntoElement {
                 .count();
             let inactive = entries.len() - active;
             let filter = (active > 0 && inactive > 0).then(|| {
-                view().mr(px(10.0)).child(button(
+                view().mt(px(6.0)).flex_row().child(button(
                     move || {
                         if show_inactive.get() {
-                            "Hide inactive".into()
+                            "Hide inactive agents".into()
                         } else {
-                            format!("Show inactive ({inactive})")
+                            format!(
+                                "Show {inactive} inactive agent{}",
+                                if inactive == 1 { "" } else { "s" }
+                            )
                         }
                     },
                     "toggle-inactive",
@@ -259,7 +273,6 @@ pub(super) fn overview(ctl: Controller) -> impl IntoElement {
                 "Coding agents",
                 "manage-sources",
                 Route::Sources,
-                filter,
             ));
             if active > 0 && !show_inactive.get() {
                 entries.truncate(active);
@@ -269,36 +282,33 @@ pub(super) fn overview(ctl: Controller) -> impl IntoElement {
                     .agent_uploads
                     .as_ref()
                     .map(|m| m.get(&name).copied().unwrap_or_default());
-                let message = if sent.is_none() {
-                    "Upload status unavailable".to_owned()
-                } else {
-                    if matches!(state, "Off" | "History only") {
-                        match sent.unwrap_or_default() {
-                            0 => "No past uploads".to_owned(),
-                            1 => "1 past upload".to_owned(),
-                            n => format!("{n} past uploads"),
-                        }
-                    } else {
-                        progress(total, sent, "session file")
-                    }
+                let message = match sent {
+                    None => "Upload status unavailable".to_owned(),
+                    Some(n) if matches!(state, "Off" | "History only") => match n {
+                        0 => "No past uploads".to_owned(),
+                        1 => "1 past upload".to_owned(),
+                        n => format!("{n} past uploads"),
+                    },
+                    Some(_) => progress(total, sent, "session file"),
                 };
                 list = list.child(
                     row(index == 0)
                         .child(view().flex_1().child(text(name).text_size(px(BASE))))
-                        .child(
-                            text(state)
-                                .text_size(px(SMALL))
-                                .text_color(if state == "On" { l.ok } else { l.text_2 }),
+                        .children(
+                            (state != "On")
+                                .then(|| text(state).text_size(px(SMALL)).text_color(l.text_2)),
                         )
                         .child(
-                            view()
-                                .w(px(184.0))
-                                .items_end()
-                                .child(text(message).text_size(px(BASE)).tabular_nums()),
+                            view().max_w(px(220.0)).items_end().child(
+                                text(message)
+                                    .text_size(px(BASE))
+                                    .text_color(l.text_2)
+                                    .tabular_nums(),
+                            ),
                         ),
                 );
             }
-            section.child(list).into_element()
+            section.child(list).children(filter).into_element()
         }))
 }
 

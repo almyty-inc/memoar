@@ -3,7 +3,7 @@
 
 use memoar_connectors::OperatingSystem;
 use memoar_daemon::{
-    CapturePolicy, CaptureSummary, DaemonError, OfflineQueue, capture_sources_with_policy,
+    CapturePolicy, CaptureSummary, DaemonError, OfflineQueue, capture_with_checkpoints,
 };
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -25,17 +25,19 @@ pub(crate) fn capture_step(
     config: &Config,
     enabled: &HashSet<String>,
     policy: &CapturePolicy,
+    checkpoint: impl FnMut(),
 ) -> Result<Captured, AppError> {
     // First, because it is the one step that frees space: a queue written by
     // an older agent holds a copy of every artifact it took.
     queue.prune_blobs().map_err(map_queue_error)?;
-    match capture_sources_with_policy(
+    match capture_with_checkpoints(
         queue,
         &paths.home,
         OperatingSystem::current(),
         enabled,
         config.redaction,
         policy,
+        checkpoint,
     ) {
         Ok(summary) => Ok(Captured {
             summary,

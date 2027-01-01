@@ -9,9 +9,9 @@ fn body(content: impl IntoElement) -> impl IntoElement {
         view().items_center().child(
             view()
                 .w_full()
-                .max_w(px(760.0))
-                .px(px(24.0))
-                .pt(px(24.0))
+                .max_w(px(720.0))
+                .px(px(20.0))
+                .pt(px(16.0))
                 .pb(px(16.0))
                 .child(content),
         ),
@@ -30,12 +30,7 @@ fn footer(actions: impl IntoElement) -> View {
         .py(px(12.0))
         .border_t(px(look::hair()))
         .border_color(l.rule)
-        .child(view().w_full().max_w(px(760.0)).px(px(24.0)).child(actions))
-}
-
-/// A screen whose actions stay in view while the content scrolls.
-pub(crate) fn page_with(content: impl IntoElement, actions: impl IntoElement) -> View {
-    page(content).child(footer(actions))
+        .child(view().w_full().max_w(px(720.0)).px(px(20.0)).child(actions))
 }
 
 /// Keep submit next to the short form, pin it when advanced fields expand.

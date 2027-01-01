@@ -37,7 +37,7 @@ fn screen_of(ctl: Controller) -> Screen {
     } else {
         match ctl.status.get() {
             None => Screen::Loading,
-            Some(status) if status.signed_in && ctl.route.get() == Route::ChatAccounts => {
+            Some(status) if status.signed_in && ctl.route.get().is_accounts() => {
                 Screen::ChatAccounts
             }
             Some(status) if status.signed_in && ctl.route.get() == Route::Home => Screen::Status,
@@ -47,10 +47,82 @@ fn screen_of(ctl: Controller) -> Screen {
     }
 }
 
+/// Keep the same destinations in reach while inspecting a long list.
+fn navigation(ctl: Controller) -> impl IntoElement {
+    let l = look();
+    let route = move || ctl.route.get();
+    let tabs = view()
+        .flex_row()
+        .flex_1()
+        .max_w(px(362.0))
+        .bg(l.inset)
+        .p(px(3.0))
+        .rounded(px(9.0))
+        .child(controls::segment(
+            "Overview",
+            "overview",
+            move || route() == Route::Home,
+            || true,
+            move || ctl.open(Route::Home),
+        ))
+        .child(controls::segment(
+            "Accounts",
+            "chat-accounts",
+            move || route().is_accounts(),
+            || true,
+            move || ctl.open(Route::ChatAccounts),
+        ))
+        .child(controls::segment(
+            "Settings",
+            "open-settings",
+            move || route() != Route::Home && !route().is_accounts(),
+            || true,
+            move || ctl.open(Route::Menu),
+        ));
+    view()
+        .items_center()
+        .py(px(10.0))
+        .bg(l.surface)
+        .border_b(px(look::hair()))
+        .border_color(l.rule)
+        .child(
+            view()
+                .w_full()
+                .max_w(px(720.0))
+                .px(px(20.0))
+                .items_center()
+                .flex_row()
+                .justify_between()
+                .gap(px(16.0))
+                .child(tabs)
+                .child(controls::button(
+                    || "Open archive ↗".into(),
+                    "open-web-app",
+                    || false,
+                    move || ctl.web_app().is_some(),
+                    None,
+                    move || ctl.open_web_app(),
+                )),
+        )
+}
+
 fn content(ctl: Controller) -> impl IntoElement {
     let screen = computed(move || screen_of(ctl));
+    let signed_in = computed(move || {
+        matches!(
+            screen.get(),
+            Screen::Status | Screen::ChatAccounts | Screen::Settings
+        )
+    });
     view()
         .flex_1()
+        .child(when(
+            move || signed_in.get(),
+            move || {
+                on_key("mod+o", move |_| ctl.open_web_app());
+                navigation(ctl)
+            },
+        ))
         .child(when(
             move || screen.get() == Screen::Fatal,
             move || {

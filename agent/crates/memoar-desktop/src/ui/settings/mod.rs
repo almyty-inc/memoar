@@ -14,7 +14,7 @@ use nsh_core::ui::prelude::*;
 
 use super::controls::button;
 use super::look::{look, motion};
-use super::page::page_with;
+use super::page::page;
 use super::style::{BASE, below, maybe, row, title};
 use crate::controller::Controller;
 use crate::setup_ctl::Route;
@@ -115,11 +115,11 @@ fn entry(
 
 fn menu(ctl: Controller) -> impl IntoElement {
     let confirm = signal(false);
-    let mut list = view();
+    let mut list = super::style::group();
     for (index, page) in PAGES.into_iter().enumerate() {
         list = list.child(entry(ctl, index == 0, page));
     }
-    list = list.child(startup(ctl));
+
     let sign_out = button(
         move || {
             if confirm.get() {
@@ -164,14 +164,17 @@ fn menu(ctl: Controller) -> impl IntoElement {
     );
     let actions = view()
         .flex_row()
+        .justify_end()
         .gap(px(8.0))
-        .child(sign_out)
         .child(cancel)
-        .child(view().flex_1())
-        .child(done(ctl));
-    page_with(
-        view().child(title("Settings")).child(below(16.0, list)),
-        view().gap(px(8.0)).child(warning).child(actions),
+        .child(sign_out);
+    page(
+        view()
+            .child(title("Settings"))
+            .child(below(12.0, list))
+            .child(below(14.0, super::style::group().child(startup(ctl))))
+            .child(below(12.0, warning))
+            .child(below(8.0, actions)),
     )
 }
 
@@ -202,7 +205,7 @@ fn startup(ctl: Controller) -> impl IntoElement {
     update(None);
     let managed =
         move || ctl.status.get().is_some_and(|s| s.cli_service) && enabled.get() == Some(false);
-    row(false)
+    row(true)
         .child(
             view()
                 .flex_1()
@@ -248,17 +251,6 @@ fn startup(ctl: Controller) -> impl IntoElement {
         }))
 }
 
-fn done(ctl: Controller) -> impl IntoElement {
-    button(
-        || "Done".to_owned(),
-        "settings-done",
-        || true,
-        || true,
-        None,
-        move || ctl.route.set(Route::Home),
-    )
-}
-
 /// What the last change did, or why it did not.
 fn said(ctl: Controller) -> impl IntoElement {
     let setup = ctl.setup;
@@ -291,31 +283,28 @@ fn frame(
     body: impl IntoElement,
 ) -> impl IntoElement {
     let content = view()
-        .child(title(heading))
+        .child(heading_row(ctl, heading))
         .child(below(6.0, super::style::note(move || intro.to_owned())))
         .child(said(ctl))
         .child(below(18.0, body));
-    let actions = view()
+    page(content)
+}
+
+fn heading_row(ctl: Controller, heading: &'static str) -> View {
+    let home = ctl.route.get() == Route::Sources && ctl.setup.sources_from_home.get();
+    view()
         .flex_row()
-        .justify_between()
+        .items_center()
+        .gap(px(12.0))
         .child(button(
-            || "Back".to_owned(),
+            move || if home { "‹ Overview" } else { "‹ Settings" }.to_owned(),
             "back",
             || false,
             || true,
             None,
-            move || {
-                ctl.open(
-                    if ctl.route.get() == Route::Sources && ctl.setup.sources_from_home.get() {
-                        Route::Home
-                    } else {
-                        Route::Menu
-                    },
-                )
-            },
+            move || ctl.open(if home { Route::Home } else { Route::Menu }),
         ))
-        .child(done(ctl));
-    page_with(content, actions)
+        .child(title(heading))
 }
 
 /// A line of secondary text that changes.

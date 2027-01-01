@@ -3,22 +3,22 @@ use nsh_core::ui::prelude::*;
 
 use super::controls::button;
 use super::look::{look, motion};
-use super::page::page_with;
+use super::page::page;
 use super::providers;
-use super::style::{BASE, SMALL, below, failure_text, maybe, note, title};
+use super::style::{SMALL, below, failure_text, maybe, note};
 use crate::capture::Status;
 use crate::controller::Controller;
 use crate::schedule::{Mode, caption};
-use crate::setup_ctl::Route;
+use nsh_core::ui::FontWeight;
+
 use crate::words;
 
 const CAPTURE_KEYS: &str = "mod+r";
-const WEB_APP_KEYS: &str = "mod+o";
 
 pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
     let status = move || ctl.status.get().unwrap_or_default();
     on_key(CAPTURE_KEYS, move |_| ctl.sync_all());
-    on_key(WEB_APP_KEYS, move |_| ctl.open_web_app());
+
     let body = view()
         .child(header(ctl, status))
         .child(maybe(16.0, move || {
@@ -45,16 +45,22 @@ pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
         .child(maybe(12.0, move || {
             ctl.notice.get().map(|notice| note(move || notice.clone()))
         }));
-    page_with(body, footer(ctl))
+    page(body)
 }
 
 /// The title and what capture is doing, with the two capture controls.
 fn header(ctl: Controller, status: impl Fn() -> Status + Copy + 'static) -> impl IntoElement {
     let l = look();
-    let tone = move || match ctl.mode() {
-        Mode::Stopped => l.danger,
-        Mode::Paused | Mode::SignedOut => l.warning,
-        Mode::Capturing | Mode::Busy => l.ok,
+    let tone = move || {
+        if status().disk_low.is_some() {
+            l.warning
+        } else {
+            match ctl.mode() {
+                Mode::Stopped => l.danger,
+                Mode::Paused | Mode::SignedOut => l.warning,
+                Mode::Capturing | Mode::Busy => l.ok,
+            }
+        }
     };
     let state = view()
         .flex_row()
@@ -71,14 +77,16 @@ fn header(ctl: Controller, status: impl Fn() -> Status + Copy + 'static) -> impl
         )
         .child(
             text(move || {
-                if ctl.paused.get() && ctl.external_sync() {
+                if status().disk_low.is_some() && !ctl.paused.get() {
+                    "Low disk space".to_owned()
+                } else if ctl.paused.get() && ctl.external_sync() {
                     "App paused · CLI syncing".to_owned()
                 } else if ctl.paused.get() && (ctl.busy.get() || ctl.accounts.importing()) {
                     "Paused · finishing current work".to_owned()
                 } else if ctl.external_sync() {
                     "Syncing via CLI".to_owned()
                 } else if ctl.mode() == Mode::Busy {
-                    "Checking local changes".into()
+                    "Syncing sessions".into()
                 } else if ctl.mode() == Mode::Capturing && ctl.accounts.importing() {
                     "Checking chat accounts".into()
                 } else {
@@ -86,13 +94,27 @@ fn header(ctl: Controller, status: impl Fn() -> Status + Copy + 'static) -> impl
                 }
             })
             .test_id("mode")
-            .text_size(px(BASE))
-            .text_color(l.text_2),
+            .text_size(px(17.0))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(l.text),
         );
     let about = view()
         .flex_1()
-        .child(title("Sync overview"))
-        .child(below(4.0, state))
+        .child(state)
+        .child(maybe(3.0, move || {
+            let current = status();
+            if current.disk_low.is_some() || current.last_error.is_some() || ctl.paused.get() {
+                return None;
+            }
+            current.last_sync_at.map(|at| {
+                text(format!(
+                    "Last check {}",
+                    crate::schedule::ago(&at, ctl.now.get())
+                ))
+                .text_size(px(SMALL))
+                .text_color(l.text_2)
+            })
+        }))
         .child(maybe(4.0, move || {
             status().disk_low.map(|detail| {
                 text(words::disk(Some(&detail)))
@@ -102,7 +124,7 @@ fn header(ctl: Controller, status: impl Fn() -> Status + Copy + 'static) -> impl
         }));
     view()
         .flex_row()
-        .items_start()
+        .items_center()
         .gap(px(12.0))
         .child(about)
         .child(
@@ -118,7 +140,7 @@ fn header(ctl: Controller, status: impl Fn() -> Status + Copy + 'static) -> impl
                         }
                     },
                     "pause",
-                    || false,
+                    move || ctl.paused.get(),
                     move || ctl.mode() != Mode::Stopped,
                     None,
                     move || ctl.toggle_pause(),
@@ -132,9 +154,9 @@ fn header(ctl: Controller, status: impl Fn() -> Status + Copy + 'static) -> impl
                         }
                     },
                     "capture-now",
-                    || true,
+                    || false,
                     move || ctl.can_sync(),
-                    Some(key_label(CAPTURE_KEYS)),
+                    None,
                     move || ctl.sync_all(),
                 )),
         )
@@ -152,27 +174,4 @@ fn queue_notice(status: &Status) -> Option<String> {
         }
     }
     (!parts.is_empty()).then(|| parts.join(" · "))
-}
-/// Leaving the window: settings or the web app.
-fn footer(ctl: Controller) -> impl IntoElement {
-    view()
-        .flex_row()
-        .gap(px(8.0))
-        .child(button(
-            || "Settings".to_owned(),
-            "open-settings",
-            || false,
-            || true,
-            None,
-            move || ctl.open(Route::Menu),
-        ))
-        .child(view().flex_1())
-        .child(button(
-            || "Open web app".to_owned(),
-            "open-web-app",
-            || false,
-            || true,
-            Some(key_label(WEB_APP_KEYS)),
-            move || ctl.open_web_app(),
-        ))
 }

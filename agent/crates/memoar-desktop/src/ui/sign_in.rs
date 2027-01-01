@@ -55,20 +55,33 @@ pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
     let idle = move || !ctl.signing_in.get();
     let l = look();
 
-    let browser = view().mt(px(18.0)).child(button(
-        move || {
-            if ctl.signing_in.get() && browser_wait.get() {
-                "Waiting for the browser".to_owned()
-            } else {
-                "Sign in with browser".to_owned()
-            }
-        },
-        "sign-in-browser",
-        || false,
-        idle,
-        None,
-        with_browser,
-    ));
+    let separator = move || view().flex_1().h(px(super::look::hair())).bg(l.rule);
+    let browser = view()
+        .mt(px(18.0))
+        .gap(px(14.0))
+        .child(button(
+            move || {
+                if ctl.signing_in.get() && browser_wait.get() {
+                    "Waiting for the browser".to_owned()
+                } else {
+                    "Sign in with browser".to_owned()
+                }
+            },
+            "sign-in-browser",
+            || false,
+            idle,
+            None,
+            with_browser,
+        ))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(10.0))
+                .child(separator())
+                .child(note(|| "or".into()))
+                .child(separator()),
+        );
     let options = when(
         move || advanced.get(),
         move || {
@@ -176,7 +189,7 @@ pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
             },
         ))
         .child(when(move||!advanced.get(), move||below(16.0,sign_in())))
-        .child(below(10.0, more))
+        .child(below(12.0, view().items_center().child(more)))
         .child(maybe(12.0, move || {
             ctl.sign_in_error
                 .get()
@@ -197,7 +210,7 @@ pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
 
     let content = view()
         .items_center()
-        .pt(px(12.0))
+        .pt(move || px(if advanced.get() { 8.0 } else { 42.0 }))
         .child(form)
         .child(below(24.0, endorsement()));
     super::page::page_with_optional(

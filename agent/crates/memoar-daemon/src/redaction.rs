@@ -63,64 +63,134 @@ pub(crate) fn redact_bytes(bytes: &[u8], config: RedactionConfig) -> RedactedByt
         // like. See secret_catalogue.rs.
         replacements = mask_secrets(&mut text);
     }
-    let mut apply = |pattern: &str, replacement: &str| {
-        let regex = Regex::new(pattern).expect("static redaction pattern must compile");
-        let matches = regex.find_iter(&text).count() as u32;
-        if matches > 0 {
-            text = regex
-                .replace_all(&text, |captures: &regex::Captures<'_>| {
-                    let matched = captures.get(0).expect("a full match");
-                    let prefix = &text[..matched.start()];
-                    let escapes = prefix.bytes().rev().take_while(|&b| b == b'\\').count();
-                    // In JSON, the n of \n (or u of \u000a) immediately before
-                    // an email is also a legal first letter of an address.
-                    // Consuming it leaves an invalid backslash before '['.
-                    let value = matched.as_str().as_bytes();
-                    let keep = match value {
-                        [b'n' | b'r' | b't' | b'f' | b'b', ..] if escapes % 2 == 1 => 1,
-                        [b'u', a, b, c, d, ..]
-                            if escapes % 2 == 1
-                                && [a, b, c, d].iter().all(|v| v.is_ascii_hexdigit()) =>
-                        {
-                            5
-                        }
-                        _ => 0,
-                    };
-                    format!("{}{replacement}", &matched.as_str()[..keep])
-                })
-                .into_owned();
-            replacements = replacements.saturating_add(matches);
-        }
-    };
     if config.email_addresses {
-        apply(
-            r"\b[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b",
-            "[REDACTED_EMAIL]",
-        );
+        replacements = replacements.saturating_add(mask_emails(&mut text));
     }
     if config.home_paths {
-        // Backslash excluded for the same reason as the secret rules above: a
-        // path inside a JSON-encoded string is followed by `\"`, and eating the
-        // backslash leaves a quote that closes the string. This is why captured
-        // transcripts read `/home/[REDACTED_USER]/obt` and then stopped parsing.
-        apply(r#"/(?:Users|home)/[^/\s\"'\\]+"#, "/home/[REDACTED_USER]");
-        // Claude flattens absolute project paths into directory names.
-        // The delimiter also occurs inside usernames, so mask the full slug.
-        apply(r"-(?:Users|home)-[\w.-]+", "[REDACTED_PROJECT]");
-        apply(
-            r"(?i)%2F(?:Users|home)%2F[\w.-]+",
-            "%2Fhome%2F[REDACTED_USER]",
-        );
-        apply(
-            r#"(?i)[A-Z]:\\Users\\[^\\\s\"']+"#,
-            "C:\\Users\\[REDACTED_USER]",
-        );
+        static RULES: std::sync::LazyLock<[(Regex, &str); 4]> = std::sync::LazyLock::new(|| {
+            [
+                // Backslash excluded for the same reason as the secret rules above: a
+                // path inside a JSON-encoded string is followed by `\"`, and eating the
+                // backslash leaves a quote that closes the string. This is why captured
+                // transcripts read `/home/[REDACTED_USER]/obt` and then stopped parsing.
+                (r#"/(?:Users|home)/[^/\s\"'\\]+"#, "/home/[REDACTED_USER]"),
+                // Claude flattens absolute project paths into directory names.
+                // The delimiter also occurs inside usernames, so mask the full slug.
+                (r"-(?:Users|home)-[\w.-]+", "[REDACTED_PROJECT]"),
+                (
+                    r"(?i)%2F(?:Users|home)%2F[\w.-]+",
+                    "%2Fhome%2F[REDACTED_USER]",
+                ),
+                (
+                    r#"(?i)[A-Z]:\\Users\\[^\\\s\"']+"#,
+                    "C:\\Users\\[REDACTED_USER]",
+                ),
+            ]
+            .map(|(pattern, value)| (Regex::new(pattern).expect("static path pattern"), value))
+        });
+        for (regex, value) in RULES.iter() {
+            if let Some((masked, count)) =
+                mask_runs(&text, regex, value, std::iter::once((0, text.as_str())))
+            {
+                text = masked;
+                replacements = replacements.saturating_add(count);
+            }
+        }
     }
     RedactedBytes {
         bytes: text.into_bytes(),
         replacements,
         scanned: true,
     }
+}
+
+// Only runs containing '@' can match. Keep whole runs, including adjacent
+// Unicode characters, so both word boundaries and greedy matches are
+// identical to a scan over the entire transcript. This avoids running the
+// Unicode regex engine over large embedded images and tool results.
+const EMAIL: &str = r"\b[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b";
+
+fn email_windows(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    let separator = |b: &u8| {
+        b.is_ascii_whitespace()
+            || matches!(
+                *b,
+                b'"' | b',' | b':' | b';' | b'<' | b'>' | b'(' | b')' | b'[' | b']'
+            )
+    };
+    let bytes = text.as_bytes();
+    let mut end = 0;
+    text.match_indices('@').filter_map(move |(at, _)| {
+        if at < end {
+            return None;
+        }
+        let start = bytes[end..at]
+            .iter()
+            .rposition(separator)
+            .map_or(end, |i| end + i + 1);
+        end = bytes[at..]
+            .iter()
+            .position(separator)
+            .map_or(text.len(), |i| at + i);
+        Some((start, &text[start..end]))
+    })
+}
+
+fn mask_emails(text: &mut String) -> u32 {
+    static REGEX: std::sync::LazyLock<Regex> =
+        std::sync::LazyLock::new(|| Regex::new(EMAIL).expect("static email pattern"));
+    if let Some((masked, count)) = mask_runs(text, &REGEX, "[REDACTED_EMAIL]", email_windows(text))
+    {
+        *text = masked;
+        count
+    } else {
+        0
+    }
+}
+
+fn mask_runs<'a>(
+    text: &str,
+    regex: &Regex,
+    marker: &str,
+    windows: impl Iterator<Item = (usize, &'a str)>,
+) -> Option<(String, u32)> {
+    let mut out = String::new();
+    let mut last = 0;
+    let mut count = 0_u32;
+    for (offset, window) in windows {
+        for found in regex.find_iter(window) {
+            let start = offset + found.start();
+            let matched = found.as_str();
+            let prefix = &text[..start];
+            let escapes = prefix.bytes().rev().take_while(|&b| b == b'\\').count();
+            // In JSON, the n of \n (or u of \u000a) immediately before
+            // an email is also a legal first letter of an address.
+            // Consuming it leaves an invalid backslash before '['.
+            let value = matched.as_bytes();
+            let keep = match value {
+                [b'n' | b'r' | b't' | b'f' | b'b', ..] if escapes % 2 == 1 => 1,
+                [b'u', a, b, c, d, ..]
+                    if escapes % 2 == 1 && [a, b, c, d].iter().all(|v| v.is_ascii_hexdigit()) =>
+                {
+                    5
+                }
+                _ => 0,
+            };
+
+            if last == 0 {
+                out.reserve(text.len());
+            }
+            out.push_str(&text[last..start + keep]);
+            out.push_str(marker);
+            last = offset + found.end();
+            count = count.saturating_add(1);
+        }
+    }
+    if last == 0 {
+        return None;
+    }
+    out.push_str(&text[last..]);
+    Some((out, count))
 }
 
 /// Whether a lossy reading of non-UTF-8 bytes trips any enabled pattern.
@@ -189,7 +259,7 @@ pub(crate) fn looks_like_utf16(bytes: &[u8]) -> bool {
 pub(crate) fn mask_secrets(text: &mut String) -> u32 {
     let mut replacements = 0_u32;
     for compiled in COMPILED_CATALOGUE.iter() {
-        let mut output = String::with_capacity(text.len());
+        let mut output = String::new();
         let mut last = 0;
         let mut found = 0_u32;
         for captures in compiled.regex.captures_iter(text) {
@@ -199,6 +269,9 @@ pub(crate) fn mask_secrets(text: &mut String) -> u32 {
             }
             let whole = captures.get(0).expect("group 0 always participates");
             let secret = captures.name("secret").unwrap_or(whole);
+            if found == 0 {
+                output.reserve(text.len());
+            }
             output.push_str(&text[last..secret.start()]);
             output.push_str(compiled.rule.kind.marker());
             output.push_str(&text[secret.end()..whole.end()]);
@@ -212,4 +285,63 @@ pub(crate) fn mask_secrets(text: &mut String) -> u32 {
         }
     }
     replacements
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn email_windows_preserve_matches_and_skip_unrelated_payloads() {
+        let regex = Regex::new(EMAIL).unwrap();
+        let sample = [
+            "élève@example.test",
+            "abc@example.testé",
+            "test+one@example.test",
+            r"\nabc@example.test",
+            r"\u000aabc@example.test",
+            "a@b.co.c@x.eu",
+            "a@b.co!c@d.io",
+            "雪a@b.test",
+            "@@ab@example.test",
+            "e@local",
+            "a.@b.co",
+            "a@b.c",
+            "x@y.test\nsecond@work.example",
+        ];
+        for separator in (0u8..=127).map(char::from).chain(['🚲', 'é', '界']) {
+            let text = sample.join(&separator.to_string());
+            let expected: Vec<_> = regex.find_iter(&text).map(|m| m.range()).collect();
+            let actual: Vec<_> = email_windows(&text)
+                .flat_map(|(base, s)| {
+                    regex
+                        .find_iter(s)
+                        .map(move |m| base + m.start()..base + m.end())
+                })
+                .collect();
+            assert_eq!(actual, expected, "{separator:?}");
+        }
+        let text = format!("雪 \"{}\" name@example.test", "A".repeat(1024 * 1024));
+        assert_eq!(
+            email_windows(&text).map(|(_, s)| s.len()).sum::<usize>(),
+            "name@example.test".len()
+        );
+    }
+
+    #[test]
+    fn large_transcript_email_mask_matches_full_scan() {
+        let payload = "Az0/+".repeat(400_000);
+        let mut text = format!("雪 \"{payload}\" example@example.test, a+b@example.test");
+        let regex = Regex::new(EMAIL).unwrap();
+        let now = std::time::Instant::now();
+        let reference = regex.replace_all(&text, "[REDACTED_EMAIL]").into_owned();
+        let full = now.elapsed();
+        let now = std::time::Instant::now();
+        assert_eq!(mask_emails(&mut text), 2);
+        eprintln!(
+            "email masking, 2 MB: full {full:?}, candidate runs {:?}",
+            now.elapsed()
+        );
+        assert!(text == reference);
+    }
 }

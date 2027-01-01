@@ -200,6 +200,20 @@ pub fn capture_sources_with_policy(
     redaction: RedactionConfig,
     policy: &CapturePolicy,
 ) -> Result<CaptureSummary, DaemonError> {
+    capture_with_checkpoints(queue, home, os, enabled_sources, redaction, policy, || {})
+}
+
+/// Allow a sync to send committed batches while a long scan continues.
+/// Never expose partially prepared rows to the drain's blob cleanup.
+pub fn capture_with_checkpoints(
+    queue: &OfflineQueue,
+    home: &Path,
+    os: OperatingSystem,
+    enabled_sources: &HashSet<String>,
+    redaction: RedactionConfig,
+    policy: &CapturePolicy,
+    mut checkpoint: impl FnMut(),
+) -> Result<CaptureSummary, DaemonError> {
     // Holding rows back is a few small updates, and it is what keeps a full
     // disk's drain from uploading everything an older agent queued. So it
     // runs before the space check, not after it.
@@ -208,6 +222,8 @@ pub fn capture_sources_with_policy(
         policy: queue.apply_policy(policy, &mut resolver)?,
         ..CaptureSummary::default()
     };
+    checkpoint();
+    let mut last = std::time::Instant::now();
     queue.ensure_space(0)?;
     let mut capture = FileCapture {
         queue,
@@ -226,6 +242,15 @@ pub fn capture_sources_with_policy(
             // available to chat imports until the batch is ready to commit.
             let mut rows = Vec::new();
             for path in chunk {
+                if last.elapsed() >= std::time::Duration::from_secs(15) {
+                    if !rows.is_empty() {
+                        queue
+                            .batch(|| rows.iter().try_for_each(|row| queue.insert_prepared(row)))?;
+                        rows.clear();
+                    }
+                    checkpoint();
+                    last = std::time::Instant::now();
+                }
                 match capture.prepare(spec.id, path, &mut rows) {
                     Ok(outcome) => summary.record(outcome),
                     // The file stays on your machine. One of those must

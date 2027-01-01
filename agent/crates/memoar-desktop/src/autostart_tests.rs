@@ -4,14 +4,26 @@ use super::*;
 fn a_bundled_app_is_opened_as_an_app_on_macos() {
     let command = launch_command(Path::new("/Applications/Memoar.app/Contents/MacOS/memoar"));
     if cfg!(target_os = "macos") {
-        assert_eq!(command, ["/usr/bin/open", "-a", "/Applications/Memoar.app"]);
+        assert_eq!(
+            command,
+            [
+                "/usr/bin/open",
+                "-g",
+                "-a",
+                "/Applications/Memoar.app",
+                "--args",
+                "--background"
+            ]
+        );
     } else {
         assert_eq!(command, ["/Applications/Memoar.app/Contents/MacOS/memoar"]);
     }
-    assert_eq!(
-        launch_command(Path::new("/opt/memoar/memoar-desktop")),
-        ["/opt/memoar/memoar-desktop"]
-    );
+    let unbundled = launch_command(Path::new("/opt/memoar/memoar-desktop"));
+    if cfg!(target_os = "macos") {
+        assert_eq!(unbundled, ["/opt/memoar/memoar-desktop", "--background"]);
+    } else {
+        assert_eq!(unbundled, ["/opt/memoar/memoar-desktop"]);
+    }
 }
 
 #[test]

@@ -19,8 +19,8 @@ function start() {
 type App = Awaited<ReturnType<typeof start>>;
 
 async function signedIn(app: App) {
-  await app.waitUntil(() => app.shows("text:Sync overview") || app.shows("text:Sign in to your archive"), SLOW);
-  if (app.shows("text:Sync overview")) {
+  await app.waitUntil(() => app.shows("id:mode") || app.shows("text:Sign in to your archive"), SLOW);
+  if (app.shows("id:mode")) {
     return;
   }
   if (!app.shows("id:endpoint")) {
@@ -35,7 +35,7 @@ async function signedIn(app: App) {
   await app.type("id:email", "person@example.com");
   await app.type("id:password", PASSWORD);
   await app.press("id:sign-in");
-  await app.waitFor("text:Sync overview", SLOW);
+  await app.waitFor("id:mode", SLOW);
 }
 
 // From the status screen to one settings page.
@@ -47,17 +47,17 @@ async function openSettings(app: App, page: string) {
   await app.waitFor("id:back");
 }
 
-test("settings list every page and Done returns", async () => {
+test("settings lists every page and Overview returns", async () => {
   const app = await start();
   await signedIn(app);
   await app.press("id:open-settings");
-  await app.waitFor("id:settings-done");
+  await app.waitFor("id:open-privacy");
   const texts = app.texts();
   for (const page of ["Server", "Connect your agents", "Sources", "Privacy", "Capture rules", "Continue here", "Check setup"]) {
     expect(texts).toContain(page);
   }
-  await app.press("id:settings-done");
-  await app.waitFor("text:Sync overview");
+  await app.press("id:overview");
+  await app.waitFor("id:mode");
 });
 
 test("masking can be changed from the window", async () => {
@@ -132,11 +132,11 @@ test("a source is turned off and on", async () => {
   const app = await start();
   await openSettings(app, "sources");
   await app.waitFor("id:source-claude-code", SLOW);
-  expect(app.texts()).toContain("Found, captured");
+  expect(app.texts()).toContain("1 session file");
   await app.press("id:source-claude-code");
-  await app.waitFor("text:Found, turned off", SLOW);
+  await app.waitFor("text:Sync off", SLOW);
   await app.press("id:source-claude-code");
-  await app.waitFor("text:Found, captured", SLOW);
+  await app.waitFor("text:1 session file", SLOW);
 });
 
 test("capture rules change how far back, what is left out and the reserve", async () => {
@@ -189,7 +189,7 @@ test("signing out at the end leaves the sign-in screen", async () => {
   await app.waitUntil(() => app.enabled("id:sign-out"), SLOW);
   await app.press("id:sign-out");
   await app.press("id:cancel-sign-out");
-  expect(app.shows("id:settings-done")).toBeTruthy();
+  expect(app.shows("id:open-privacy")).toBeTruthy();
   await app.press("id:sign-out");
   await app.press("id:sign-out");
   await app.waitFor("text:Sign in to your archive", SLOW);

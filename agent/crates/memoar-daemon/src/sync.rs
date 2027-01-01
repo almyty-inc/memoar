@@ -32,7 +32,11 @@ pub struct SyncReport {
 }
 
 impl SyncReport {
-    fn absorb(&mut self, pass: &SyncReport) {
+    /// Combine partial drains from the same capture.
+    pub fn absorb(&mut self, pass: &SyncReport) {
+        self.copies.released += pass.copies.released;
+        self.copies.removed += pass.copies.removed;
+        self.copies.removed_bytes += pass.copies.removed_bytes;
         self.considered += pass.considered;
         self.uploaded += pass.uploaded;
         self.duplicates += pass.duplicates;

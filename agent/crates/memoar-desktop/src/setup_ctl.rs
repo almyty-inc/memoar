@@ -27,6 +27,8 @@ const RECEIVE_POLL: Duration = Duration::from_secs(1);
 pub(crate) enum Route {
     Home,
     ChatAccounts,
+    AddAccount,
+    AccountDetails(&'static str),
     Menu,
     Server,
     Agents,
@@ -35,6 +37,15 @@ pub(crate) enum Route {
     Rules,
     Receive,
     Checkup,
+}
+
+impl Route {
+    pub fn is_accounts(self) -> bool {
+        matches!(
+            self,
+            Self::ChatAccounts | Self::AddAccount | Self::AccountDetails(_)
+        )
+    }
 }
 
 /// A page's data: on its way, there, or why it is not.

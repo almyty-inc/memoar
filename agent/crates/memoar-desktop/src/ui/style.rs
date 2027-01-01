@@ -16,12 +16,23 @@ const ROW: f32 = 36.0;
 /// The width of a fact's name.
 const LABEL: f32 = 124.0;
 
-/// A page title: system type, 21pt.
+/// Related rows form one inset list with separators between them.
+pub(crate) fn group() -> View {
+    let l = look();
+    view()
+        .bg(l.surface)
+        .border(px(hair()))
+        .border_color(l.rule)
+        .rounded(px(10.0))
+        .px(px(13.0))
+}
+
+/// A page title.
 pub(crate) fn title(words: &'static str) -> impl IntoElement {
     text(words)
-        .text_size(px(21.0))
-        .line_height(px(27.0))
-        .font_weight(FontWeight::BOLD)
+        .text_size(px(17.0))
+        .line_height(px(23.0))
+        .font_weight(FontWeight::SEMIBOLD)
 }
 
 /// The name of a section, above its list.
@@ -37,8 +48,7 @@ pub(crate) fn section(words: &'static str) -> impl IntoElement {
 pub(crate) fn note(words: impl Fn() -> String + 'static) -> impl IntoElement {
     text(words)
         .text_size(px(BASE))
-        .line_height(px(19.0))
-        .font_weight(FontWeight::MEDIUM)
+        .line_height(px(17.0))
         .text_color(look().text_2)
 }
 

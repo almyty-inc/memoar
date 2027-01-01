@@ -48,7 +48,7 @@ pub use crate::blobs::PruneReport;
 pub use crate::capabilities::IngestCapabilities;
 pub use crate::capture::{
     CaptureSummary, Tally, capture_sources, capture_sources_with_policy,
-    capture_sources_with_redaction,
+    capture_sources_with_redaction, capture_with_checkpoints,
 };
 pub use crate::enqueue::sha256_bytes;
 pub use crate::error::DaemonError;

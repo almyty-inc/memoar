@@ -110,15 +110,7 @@ fn run(args: &SyncArgs, json_mode: bool, paths: &RuntimePaths) -> Result<Command
         ));
     }
     let (policy, origin) = effective_policy(&config, Some(&queue), args.since.as_deref())?;
-    let captured = capture_step(&queue, paths, &config, &enabled, &policy)?;
     let mode = ProgressMode::for_command(json_mode);
-    // A one-off sync reports it as its error at the end. A watch keeps going,
-    // so it says so now.
-    if let Some(refused) = &captured.refused
-        && args.watch
-    {
-        eprintln!("memoar: {}", refused.message);
-    }
     let mut sweep = Sweep {
         queue: &queue,
         config: &config,
@@ -137,7 +129,26 @@ fn run(args: &SyncArgs, json_mode: bool, paths: &RuntimePaths) -> Result<Command
         workers: usize::from(args.workers),
         uploads_per_minute: args.uploads_per_minute,
         progress: mode,
+        delivery: None,
     };
+    let mut delivery = None;
+    let captured = capture_step(
+        &queue,
+        paths,
+        &config,
+        &sweep.enabled,
+        &sweep.policy,
+        || sweep.checkpoint(&mut delivery),
+    )?;
+    sweep.delivery = delivery;
+    // A one-off sync reports it as its error at the end. A watch keeps going,
+    // so it says so now.
+    if let Some(refused) = &captured.refused
+        && args.watch
+    {
+        eprintln!("memoar: {}", refused.message);
+    }
+
     if args.watch {
         return watch(args, &mut sweep, captured.summary);
     }
@@ -177,6 +188,78 @@ pub(crate) struct Sweep<'a> {
     pub(crate) workers: usize,
     pub(crate) uploads_per_minute: u32,
     pub(crate) progress: ProgressMode,
+    delivery: Option<Result<Delivery, AppError>>,
+}
+
+struct Delivery {
+    engine: SyncEngine<memoar_daemon::HttpTransport>,
+    token: String,
+    expires_at: Option<String>,
+    report: memoar_daemon::SyncReport,
+}
+
+impl Sweep<'_> {
+    // Reuse the token and rate limiter for the whole sweep. On failure,
+    // keep scanning offline and return the error at the normal sync boundary.
+    fn checkpoint(&self, delivery: &mut Option<Result<Delivery, AppError>>) {
+        if matches!(delivery, Some(Err(_)))
+            || !self.queue.pending(1).is_ok_and(|rows| !rows.is_empty())
+            || !self
+                .queue
+                .matches_upload_scope(&self.enabled, self.config.redaction)
+                .unwrap_or(false)
+        {
+            return;
+        }
+        let current = delivery.take().unwrap_or_else(|| self.start_delivery());
+        *delivery = Some(current.and_then(|mut d| {
+            self.send_pending(&mut d)?;
+            Ok(d)
+        }));
+    }
+
+    fn start_delivery(&self) -> Result<Delivery, AppError> {
+        let Self {
+            config,
+            credential,
+            paths,
+            ..
+        } = *self;
+        let api = ApiClient::new(&config.endpoint, Some(credential));
+        patch_machine_state(&api, config, paths)
+            .map_err(|error| machine_refusal(&api, &config.machine_id, error))?;
+        let (token, expires_at) = issue_machine_token(&api, &config.machine_id)
+            .map_err(|error| machine_refusal(&api, &config.machine_id, error))?;
+        let engine = SyncEngine::new(capture_transport(
+            config,
+            credential,
+            &token,
+            expires_at.as_deref(),
+        ))
+        .with_workers(self.workers)
+        .with_upload_rate(self.uploads_per_minute)
+        .with_requeue(config.redaction);
+        Ok(Delivery {
+            engine,
+            token,
+            expires_at,
+            report: Default::default(),
+        })
+    }
+
+    fn send_pending(&self, delivery: &mut Delivery) -> Result<(), AppError> {
+        let mut printer = ProgressPrinter::new(self.progress);
+        let pass = delivery.engine.drain_with_progress(
+            self.queue,
+            &self.config.machine_id,
+            &mut |progress| printer.update(progress),
+        );
+        printer.finish();
+        delivery
+            .report
+            .absorb(&pass.map_err(|error| machine_token_refusal(map_sync_error(error)))?);
+        Ok(())
+    }
 }
 
 fn enabled_sources(config: &Config) -> HashSet<String> {
@@ -200,26 +283,19 @@ pub(crate) fn sync_pending(sweep: &mut Sweep, captured: CaptureSummary) -> Resul
         paths,
         ..
     } = *sweep;
+    let early = sweep.delivery.take();
+    let must_send = early.is_none() || !queue.pending(1).map_err(map_queue_error)?.is_empty();
+    let mut delivery = early.unwrap_or_else(|| sweep.start_delivery())?;
+    if must_send {
+        sweep.send_pending(&mut delivery)?;
+    }
+    let Delivery {
+        token,
+        expires_at,
+        report,
+        ..
+    } = delivery;
     let api = ApiClient::new(&config.endpoint, Some(credential));
-    patch_machine_state(&api, config, paths)
-        .map_err(|error| machine_refusal(&api, &config.machine_id, error))?;
-    let (token, expires_at) = issue_machine_token(&api, &config.machine_id)
-        .map_err(|error| machine_refusal(&api, &config.machine_id, error))?;
-    let mut printer = ProgressPrinter::new(sweep.progress);
-    let drained = SyncEngine::new(capture_transport(
-        config,
-        credential,
-        &token,
-        expires_at.as_deref(),
-    ))
-    .with_workers(sweep.workers)
-    .with_upload_rate(sweep.uploads_per_minute)
-    .with_requeue(config.redaction)
-    .drain_with_progress(queue, &config.machine_id, &mut |progress| {
-        printer.update(progress);
-    });
-    printer.finish();
-    let report = drained.map_err(|error| machine_token_refusal(map_sync_error(error)))?;
     // The instruction files the agents on this machine read, for the projects
     // this account already has sessions in, with the redaction the user asked
     // for. They are not transcripts and do not go through the queue: what

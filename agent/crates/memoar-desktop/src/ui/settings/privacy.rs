@@ -36,7 +36,7 @@ fn masks(ctl: Controller) -> impl IntoElement {
         ctl.set_redaction(next);
     };
     view().child(section("Masked before upload")).child(
-        view()
+        super::super::style::group()
             .child(mask(
                 true,
                 "Secrets such as keys and tokens",
@@ -74,6 +74,11 @@ fn mask(
                 .text_size(px(14.0))
                 .font_weight(FontWeight::MEDIUM)
                 .flex_1(),
+        )
+        .child(
+            text(move || if on() { "On" } else { "Off" }.to_owned())
+                .text_size(px(12.0))
+                .text_color(crate::ui::look::look().text_2),
         )
         .child(switch(label, id, on, press))
 }

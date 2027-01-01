@@ -29,7 +29,7 @@ target_dir=${CARGO_TARGET_DIR:-"$desktop_dir/target"}
 suffix=$(exe_suffix)
 stub_address=127.0.0.1:47614
 endpoint="http://$stub_address/v1"
-export MEMOAR_MIN_FREE_BYTES=0
+export MEMOAR_MIN_FREE_BYTES=0 MEMOAR_ACCOUNT_SYNC_WEBVIEW=0
 
 cd "$desktop_dir"
 cargo build --locked --bin memoar-desktop --example stub_archive --example headless
@@ -82,6 +82,11 @@ for screen in sign-in status; do
     run="$scratch/$screen-$appearance"
     mkdir -p "$run/config" "$run/data" "$run/home" "$run/state"
     if [ "$screen" = status ]; then
+      for account in chatgpt claude; do
+        mkdir -p "$run/data/account-sync/$account"
+        printf '{"connected":true,"known":{"c1":"1","c2":"1"},"listingComplete":true,"lastSyncAt":"%s","health":{"kind":"ok"}}\n' \
+          "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$run/data/account-sync/$account/state.json"
+      done
       session="$run/home/.claude/projects/-memoar-desktop-shots"
       mkdir -p "$session"
       printf '{"type":"user","message":{"role":"user","content":"screenshot"}}\n' \

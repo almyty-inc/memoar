@@ -14,6 +14,8 @@ use std::path::PathBuf;
 /// The name every mechanism files the entry under.
 pub const LABEL: &str = "dev.memoar.desktop";
 
+pub(crate) const BACKGROUND: &str = "--background";
+
 /// What starts the app: `open -a` on the bundle when there is one, so macOS
 /// launches it as an app, else the executable.
 #[must_use]
@@ -24,9 +26,13 @@ pub fn launch_command(exe: &Path) -> Vec<String> {
     match bundle {
         Some(bundle) if cfg!(target_os = "macos") => vec![
             "/usr/bin/open".to_owned(),
+            "-g".to_owned(),
             "-a".to_owned(),
             bundle.display().to_string(),
+            "--args".to_owned(),
+            BACKGROUND.to_owned(),
         ],
+        _ if cfg!(target_os = "macos") => vec![exe.display().to_string(), BACKGROUND.to_owned()],
         _ => vec![exe.display().to_string()],
     }
 }

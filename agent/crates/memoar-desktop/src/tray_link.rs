@@ -11,13 +11,15 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use chrono::Utc;
+#[cfg(not(target_os = "macos"))]
 use nsh_core::storage::Storage;
 use nsh_core::ui::prelude::*;
 
 use crate::controller::Controller;
 use crate::tray::{self, Action, Snapshot, Tray, TrayView};
 
-/// Set after the first launch. Later launches start in the tray.
+/// Other platforms keep their existing launch behaviour.
+#[cfg(not(target_os = "macos"))]
 const LAUNCHED_KEY: &str = "memoar.desktop.launched";
 /// How long one wait for a pick lasts, so the waiting thread notices when the
 /// app is gone.
@@ -56,15 +58,24 @@ fn chat_status(
 /// Starts the tray and keeps it current. Without a tray (turned off, or no
 /// platform support) the window is all there is, as before.
 pub(crate) fn attach(ctl: Controller) {
-    let launched_before = Storage::get_item(LAUNCHED_KEY).as_deref() == Some("true");
-    let _ = Storage::set_item(LAUNCHED_KEY, "true".to_owned());
+    // Opening the Mac app by hand should always display its window.
+    #[cfg(target_os = "macos")]
+    let start_hidden = std::env::args_os()
+        .skip(1)
+        .any(|arg| arg == crate::autostart::BACKGROUND);
+    #[cfg(not(target_os = "macos"))]
+    let start_hidden = {
+        let launched_before = Storage::get_item(LAUNCHED_KEY).as_deref() == Some("true");
+        let _ = Storage::set_item(LAUNCHED_KEY, "true".to_owned());
+        launched_before
+    };
     let (actions, picks) = mpsc::channel();
-    let Some(tray) = tray::start(actions, launched_before) else {
+    let Some(tray) = tray::start(actions, start_hidden) else {
         return;
     };
     let tray: Arc<dyn Tray> = Arc::from(tray);
     draw(ctl, tray.clone());
-    if launched_before {
+    if start_hidden {
         reveal_when_signed_out(ctl, tray.clone());
     }
     listen(ctl, tray, picks);

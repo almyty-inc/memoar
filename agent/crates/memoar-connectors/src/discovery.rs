@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 use crate::deny::is_denied;
-use crate::glob::{expand_pattern, path_matches_pattern, pattern_root};
+use crate::glob::{can_descend, expand_pattern, path_matches_pattern, pattern_root};
 use crate::sources::SOURCES;
 use crate::spec::{OperatingSystem, SourceSpec, Stability};
 
@@ -110,7 +110,7 @@ where
     let mut found = Vec::new();
     let mut visited = HashSet::new();
     for root in &roots {
-        collect_files(root, 0, &mut visited, &mut found)?;
+        collect_files(root, 0, &mut visited, &mut found, &candidates)?;
     }
 
     let mut files: Vec<PathBuf> = found
@@ -183,6 +183,7 @@ fn collect_files(
     depth: u8,
     visited: &mut HashSet<PathBuf>,
     files: &mut Vec<PathBuf>,
+    candidates: &[PathBuf],
 ) -> Result<(), DiscoveryError> {
     if !path.exists() {
         return Ok(());
@@ -197,6 +198,7 @@ fn collect_files(
         depth,
         visited,
         files,
+        candidates,
     );
     Ok(())
 }
@@ -214,6 +216,7 @@ fn collect_entry(
     depth: u8,
     visited: &mut HashSet<PathBuf>,
     files: &mut Vec<PathBuf>,
+    candidates: &[PathBuf],
 ) {
     if depth > 12 || kind.is_symlink() {
         return;
@@ -232,7 +235,10 @@ fn collect_entry(
         meant `memoar sync` captured nothing at all, on every source, with a
         message about a path the reader never put there.
     */
-    if !kind.is_dir() || !visited.insert(path.clone()) {
+    if !kind.is_dir()
+        || !candidates.iter().any(|pattern| can_descend(pattern, &path))
+        || !visited.insert(path.clone())
+    {
         return;
     }
     /*
@@ -247,6 +253,6 @@ fn collect_entry(
         let Ok(kind) = entry.file_type() else {
             continue;
         };
-        collect_entry(entry.path(), kind, depth + 1, visited, files);
+        collect_entry(entry.path(), kind, depth + 1, visited, files, candidates);
     }
 }

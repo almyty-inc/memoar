@@ -137,8 +137,35 @@ const DESKTOP: Kind = Kind {
     hint: "Use the running Memoar window.",
 };
 
+const PAUSE: Kind = Kind {
+    stem: "desktop-paused",
+    what: "Memoar Desktop pause",
+    hint: "Resume capture in Memoar Desktop.",
+};
+
 pub struct DesktopLease {
+    pause: std::sync::Mutex<Option<HeldLock>>,
     _held: HeldLock,
+}
+
+impl DesktopLease {
+    /// Let the CLI distinguish a deliberate pause from the idle interval
+    /// between two captures. No stale flag survives an app crash.
+    pub fn set_paused(&self, paths: &RuntimePaths, paused: bool) {
+        let mut current = self
+            .pause
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if paused && current.is_none() {
+            *current = acquire(paths, &PAUSE).ok();
+        } else if !paused {
+            *current = None;
+        }
+    }
+}
+
+pub(crate) fn desktop_paused(paths: &RuntimePaths) -> bool {
+    holder(paths, &PAUSE).is_some()
 }
 
 /// Register the desktop scheduler for this profile.
@@ -146,7 +173,10 @@ pub struct DesktopLease {
 /// # Errors
 /// Returns an error when another window already owns the scheduler.
 pub fn desktop_lease(paths: &RuntimePaths) -> Result<DesktopLease, AppError> {
-    acquire(paths, &DESKTOP).map(|held| DesktopLease { _held: held })
+    acquire(paths, &DESKTOP).map(|held| DesktopLease {
+        _held: held,
+        pause: std::sync::Mutex::default(),
+    })
 }
 
 pub(crate) fn desktop_active(paths: &RuntimePaths) -> bool {

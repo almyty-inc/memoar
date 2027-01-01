@@ -38,6 +38,29 @@ fn http_sync_negotiates_uploads_raw_bytes_and_submits_manifest() {
 }
 
 #[test]
+fn queued_files_go_first_and_new_uploads_share_one_machine_token() {
+    let (endpoint, requests, server) = spawn_mock_api(10, None);
+    let temp = tempfile::tempdir().unwrap();
+    let paths = configured_paths(&temp, &endpoint);
+    let dir = paths.home.join(".claude/projects/-fixture");
+    fs::create_dir_all(&dir).unwrap();
+    let first = dir.join("old.jsonl");
+    fs::write(&first, b"{\"type\":\"user\"}\n").unwrap();
+    let queue = memoar_daemon::OfflineQueue::open(&paths.queue_file()).unwrap();
+    queue.enqueue("claude-code", &first).unwrap();
+    fs::write(dir.join("new.jsonl"), b"{\"type\":\"assistant\"}\n").unwrap();
+    let result = sync(&SyncArgs::default(), true, &paths).unwrap();
+    assert_eq!(result.data["sync"]["uploaded"], 2);
+    assert_eq!(result.data["captured"], 1);
+    server.join().unwrap();
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests[4].body, b"{\"type\":\"user\"}\n");
+    assert_eq!(requests[5].path, "/v1/ingest/manifests");
+    assert_eq!(requests[8].body, b"{\"type\":\"assistant\"}\n");
+    assert_eq!(requests[9].path, "/v1/ingest/manifests");
+}
+
+#[test]
 fn sync_captures_the_memory_files_of_projects_the_archive_knows() {
     // What the agents on this machine are told is part of the archive: a
     // transcript cannot be read for what it was without the instructions it

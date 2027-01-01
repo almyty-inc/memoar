@@ -189,6 +189,13 @@ fn desktop_owns_scheduling_and_an_explicit_backfill_is_never_swallowed() {
     let paths = configured_paths(&temp, "http://127.0.0.1:9/v1");
     assert_eq!(crate::lock::capture_owner(&paths), None);
     let desktop = crate::desktop_lease(&paths).unwrap();
+    let health = || status(&paths).unwrap().data["backgroundCapture"].clone();
+    assert_eq!(health()["state"], "running");
+    desktop.set_paused(&paths, true);
+    assert_eq!(health()["state"], "not_running");
+    assert!(health()["hint"].as_str().unwrap().contains("Resume"));
+    desktop.set_paused(&paths, false);
+    assert_eq!(health()["state"], "running");
     let running = acquire_sync_lock(&paths).unwrap();
     assert_eq!(crate::lock::capture_owner(&paths), Some("desktop"));
     let report = sync(&one_shot(), true, &paths).unwrap();

@@ -112,7 +112,7 @@ test("an archive that is down fails sign-in and says where it looked", async () 
   expect(app.texts()).toContain(
     `Cannot reach the archive at ${DOWN}. Check the address and that the server is running.`,
   );
-  expect(app.shows("text:Sync overview")).toBeFalsy();
+  expect(app.shows("id:mode")).toBeFalsy();
 });
 
 // The detail names the archive that refused, as `memoar login` does.
@@ -126,7 +126,7 @@ test("a wrong password is refused and the archive that refused it is named", asy
 test("signing in captures at once and shows what was uploaded", async () => {
   const app = await start();
   await signIn(app, STUB, "person@example.com", PASSWORD);
-  await app.waitFor("text:Sync overview", SLOW);
+  await app.waitFor("id:mode", SLOW);
   await app.waitFor("text:1 session file uploaded", SLOW);
   const texts = app.texts();
   expect(texts).not.toContain(STUB);
@@ -152,7 +152,7 @@ test("manage sources starts with detected agents and keeps other sources optiona
 
 test("capture now runs again and keeps the totals", async () => {
   const app = await start();
-  await app.waitFor("text:Sync overview", SLOW);
+  await app.waitFor("id:mode", SLOW);
   await app.waitUntil(() => app.enabled("id:capture-now"), SLOW);
   await app.press("id:capture-now");
   await app.waitUntil(() => app.texts().includes("Sync now") && app.texts().includes("1 session file uploaded"), SLOW);
@@ -162,7 +162,7 @@ test("capture now runs again and keeps the totals", async () => {
 
 test("pausing stops the timer and resuming starts it", async () => {
   const app = await start();
-  await app.waitFor("text:Sync overview", SLOW);
+  await app.waitFor("id:mode", SLOW);
   await app.press("id:pause");
   await app.waitFor("text:Sync paused");
   expect(app.texts()).toContain("Resume");
@@ -171,7 +171,7 @@ test("pausing stops the timer and resuming starts it", async () => {
   await app.waitFor("id:sync-chatgpt", SLOW);
   expect(line(app, "Resume from the overview")).toBeTruthy();
   expect(app.enabled("id:sync-chatgpt")).toBeFalsy();
-  await app.press("id:accounts-back");
+  await app.press("id:overview");
   await app.press("id:pause");
   await app.waitFor("text:Pause");
 });
@@ -180,7 +180,7 @@ test("pausing stops the timer and resuming starts it", async () => {
 // synced with three chats and Claude as signed out, and turns the web view
 // off, so nothing here opens a sign-in window or reaches a real service.
 async function chatAccounts(app: Awaited<ReturnType<typeof start>>) {
-  await app.waitFor("text:Sync overview", SLOW);
+  await app.waitFor("id:mode", SLOW);
   await app.press("id:chat-accounts");
   await app.waitFor("text:Chat accounts", SLOW);
 }
@@ -214,7 +214,7 @@ test("chat accounts lists each service and its sync status", async () => {
 
 test("attachment progress and a file search stay separate from chat uploads", async () => {
   const app = await start();
-  await app.waitFor("text:Sync overview", SLOW);
+  await app.waitFor("id:mode", SLOW);
   await app.waitUntil(() => line(app, "1 pending · 1 skipped"), SLOW);
   await chatAccounts(app);
   await app.waitFor("id:more-chatgpt", SLOW);
@@ -240,11 +240,25 @@ for (const [width, height] of [[560, 680], [800, 600], [1200, 800]]) {
     expect(app.shows("id:disconnect-chatgpt")).toBeFalsy();
     await app.type("id:provider-search", "zzzzzz");
     await app.waitFor("text:No matching providers.");
-    await app.press("id:accounts-back");
+    await app.press("id:add-account");
     await app.waitFor("id:more-chatgpt");
     expect(app.shows("id:find-file-chatgpt")).toBeFalsy();
-    await app.press("id:accounts-back");
-    await app.waitFor("id:open-settings");
+    await app.press("id:open-settings");
+    await app.waitFor("id:open-privacy");
+    expect(app.shows("id:more-chatgpt")).toBeFalsy();
+    await app.press("id:overview");
+    await app.waitFor("id:mode");
+    await app.press("id:manage-accounts");
+    await app.waitFor("id:provider-search");
+    await app.press("id:overview");
+    await app.waitFor("id:mode");
+    await app.press("id:overview-chatgpt");
+    await app.waitFor("id:find-file-chatgpt");
+    await app.press("id:overview");
+    await app.waitFor("id:mode");
+    await app.press("id:chat-accounts");
+    await app.waitFor("id:more-chatgpt");
+    expect(app.shows("id:find-file-chatgpt")).toBeFalsy();
   });
 }
 
@@ -281,15 +295,15 @@ test("disconnecting a chat account forgets it and offers to connect again", asyn
   expect(app.shows("id:connect-grok")).toBeFalsy();
   expect(app.texts()).not.toContain("not connected");
   expect(app.texts()).toContain("Connect");
-  await app.press("id:accounts-back");
+  await app.press("id:add-account");
   await app.waitFor("id:more-chatgpt", SLOW);
-  await app.press("id:accounts-back");
-  await app.waitFor("text:Sync overview", SLOW);
+  await app.press("id:overview");
+  await app.waitFor("id:mode", SLOW);
 });
 
 test("signing out returns to sign-in and keeps the address", async () => {
   const app = await start();
-  await app.waitFor("text:Sync overview", SLOW);
+  await app.waitFor("id:mode", SLOW);
   expect(app.shows("id:sign-out")).toBeFalsy();
   await app.press("id:open-settings");
   await app.waitUntil(() => app.enabled("id:sign-out"), SLOW);
@@ -322,7 +336,7 @@ test("an API key signs in as memoar login --token does", async () => {
   await app.waitFor("id:api-key");
   await app.type("id:api-key", "memoar_stub-api-key");
   await app.press("id:sign-in");
-  await app.waitFor("text:Sync overview", SLOW);
+  await app.waitFor("id:mode", SLOW);
   expect(app.shows("id:sign-out")).toBeFalsy();
   await app.press("id:open-settings");
   await app.waitUntil(() => app.enabled("id:sign-out"), SLOW);

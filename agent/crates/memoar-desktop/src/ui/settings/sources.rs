@@ -27,7 +27,7 @@ pub(super) fn page(ctl: Controller) -> impl IntoElement {
             Loaded::Ready(rows) => (rows, false),
         };
         let (found, missing): (Vec<_>, Vec<_>) = rows.into_iter().partition(|s| s.found);
-        let mut list = view();
+        let mut list = crate::ui::style::group();
         let empty = found.is_empty();
         for (index, source) in found.into_iter().enumerate() {
             list = list.child(source_row(ctl, index == 0, source));
@@ -73,7 +73,7 @@ pub(super) fn page(ctl: Controller) -> impl IntoElement {
     frame(
         ctl,
         "Sources",
-        "Choose which agents sync their session logs and databases. Project files and generated documents are excluded.",
+        "Sync session history from these agents. Project files and generated documents stay on this computer.",
         body,
     )
 }
@@ -82,6 +82,21 @@ fn source_row(ctl: Controller, first: bool, source: SourceRow) -> impl IntoEleme
     let l = look();
     let on = source.on;
     let (id, name) = (source.id.clone(), source.name.clone());
+    let detail = if source.found {
+        let count = ctl
+            .status
+            .get()
+            .and_then(|s| s.agents.into_iter().find(|agent| agent.name == source.name))
+            .map_or(0, |agent| agent.sessions);
+        match (on, count) {
+            (false, _) => "Sync off".to_owned(),
+            (true, 0) => "No session files yet".to_owned(),
+            (true, 1) => "1 session file".to_owned(),
+            (true, n) => format!("{n} session files"),
+        }
+    } else {
+        source.words().to_owned()
+    };
     let about = view()
         .flex_1()
         .gap(px(2.0))
@@ -90,11 +105,7 @@ fn source_row(ctl: Controller, first: bool, source: SourceRow) -> impl IntoEleme
                 .text_size(px(14.0))
                 .font_weight(FontWeight::MEDIUM),
         )
-        .child(
-            text(source.words())
-                .text_size(px(SMALL))
-                .text_color(l.text_2),
-        );
+        .child(text(detail).text_size(px(SMALL)).text_color(l.text_2));
     row(first)
         .opacity(if source.found { 1.0_f32 } else { 0.7_f32 })
         .child(about)

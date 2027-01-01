@@ -7,8 +7,8 @@ use nsh_core::{AccessibilityState, Checked};
 use super::look::{look, motion};
 use super::style::{BASE, SMALL, note};
 
-const RADIUS: f32 = 7.0;
-const CONTROL: f32 = 32.0;
+const RADIUS: f32 = 8.0;
+const CONTROL: f32 = 27.0;
 
 /// The ring a focused field or control shows.
 pub(super) fn focused(style: StyleRefinement) -> StyleRefinement {
@@ -44,11 +44,7 @@ pub(crate) fn named_button(
     let l = look();
     let ink = move || if primary() { l.on_primary } else { l.text };
     let fill = move || {
-        if primary() {
-            l.primary
-        } else {
-            AdaptiveColor::TRANSPARENT
-        }
+        if primary() { l.primary } else { l.button }
     };
     let subject = subject.to_owned();
     view()
@@ -56,7 +52,7 @@ pub(crate) fn named_button(
         .flex_row()
         .gap(px(7.0))
         .h(px(CONTROL))
-        .px(px(12.0))
+        .px(px(10.0))
         .rounded(px(RADIUS))
         .items_center()
         .justify_center()
@@ -118,7 +114,7 @@ pub(crate) fn segment(
     view()
         .test_id(id)
         .flex_1()
-        .h(px(CONTROL - 6.0))
+        .h(px(24.0))
         .rounded(px(RADIUS - 2.0))
         .items_center()
         .justify_center()
@@ -131,7 +127,7 @@ pub(crate) fn segment(
         .disabled(move || !enabled())
         .bg(move || {
             if chosen() {
-                l.canvas
+                l.button
             } else {
                 AdaptiveColor::TRANSPARENT
             }
@@ -139,6 +135,7 @@ pub(crate) fn segment(
         .transition_colors()
         .duration(motion())
         .ease_out()
+        .focus(focused)
         .on_press(move || {
             if enabled() {
                 press();
@@ -147,7 +144,7 @@ pub(crate) fn segment(
         .child(
             text(words)
                 .text_size(px(BASE))
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(FontWeight::MEDIUM)
                 .text_color(move || if chosen() { l.text } else { l.text_2 }),
         )
 }
@@ -174,7 +171,7 @@ pub(crate) fn field(
                 .rounded(px(RADIUS))
                 .border(px(1.0))
                 .border_color(l.rule)
-                .bg(l.canvas)
+                .bg(l.surface)
                 .text_color(l.text)
                 .text_size(px(14.0))
                 .transition_colors()
@@ -191,8 +188,7 @@ pub(crate) fn field(
         )
 }
 
-/// An on/off switch with the switch role, its state also said in words
-/// before it.
+/// Expose the state to assistive technology through the switch role.
 pub(crate) fn switch(
     label: impl Into<String>,
     id: &str,
@@ -201,47 +197,37 @@ pub(crate) fn switch(
 ) -> impl IntoElement {
     let l = look();
     let label: String = label.into();
-    let (width, height) = (36.0, 20.0);
+    let (width, height) = (32.0, 19.0);
     let knob = height - 4.0;
-    view()
-        .flex_row()
-        .items_center()
-        .gap(px(10.0))
-        .child(
-            text(move || if on() { "On" } else { "Off" }.to_owned())
-                .text_size(px(SMALL))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(l.text_2),
-        )
-        .child(
-            view()
-                .test_id(id)
-                .role(|| AccessibilityRole::Switch)
-                .label(move || label.clone())
-                .accessibility_state(move || AccessibilityState {
-                    checked: Some(if on() { Checked::True } else { Checked::False }),
-                    ..AccessibilityState::default()
-                })
-                .w(px(width))
-                .h(px(height))
-                .p(px(2.0))
-                .rounded(px(height / 2.0))
-                .bg(move || if on() { l.primary } else { l.rule })
-                .transition_colors()
-                .duration(motion())
-                .ease_out()
-                .focus(focused)
-                .on_press(press)
-                .child(
-                    view()
-                        .w(px(knob))
-                        .h(px(knob))
-                        .rounded(px(knob / 2.0))
-                        .bg(AdaptiveColor::rgb(0xffffff, 0xffffff))
-                        .translate_x(move || px(if on() { width - height } else { 0.0 }))
-                        .transition_transform()
-                        .duration(motion())
-                        .ease_out(),
-                ),
-        )
+    view().flex_row().items_center().gap(px(10.0)).child(
+        view()
+            .test_id(id)
+            .role(|| AccessibilityRole::Switch)
+            .label(move || label.clone())
+            .accessibility_state(move || AccessibilityState {
+                checked: Some(if on() { Checked::True } else { Checked::False }),
+                ..AccessibilityState::default()
+            })
+            .w(px(width))
+            .h(px(height))
+            .p(px(2.0))
+            .rounded(px(height / 2.0))
+            .bg(move || if on() { l.primary } else { l.rule })
+            .transition_colors()
+            .duration(motion())
+            .ease_out()
+            .focus(focused)
+            .on_press(press)
+            .child(
+                view()
+                    .w(px(knob))
+                    .h(px(knob))
+                    .rounded(px(knob / 2.0))
+                    .bg(AdaptiveColor::rgb(0xffffff, 0xffffff))
+                    .translate_x(move || px(if on() { width - height } else { 0.0 }))
+                    .transition_transform()
+                    .duration(motion())
+                    .ease_out(),
+            ),
+    )
 }

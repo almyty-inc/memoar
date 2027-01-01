@@ -30,7 +30,7 @@ const REFRESH: Duration = Duration::from_secs(15);
 struct Engine {
     paths: Paths,
     state: Arc<State>,
-    _lease: Option<Arc<memoar_cli::DesktopLease>>,
+    lease: Option<Arc<memoar_cli::DesktopLease>>,
 }
 
 #[derive(Clone, Copy)]
@@ -40,6 +40,8 @@ pub(crate) struct Controller {
     /// `None` until the first read of this machine's configuration.
     pub status: Signal<Option<Status>>,
     pub busy: Signal<bool>,
+    refresh_revision: Signal<u64>,
+    refreshing: Signal<bool>,
     pub signing_in: Signal<bool>,
     pub sign_in_error: Signal<Option<Failure>>,
     pub paused: Signal<bool>,
@@ -76,7 +78,7 @@ impl Controller {
                     Some(Engine {
                         paths,
                         state,
-                        _lease: lease,
+                        lease,
                     }),
                     None,
                 )
@@ -84,12 +86,19 @@ impl Controller {
             Err(error) => (None, Some(error)),
         };
         let paused = signal(Storage::get_item(PAUSED_KEY).as_deref() == Some("true"));
+        if let Some(engine) = &engine
+            && let Some(lease) = &engine.lease
+        {
+            lease.set_paused(&engine.paths.runtime(), paused.get());
+        }
         let status = signal(None);
         Self {
             owner: nsh_core::ui::Owner::current(),
             engine: stored(engine),
             status,
             busy: signal(false),
+            refresh_revision: signal(0),
+            refreshing: signal(false),
             signing_in: signal(false),
             sign_in_error: signal(None),
             paused,
@@ -159,6 +168,7 @@ impl Controller {
             match blocking(move || work(&engine)).await {
                 Ok(result) => done(result),
                 Err(error) => {
+                    self.refreshing.set(false);
                     self.busy.set(false);
                     self.signing_in.set(false);
                     self.notice
@@ -196,21 +206,48 @@ impl Controller {
             loop {
                 timer(REFRESH).await;
                 self.now.set(Utc::now());
-                self.refresh();
+                if !self.refreshing.get() {
+                    self.refresh();
+                }
             }
         });
     }
 
-    /// Reads the status again. Skipped during a capture, whose own result is
-    /// newer than anything a read started now could return.
+    /// Long syncs still need progress. Only merge counts while a capture
+    /// owns the final status, and discard reads overtaken by a newer one.
     pub(crate) fn refresh(self) {
-        if self.busy.get() || self.signing_in.get() {
+        if self.signing_in.get() {
             return;
         }
+        let busy = self.busy.get();
+        let revision = self.refresh_revision.get().wrapping_add(1);
+        self.refresh_revision.set(revision);
+        self.refreshing.set(true);
         self.background(
             |engine| capture::status(&engine.paths, &engine.state),
             move |status| {
-                if !self.busy.get() {
+                if revision != self.refresh_revision.get() {
+                    return;
+                }
+                self.refreshing.set(false);
+                if busy != self.busy.get() {
+                    return;
+                }
+                if busy {
+                    if let Some(mut current) = self.status.get()
+                        && status.machine_id.is_some()
+                        && current.machine_id == status.machine_id
+                        && status.queued.is_some()
+                    {
+                        current.queued = status.queued;
+                        current.held = status.held;
+                        current.retrying = status.retrying;
+                        current.uploaded_total = status.uploaded_total;
+                        current.agents = status.agents;
+                        current.agent_uploads = status.agent_uploads;
+                        self.status.set(Some(current));
+                    }
+                } else {
                     let takeover = self.external_sync() && !status.external_sync;
                     self.status.set(Some(status));
                     if takeover {
@@ -247,6 +284,9 @@ impl Controller {
         if !self.can_capture() {
             return;
         }
+        self.refreshing.set(false);
+        self.refresh_revision
+            .set(self.refresh_revision.get().wrapping_add(1));
         self.busy.set(true);
         // A successful login destroys the form. A capture started by that
         // form must still report completion, even if the screen changes.
@@ -300,6 +340,9 @@ impl Controller {
 
     /// Signs out, then runs `then` if that worked.
     pub(crate) fn sign_out_then(self, then: impl FnOnce() + 'static) {
+        self.refreshing.set(false);
+        self.refresh_revision
+            .set(self.refresh_revision.get().wrapping_add(1));
         self.background(
             |engine| account::sign_out(&engine.paths, &engine.state),
             move |result| match result {
@@ -318,6 +361,11 @@ impl Controller {
     pub(crate) fn toggle_pause(self) {
         let paused = !self.paused.get();
         self.paused.set(paused);
+        if let Some(engine) = self.engine.get()
+            && let Some(lease) = &engine.lease
+        {
+            lease.set_paused(&engine.paths.runtime(), paused);
+        }
         let _ = Storage::set_item(PAUSED_KEY, paused.to_string());
         if !paused {
             self.capture_if_due();
