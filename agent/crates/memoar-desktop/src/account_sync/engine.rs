@@ -7,11 +7,11 @@ pub use memoar_account_sync::engine::*;
 #[cfg(test)]
 #[allow(unused_imports)]
 use {
-    memoar_account_sync::file_pass,
     super::files::Download,
     super::pacing::{Clock, Jitter, Limits},
     super::service::{Service, ServiceInfo, Summary, SyncError, Transport},
     super::state::{Health, SyncState},
+    memoar_account_sync::file_pass,
 };
 
 #[cfg(test)]
