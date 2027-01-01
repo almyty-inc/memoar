@@ -12,6 +12,7 @@ import { parseToolArguments } from "./arguments.js";
 import {
   GetExcerptDto, GetMemoryDto, GetSessionDto, ListCollectionsDto, SaveNoteDto, SearchSessionsDto,
 } from "./core-tools.dto.js";
+import { searchPage } from "./search-page.js";
 import { pageSize, toolNames, type McpToolGroup } from "./tool-group.js";
 
 const DEFAULT_COLLECTION_LIMIT = 50;
@@ -20,7 +21,7 @@ const DEFAULT_SEARCH_LIMIT = 10;
 export const CORE_TOOLS: readonly Tool[] = [
   {
     name: "search_sessions",
-    description: `Start here. Search summaries across the archive, optionally narrowed by agent, workspace or date. Results are fields-minimal and cheaper than reading a session. Ranked, not paged: it returns at most limit matches (default ${DEFAULT_SEARCH_LIMIT}, maximum 50) and there is no cursor, so when truncated is true there are matches you have not seen — narrow with the filters or raise limit.`,
+    description: `Start here. Searches every passage of every archived session, in any language, optionally narrowed by agent, workspace or date. Each result is ranked by its best-matching passage and quotes it as highlight. Summaries are cut to one line. Ask with the specific words the answer would contain (names, identifiers, error text) rather than a full sentence, and for an archive in several languages also search with the key words translated. Ranked, not paged: it returns at most limit matches (default ${DEFAULT_SEARCH_LIMIT}, maximum 50) and there is no cursor, so when truncated is true there are matches you have not seen — narrow with the filters or raise limit.`,
     inputSchema: {
       type: "object",
       required: ["query"],
@@ -262,24 +263,3 @@ function lastKeptIndex(pieces: readonly string[], kept: number): number {
   return last;
 }
 
-/**
- * The search body, with its truncation stated instead of denied.
- *
- * `searchResponseBody` sends `nextCursor: null` because `/search` ranks and
- * does not page — but on this surface `nextCursor: null` is a sentence, and
- * every other tool here uses it to mean "that was the last of them".
- * `list_sessions` and `get_session` both do. So a model asking
- * `search_sessions` a bare question got ten rows out of four hundred matches
- * and, beside them, an assertion that there were no more: the one shape this
- * tool must never produce, because nothing downstream can notice it is wrong.
- *
- * There is no cursor to offer, so none is claimed. What can be said honestly is
- * how many were asked for and whether the answer filled that bound — a full
- * page means the ranking was cut, and the model is told to narrow or ask for
- * more rather than to conclude it has seen the archive.
- */
-function searchPage(body: Record<string, unknown>, limit: number): Record<string, unknown> {
-  const rest = Object.fromEntries(Object.entries(body).filter(([key]) => key !== "nextCursor"));
-  const items = Array.isArray(body.items) ? body.items : [];
-  return { ...rest, limit, returned: items.length, truncated: items.length >= limit };
-}
