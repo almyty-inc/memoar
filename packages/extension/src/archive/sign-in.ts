@@ -21,6 +21,13 @@ export interface Account {
   machineId: string;
   machineName: string;
   email: string | null;
+  /** The account on that archive: its user id, else the machine it registered. */
+  owner: string;
+}
+
+/** What the extension keeps per account: the archive and the account on it. */
+export function bindingOf(account: Pick<Account, "endpoint" | "owner">): string {
+  return `${account.endpoint}#${account.owner}`;
 }
 
 export interface SignInHost {
@@ -120,11 +127,13 @@ export async function signIn(endpoint: string, machineName: string, installation
   });
   if (typeof key.secret !== "string" || key.secret === "") throw new SignInError("the API key response did not include a secret");
   let email: string | null = null;
+  let owner = machine.id;
   try {
-    const me = await api.json<{ email?: unknown }>("GET", "/auth/me", session);
+    const me = await api.json<{ id?: unknown; email?: unknown }>("GET", "/auth/me", session);
     email = typeof me.email === "string" ? me.email : null;
+    if (typeof me.id === "string" && me.id !== "") owner = me.id;
   } catch {
-    // Only a label in the popup.
+    // The machine stands for the account: it belongs to exactly one.
   }
   return {
     endpoint,
@@ -133,6 +142,7 @@ export async function signIn(endpoint: string, machineName: string, installation
     machineId: machine.id,
     machineName,
     email,
+    owner,
   };
 }
 

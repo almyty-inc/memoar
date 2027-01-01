@@ -4,7 +4,7 @@
  * keeps its key in its own credentials file, and is never logged.
  */
 import type { Account } from "../archive/sign-in.js";
-import type { RedactionConfig } from "../mask/redact.js";
+import type { Masks as RedactionConfig } from "../core.js";
 import type { Kv } from "./kv.js";
 
 const ACCOUNT = "account";

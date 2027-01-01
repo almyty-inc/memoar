@@ -6,8 +6,8 @@
 import { normalizeEndpoint } from "./archive/endpoint.js";
 import { signIn, signOut, type SignInHost } from "./archive/sign-in.js";
 import type { Controller } from "./controller.js";
-import type { RedactionConfig } from "./mask/redact.js";
-import type { Status } from "./status.js";
+import type { Masks as RedactionConfig } from "./core.js";
+import { status as statusOf, type Status } from "./status.js";
 
 export type Message =
   | { type: "status" }
@@ -42,7 +42,7 @@ export async function runSignIn(controller: Controller, rawEndpoint: string, hos
       ...host.signIn,
       progress: (userCode, verificationUri) => settings.setSignIn({ endpoint, userCode, verificationUri, error: null }),
     });
-    await settings.setAccount(account);
+    await controller.setAccount(account);
     await settings.setSignIn(null);
   } catch (error) {
     await settings.setSignIn({ endpoint, userCode: null, verificationUri: null, error: error instanceof Error ? error.message : String(error) });
@@ -62,8 +62,10 @@ export async function handle(raw: unknown, controller: Controller, host: Backgro
         void runSignIn(controller, message.endpoint, host);
         break;
       case "signOut": {
+        // Stops what runs for this account. Its queue stays bound to it and is
+        // never uploaded for anyone else.
         const account = await controller.settings.account();
-        await controller.settings.setAccount(null);
+        await controller.setAccount(null);
         if (account) await signOut(account, host.signIn.fetcher).catch(() => undefined);
         break;
       }
@@ -83,8 +85,8 @@ export async function handle(raw: unknown, controller: Controller, host: Backgro
         await controller.settings.setMasks(message.masks);
         break;
     }
-    return { ok: true, status: await controller.status() };
+    return { ok: true, status: await statusOf(controller, host.signIn.now()) };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : String(error), status: await controller.status() };
+    return { ok: false, error: error instanceof Error ? error.message : String(error), status: await statusOf(controller, host.signIn.now()) };
   }
 }

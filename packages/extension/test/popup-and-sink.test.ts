@@ -1,127 +1,123 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { chatgpt } from "../src/services/chatgpt.js";
-import { claude } from "../src/services/claude.js";
-import { serviceStatus, statusLine, type Status } from "../src/status.js";
+import { serviceForUrl, serviceById } from "../src/services.js";
 import { MemoryKv } from "../src/store/kv.js";
 import { fromBase64, Outbox } from "../src/store/outbox.js";
-import { StateStore } from "../src/store/state-store.js";
-import { inventoryChanges } from "../src/sync/changes.js";
-import { downloadFiles, MAX_FILE_BYTES, registerFiles } from "../src/sync/file-pass.js";
+import { StateStore, viewOf } from "../src/store/state-store.js";
+import { serviceStatus, statusLine, type Status } from "../src/status.js";
 import { OutboxSink } from "../src/sync/outbox-sink.js";
-import { DEFAULT_LIMITS } from "../src/sync/pacing.js";
-import { emptyState } from "../src/sync/state.js";
-import { escape, render } from "../src/ui/view.js";
-import { FakeTransport, MemorySink, ok, status } from "./fakes.js";
+import { escape, patch, render } from "../src/ui/view.js";
 
 const now = Date.UTC(2027, 0, 1, 12);
+const at = (ms: number) => new Date(ms).toISOString();
 
 describe("the status line", () => {
+  const view = (state: object) => viewOf(JSON.stringify({ connected: true, ...state }));
+
   it("says where each service stands, in the desktop app's words", () => {
-    const on = { ...emptyState(), connected: true };
-    expect(statusLine(emptyState(), now)).toBe("Off");
-    expect(statusLine({ ...on, paused: true }, now)).toBe("Paused");
-    expect(statusLine({ ...on, health: { kind: "needsSignIn" } }, now)).toBe("Needs sign-in");
-    expect(statusLine({ ...on, health: { kind: "throttled", until: now + 1 } }, now)).toMatch(/slow down/u);
-    expect(statusLine({ ...on, health: { kind: "throttled", until: now } }, now)).toBe("Waiting for the next pass");
-    expect(statusLine({ ...on, health: { kind: "capped" } }, now)).toMatch(/allowance/u);
-    expect(statusLine({ ...on, health: { kind: "failed", message: "boom" } }, now)).toBe("boom");
-    expect(statusLine(on, now)).toBe("Waiting for the first pass");
-    expect(statusLine({ ...on, lastSyncAt: now, backfilled: true }, now)).toMatch(/^Up to date/u);
-    expect(statusLine({ ...on, lastSyncAt: now }, now)).toMatch(/^Importing history/u);
+    expect(statusLine(viewOf(""), now)).toBe("Off");
+    expect(statusLine(view({ paused: true }), now)).toBe("Paused");
+    expect(statusLine(view({ health: { kind: "needsSignIn" } }), now)).toBe("Needs sign-in");
+    expect(statusLine(view({ health: { kind: "throttled", until: at(now + 1) } }), now)).toMatch(/slow down/u);
+    expect(statusLine(view({ health: { kind: "throttled", until: at(now) } }), now)).toBe("Waiting for the next pass");
+    expect(statusLine(view({ health: { kind: "capped" } }), now)).toMatch(/allowance/u);
+    expect(statusLine(view({ health: { kind: "failed", message: "boom" } }), now)).toBe("boom");
+    expect(statusLine(view({}), now)).toBe("Waiting for the first pass");
+    expect(statusLine(view({ lastSyncAt: at(now), listingComplete: true }), now)).toMatch(/^Up to date/u);
+    expect(statusLine(view({ lastSyncAt: at(now) }), now)).toMatch(/^Importing history/u);
   });
 
-  it("counts files and uploads waiting per service", () => {
-    const state = { ...emptyState(), connected: true };
-    state.files.set("a", { file: { id: "a", conversation: "c" }, status: { kind: "fetched" } });
-    state.files.set("b", { file: { id: "b", conversation: "c" }, status: { kind: "pending" } });
-    const line = serviceStatus(chatgpt, state, new Map([["chatgpt-web", { waiting: 2 }], ["chatgpt-web-file", { waiting: 1 }]]), now);
-    expect(line).toMatchObject({ files: { known: 2, fetched: 1 }, waiting: 3, verified: true });
+  it("reads the engine's state: conversations, files and switches", async () => {
+    const state = { connected: true, known: { a: "1", b: "2" }, files: { f: { id: "f", conversation: "a", status: { kind: "fetched" } }, g: { id: "g", conversation: "a", status: { kind: "pending" } } } };
+    const line = serviceStatus(serviceById("chatgpt")!, viewOf(JSON.stringify(state)), 3, now);
+    expect(line).toMatchObject({ conversations: 2, files: { known: 2, fetched: 1 }, waiting: 3, verified: true, origin: "https://chatgpt.com" });
+    expect(viewOf("[]").connected).toBe(false);
+    const states = new StateStore(new MemoryKv());
+    await states.save("claude", JSON.stringify({ connected: true, health: { kind: "needsSignIn" }, known: { x: "1" } }));
+    await states.update("claude", { paused: true, clearSignIn: true });
+    expect(JSON.parse(await states.load("claude"))).toEqual({ connected: true, paused: true, health: { kind: "ok" }, known: { x: "1" } });
+    await states.reset("claude");
+    expect(await states.load("claude")).toBe("");
+  });
+
+  it("tells which conversation a page shows", () => {
+    expect(serviceForUrl("https://chatgpt.com/c/6751a2b0-0c1d-4e5f")?.conversation).toBe("6751a2b0-0c1d-4e5f");
+    expect(serviceForUrl("https://chatgpt.com/g/g-abc/c/6751a2b0-0c1d")?.conversation).toBe("6751a2b0-0c1d");
+    expect(serviceForUrl("https://claude.ai/chat/0f0e0d0c-0b0a-4908-8706-050403020100")?.conversation).toBe("0f0e0d0c-0b0a-4908-8706-050403020100");
+    expect(serviceForUrl("https://claude.ai/new")?.conversation).toBeNull();
+    expect(serviceForUrl("https://example.test/c/1")).toBeNull();
+    expect(serviceForUrl("not a url")).toBeNull();
   });
 });
 
 describe("the popup view", () => {
-  const base: Status = { account: null, signIn: null, masks: { secrets: true, emailAddresses: false, homePaths: false }, masksFromDesktop: false, services: [] };
-  const line = serviceStatus(claude, { ...emptyState(), connected: true, health: { kind: "needsSignIn" } }, new Map(), now);
+  const signedOut: Status = { account: null, signIn: null, masks: { secrets: true, emailAddresses: false, homePaths: false }, services: [] };
 
   it("escapes everything from outside", () => {
     expect(escape(`<a href="x">'&`)).toBe("&#60;a href=&#34;x&#34;&#62;&#39;&#38;");
-    const html = render({ ...base, signIn: { endpoint: "e", userCode: "BCDF-GHJK", verificationUri: "u", error: "<b>no</b>" } });
+    const html = render({ ...signedOut, signIn: { endpoint: "e", userCode: "BCDF-GHJK", verificationUri: "u", error: "<b>no</b>" } }, "<i>bad</i>");
     expect(html).toContain("BCDF-GHJK");
-    expect(html).toContain("&#60;b&#62;no");
     expect(html).not.toContain("<b>no</b>");
+    expect(html).not.toContain("<i>bad</i>");
   });
 
-  it("offers sign-in, switches, and the masks", () => {
-    const signedOut = render({ ...base, services: [serviceStatus(chatgpt, emptyState(), new Map(), now)] });
-    expect(signedOut).toContain('data-action="signIn"');
-    expect(signedOut).toMatch(/data-action="connect"[^>]*disabled/u);
-    const signedIn = render({ ...base, account: { endpoint: "https://m.test/v1", email: null, machineName: "n" }, masksFromDesktop: true, services: [line, { ...line, verified: false, paused: true }] });
-    expect(signedIn).toContain('data-action="signOut"');
-    expect(signedIn).toContain("Sign in to Claude");
-    expect(signedIn).toContain("Resume");
-    expect(signedIn).toContain("unverified");
-    expect(signedIn).toContain("Set in the memoar desktop app");
+  it("keeps a half-typed self-hosted address, its choice and its focus across refreshes", () => {
+    document.body.innerHTML = '<main id="app"></main>';
+    const root = document.getElementById("app")!;
+    patch(root, signedOut);
+    const field = root.querySelector<HTMLInputElement>('input[name="endpoint"]')!;
+    root.querySelector<HTMLInputElement>('input[value="self"]')!.checked = true;
+    field.value = "https://memoar.exa";
+    field.focus();
+    const chatgpt = serviceStatus(serviceById("chatgpt")!, viewOf(""), 0, now);
+    patch(root, { ...signedOut, services: [chatgpt] });
+    patch(root, { ...signedOut, services: [{ ...chatgpt, line: "changed" }] });
+    expect(root.querySelector('input[name="endpoint"]')).toBe(field);
+    expect(field.value).toBe("https://memoar.exa");
+    patch(root, { ...signedOut, signIn: { endpoint: "e", userCode: "BCDF-GHJK", verificationUri: "u", error: null } });
+    const replaced = root.querySelector<HTMLInputElement>('input[name="endpoint"]')!;
+    expect(replaced).not.toBe(field);
+    expect(replaced.value).toBe("https://memoar.exa");
+    expect(root.querySelector<HTMLInputElement>('input[value="self"]')!.checked).toBe(true);
+    expect(document.activeElement).toBe(replaced);
+    expect(root.querySelectorAll("section")).toHaveLength(4);
+  });
+
+  it("offers switches, sign-in to a service, and sign-out", () => {
+    const line = serviceStatus(serviceById("claude")!, viewOf(JSON.stringify({ connected: true, health: { kind: "needsSignIn" } })), 0, now);
+    const html = render({ ...signedOut, account: { endpoint: "https://m.test/v1", email: null, machineName: "n" }, services: [line, { ...line, verified: false, paused: true }] });
+    expect(html).toContain('data-action="signOut"');
+    expect(html).toContain("Sign in to Claude");
+    expect(html).toContain("Resume");
+    expect(html).toContain("unverified");
+    expect(render({ ...signedOut, services: [serviceStatus(serviceById("chatgpt")!, viewOf(""), 0, now)] })).toMatch(/data-action="connect"[^>]*disabled/u);
   });
 });
 
 describe("the outbox sink", () => {
-  it("masks text files only, and keeps a file's type and name", async () => {
-    const kv = new MemoryKv();
-    const outbox = new Outbox(kv);
-    const sink = new OutboxSink("chatgpt", outbox, new StateStore(kv), { secrets: false, emailAddresses: true, homePaths: false }, () => now);
+  it("masks conversations and text files with the engine's rules, and keeps a file's type and name", async () => {
+    const outbox = new Outbox(new MemoryKv());
+    const sink = new OutboxSink(serviceById("chatgpt")!, outbox, { secrets: false, emailAddresses: true, homePaths: false }, () => now);
     const text = new TextEncoder().encode("mail gina@example.test");
-    await sink.storeFile(chatgpt.info, { file: { id: "file-1", conversation: "c", name: "notes.txt" }, bytes: text, contentType: "text/plain" });
-    await sink.storeFile(chatgpt.info, { file: { id: "file-2", conversation: "c" }, bytes: text, contentType: null });
-    const [first, second] = await outbox.all();
-    expect(first).toMatchObject({ source: "chatgpt-web-file", sourcePath: "memoar-extension/account-sync/chatgpt/files/file-1", contentType: "text/plain", fileName: "notes.txt", modifiedAt: "2027-01-01T12:00:00.000Z" });
+    await sink.store({ id: "c/1", updated: "1" }, text);
+    await sink.storeFile({ id: "file-1", conversation: "c", name: "notes.txt" }, text, "text/plain");
+    await sink.storeFile({ id: "file-2", conversation: "c" }, text, null);
+    const [conversation, first, second] = (await outbox.all()).sort((a, b) => a.source.length - b.source.length || a.sourcePath.localeCompare(b.sourcePath));
+    expect(conversation).toMatchObject({ source: "chatgpt-web", sourcePath: "memoar-extension/account-sync/chatgpt/conversations/c_1.json", maskable: true, masks: { emailAddresses: true } });
+    expect(first).toMatchObject({ source: "chatgpt-web-file", contentType: "text/plain", fileName: "notes.txt", modifiedAt: "2027-01-01T12:00:00.000Z" });
     expect(new TextDecoder().decode(fromBase64(first!.body))).toBe("mail [REDACTED_EMAIL]");
+    expect(second).toMatchObject({ maskable: false });
     expect(new TextDecoder().decode(fromBase64(second!.body))).toBe("mail gina@example.test");
-    expect(await sink.stored()).toBeNull();
-    await sink.checkpoint(emptyState());
-    const broken = new OutboxSink("x", outbox, { save: () => Promise.reject(new Error("full")) } as unknown as StateStore, { secrets: false, emailAddresses: false, homePaths: false });
-    await broken.checkpoint(emptyState());
   });
 
-  it("replaces a revision still waiting and keeps a newer one when an older is acknowledged", async () => {
+  it("replaces a revision still waiting, and keeps a newer one when an older is acknowledged", async () => {
     const outbox = new Outbox(new MemoryKv());
-    const entry = { source: "s", sourcePath: "p", sha256: "a", size: 1, modifiedAt: "t", body: "" };
+    const entry = { source: "s", sourcePath: "p", sha256: "a", size: 1, modifiedAt: "t", body: "", masks: { secrets: true, emailAddresses: false, homePaths: false }, maskable: true };
     await outbox.put(entry);
     const [old] = await outbox.all();
     await outbox.put({ ...entry, sha256: "b" });
     await outbox.acknowledge([old!]);
     await outbox.failed(old!, now);
     expect((await outbox.all()).map((kept) => [kept.sha256, kept.attempts])).toEqual([["b", 0]]);
-  });
-});
-
-describe("the inventory and the file pass", () => {
-  it("reuses a cached inventory while the head of the list is unchanged", async () => {
-    const page = [{ uuid: "a", updated_at: "2", created_at: "1" }];
-    const transport = new FakeTransport(() => ok(page));
-    const state = emptyState();
-    state.known.set("a", "2");
-    await inventoryChanges(claude, transport, state, { scope: "o" }, DEFAULT_LIMITS);
-    expect(state.inventory?.items).toHaveLength(1);
-    const again = await inventoryChanges(claude, transport, state, { scope: "o" }, DEFAULT_LIMITS);
-    expect(again).toEqual({ changed: [], complete: true });
-  });
-
-  it("records too-large files, stops on a pause, and lists attachments of stored conversations", async () => {
-    const state = emptyState();
-    state.known.set("c1", "1");
-    const sink = new MemorySink();
-    sink.conversations.set("c1", JSON.stringify({ chat_messages: [{ files_v2: [{ file_uuid: "big", size_bytes: MAX_FILE_BYTES + 1, original_asset: { url: "/api/a" } }, { file_uuid: "f2", original_asset: { url: "/api/b" } }, { file_uuid: "f3", original_asset: { url: "/api/c" } }] }] }));
-    registerFiles(claude, state, "bad", "not json");
-    const transport = new FakeTransport(() => status(503));
-    const kept = await downloadFiles(claude, transport, state, sink, { account: { scope: "o" }, budget: { slot: now, period: 1, count: 5 } }, now);
-    expect(kept).toBe(0);
-    expect(state.files.get("big")?.status).toMatchObject({ kind: "notFetched" });
-    expect(state.files.get("f2")?.status).toMatchObject({ kind: "failed", tries: 1 });
-    expect(state.files.get("f3")?.status).toEqual({ kind: "pending" });
-    expect(transport.sent).toHaveLength(1);
-    state.preferredFile = "f3";
-    await downloadFiles(claude, new FakeTransport(() => status(401)), state, sink, { account: { scope: "o" }, budget: { slot: now, period: 1, count: 5 } }, now)
-      .catch((error: unknown) => expect(error).toMatchObject({ kind: "signed-out" }));
-    expect(await downloadFiles(chatgpt, transport, state, sink, { account: { scope: "" }, budget: { slot: now, period: 1, count: 1 } }, now)).toBe(0);
   });
 });

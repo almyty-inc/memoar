@@ -6,6 +6,7 @@
  * superseded revision. Entries leave once the archive acknowledged them in a
  * manifest, so nothing stays on this computer after upload.
  */
+import type { Masks } from "../core.js";
 import type { Kv } from "./kv.js";
 
 const PREFIX = "outbox:";
@@ -20,6 +21,10 @@ export interface OutboxEntry {
   body: string;
   contentType?: string;
   fileName?: string;
+  /** The masks the body was queued with. */
+  masks: Masks;
+  /** Whether masks reach this body at all: conversations and text files. */
+  maskable: boolean;
   /** Failed uploads so far, and when the next try is due. */
   attempts: number;
   retryAt: number | null;
@@ -76,6 +81,16 @@ export class Outbox {
   private async current(entry: OutboxEntry): Promise<OutboxEntry | undefined> {
     const found = await this.kv.get<OutboxEntry>(this.key(entry.source, entry.sourcePath));
     return found?.sha256 === entry.sha256 ? found : undefined;
+  }
+
+  /** Replaces an entry with a new revision of the same path, kept as it was tried so far. */
+  async replace(entry: OutboxEntry): Promise<void> {
+    await this.kv.set(this.key(entry.source, entry.sourcePath), entry);
+  }
+
+  /** Drops an entry that must not be uploaded. */
+  async drop(entry: OutboxEntry): Promise<void> {
+    await this.kv.remove([this.key(entry.source, entry.sourcePath)]);
   }
 
   /** Drops what the archive acknowledged, unless a newer revision replaced it meanwhile. */

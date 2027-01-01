@@ -8,7 +8,7 @@ import { CHROMIUM_MIN, FIREFOX_MIN, GECKO_ID, manifest } from "../src/manifest.j
 import { ext, family } from "../src/platform.js";
 import { ExtensionKv, MemoryKv } from "../src/store/kv.js";
 import { pageRequest, type PageRequestSpec } from "../src/transport/page-request.js";
-import { SessionTransport, tabRunner } from "../src/transport/tab-transport.js";
+import { type FetchRequest, SessionTransport, tabRunner } from "../src/transport/tab-transport.js";
 import { originsFor, request } from "../src/ui/permissions.js";
 import type { Ext } from "../src/platform.js";
 
@@ -22,7 +22,9 @@ describe("the manifests", () => {
     expect(firefox.background).toEqual({ scripts: ["background.js"] });
     expect(firefox.browser_specific_settings).toEqual({ gecko: { id: GECKO_ID, strict_min_version: FIREFOX_MIN } });
     for (const built of [chromium, firefox]) {
-      expect(built).toMatchObject({ manifest_version: 3, version: "0.6.0", host_permissions: ["https://api.memoar.dev/*"], optional_permissions: ["nativeMessaging"] });
+      expect(built).toMatchObject({ manifest_version: 3, version: "0.6.0", host_permissions: ["https://api.memoar.dev/*"] });
+      expect(built.content_security_policy).toEqual({ extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" });
+      expect(built.optional_permissions).toBeUndefined();
       expect(built.permissions).toEqual(["storage", "unlimitedStorage", "alarms", "scripting"]);
       // No chat service is reachable until the person switches it on.
       expect(JSON.stringify(built.host_permissions)).not.toMatch(/chatgpt|claude/u);
@@ -75,7 +77,8 @@ describe("storage", () => {
   });
 });
 
-const spec = (extra: Partial<PageRequestSpec> = {}): PageRequestSpec => ({ url: "https://chatgpt.com/backend-api/x", origin: "https://chatgpt.com", headers: null, binary: false, anonymous: false, ...extra });
+const spec = (extra: Partial<PageRequestSpec> = {}): PageRequestSpec => ({ url: "https://chatgpt.com/backend-api/x", origin: "https://chatgpt.com", method: "GET", body: null, contentType: null, headers: null, binary: false, anonymous: false, ...extra });
+const fetchRequest = (extra: Partial<FetchRequest> = {}): FetchRequest => ({ url: "https://claude.ai/api/organizations", method: "GET", body: null, contentType: null, headers: null, form: false, binary: false, anonymous: false, ...extra });
 
 describe("the in-page request", () => {
   afterEach(() => {
@@ -113,6 +116,13 @@ describe("the in-page request", () => {
     expect(fetch.mock.calls[0]?.[1]).toMatchObject({ credentials: "omit", headers: { Accept: "*/*" } });
   });
 
+  it("sends a POST body with its content type", async () => {
+    const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(() => Promise.resolve(new Response("{}")));
+    vi.stubGlobal("fetch", fetch);
+    await pageRequest(spec({ method: "POST", body: "a=1", contentType: "application/x-www-form-urlencoded" }));
+    expect(fetch.mock.calls[0]?.[1]).toMatchObject({ method: "POST", body: "a=1", headers: { "Content-Type": "application/x-www-form-urlencoded" } });
+  });
+
   it("answers status 0 when the request never left", async () => {
     vi.stubGlobal("fetch", () => Promise.reject(new TypeError("blocked")));
     expect((await pageRequest(spec())).status).toBe(0);
@@ -127,9 +137,12 @@ describe("where a provider request runs", () => {
     const api = { tabs: { query: vi.fn(() => Promise.resolve([{ id: undefined }, { id: 7 }])) }, scripting: { executeScript } } as unknown as Ext;
     const worker = vi.fn(() => Promise.resolve({ ...answer, body: "worker" }));
     const transport = new SessionTransport("https://claude.ai", tabRunner("https://claude.ai", api, worker), worker);
-    expect((await transport.send({ url: "https://claude.ai/api/organizations" })).body).toBe("{}");
+    expect((await transport.send(fetchRequest())).body).toBe("{}");
     expect(executeScript.mock.calls[0]?.[0]).toMatchObject({ target: { tabId: 7 }, args: [{ url: "https://claude.ai/api/organizations", origin: "https://claude.ai" }] });
-    expect((await transport.send({ url: "https://files.example.test/x", anonymous: true, binary: true })).body).toBe("worker");
+    expect((await transport.send(fetchRequest({ url: "https://files.example.test/x", anonymous: true, binary: true }))).body).toBe("worker");
+    // What no script here can compute is answered as a request that never left.
+    expect((await transport.send(fetchRequest({ headers: "unknown" }))).status).toBe(0);
+    expect((await transport.send(fetchRequest({ form: true }))).status).toBe(0);
     const failing = { tabs: { query: () => Promise.resolve([{ id: 1 }]) }, scripting: { executeScript: () => Promise.reject(new Error("navigated")) } } as unknown as Ext;
     expect((await tabRunner("https://claude.ai", failing, worker)(spec())).body).toBe("worker");
     const none = { tabs: { query: () => Promise.resolve([]) }, scripting: { executeScript } } as unknown as Ext;

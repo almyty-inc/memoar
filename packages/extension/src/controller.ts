@@ -1,33 +1,46 @@
 /**
- * What the background does for each service: switch it on or off, run a pass
- * when one is due or when the person is using the service, and upload what
- * the pass queued. Everything the browser provides comes in through
- * `ControllerHost`, so the tests run this with fakes.
+ * What the background does for each service: switch it on or off, run a
+ * pass of the shared engine when one is due or when the person is using the
+ * service, and upload what the pass queued.
+ *
+ * Everything per account (sync state, which services are on, the upload
+ * queue) is kept under the binding of the archive and the account on it. A
+ * pass or an upload belongs to the binding it started under and stops as soon
+ * as the person signs out or signs in to another account, so nothing one
+ * account queued ever reaches another archive or account.
  */
 import { ArchiveApi, type Fetcher } from "./archive/api.js";
+import { type Account, bindingOf } from "./archive/sign-in.js";
 import { Uploader } from "./archive/uploader.js";
-import { adoptPeer, type DesktopPeer, sharedCap } from "./desktop-peer.js";
-import type { RedactionConfig } from "./mask/redact.js";
-import { serviceById, serviceForUrl, SERVICES } from "./services/registry.js";
-import type { Service, Transport } from "./services/types.js";
-import type { Kv } from "./store/kv.js";
+import { type Masks, scheduled } from "./core.js";
+import { browserServices, type BrowserService, serviceById, serviceForUrl } from "./services.js";
+import { type Kv, ScopedKv } from "./store/kv.js";
 import { Outbox } from "./store/outbox.js";
 import { Settings } from "./store/settings.js";
-import { StateStore } from "./store/state-store.js";
-import { run } from "./sync/engine.js";
+import { StateStore, viewOf } from "./store/state-store.js";
 import { OutboxSink } from "./sync/outbox-sink.js";
-import { DEFAULT_LIMITS, Jitter, type Clock, type Limits } from "./sync/pacing.js";
-import { scheduled, utcDay } from "./sync/state.js";
-import { serviceStatus, type Status } from "./status.js";
+import { runPass } from "./sync/pass-runner.js";
+import type { PageAnswer } from "./transport/page-request.js";
+import type { FetchRequest } from "./transport/tab-transport.js";
 
 export interface ControllerHost {
   kv: Kv;
-  clock: Clock;
-  peer: DesktopPeer;
-  transport(service: Service): Transport;
+  now(): number;
+  sleep(ms: number): Promise<void>;
+  transport(service: BrowserService): { send(request: FetchRequest): Promise<PageAnswer> };
   fetcher?: Fetcher;
-  limits?: Limits;
-  jitter?: Jitter;
+  /** Engine limits, for tests. */
+  limits?: object;
+  seed?(): number;
+}
+
+/** One account's stores, and whether it is still the signed-in one. */
+export interface Session {
+  account: Account;
+  binding: string;
+  states: StateStore;
+  outbox: Outbox;
+  alive: () => boolean;
 }
 
 /** A nudged pass waits this long after the last one, so browsing cannot outpace the schedule much. */
@@ -35,119 +48,112 @@ const NUDGE_GAP = 5 * 60_000;
 
 export class Controller {
   readonly settings: Settings;
-  readonly states: StateStore;
-  readonly outbox: Outbox;
   private readonly running = new Map<string, Promise<void>>();
-  private readonly jitter: Jitter;
+  /** The binding of the signed-in account, as last read. */
+  private current: string | null = null;
 
   constructor(private readonly host: ControllerHost) {
     this.settings = new Settings(host.kv);
-    this.states = new StateStore(host.kv);
-    this.outbox = new Outbox(host.kv);
-    this.jitter = host.jitter ?? Jitter.fromTime();
   }
 
-  /** The desktop app's masks when it answers, else the extension's own. */
-  async masks(): Promise<{ masks: RedactionConfig; fromDesktop: boolean }> {
-    const desktop = await this.host.peer.redaction();
-    return desktop ? { masks: desktop, fromDesktop: true } : { masks: await this.settings.masks(), fromDesktop: false };
+  /** The signed-in account's stores, or null when nobody is signed in. */
+  async session(): Promise<Session | null> {
+    const account = await this.settings.account();
+    this.current = account === null ? null : bindingOf(account);
+    if (account === null) return null;
+    const binding = bindingOf(account);
+    const scoped = new ScopedKv(this.host.kv, binding);
+    return { account, binding, states: new StateStore(scoped), outbox: new Outbox(scoped), alive: () => this.current === binding };
+  }
+
+  /** Signs in or out: whatever runs for the previous account stops at its next step. */
+  async setAccount(account: Account | null): Promise<void> {
+    await this.settings.setAccount(account);
+    this.current = account === null ? null : bindingOf(account);
+    this.running.clear();
   }
 
   async connect(id: string): Promise<void> {
-    const state = await this.states.load(id);
-    state.connected = true;
-    state.paused = false;
-    if (state.health.kind === "needsSignIn") state.health = { kind: "ok" };
-    await this.states.save(id, state);
+    const session = await this.session();
+    if (!session || !serviceById(id)) return;
+    await session.states.update(id, { connected: true, paused: false, clearSignIn: true });
     void this.syncNow(id);
   }
 
   async disconnect(id: string): Promise<void> {
-    await this.states.reset(id);
+    await (await this.session())?.states.reset(id);
   }
 
   async setPaused(id: string, paused: boolean): Promise<void> {
-    const state = await this.states.load(id);
-    state.paused = paused;
-    await this.states.save(id, state);
+    await (await this.session())?.states.update(id, { paused });
   }
 
   /** One pass for one service now, within its allowance, unless one is running. */
   async syncNow(id: string): Promise<void> {
     const service = serviceById(id);
-    if (!service) return;
-    const running = this.running.get(id);
+    const session = await this.session();
+    if (!service || !session) return;
+    const key = `${session.binding}\n${id}`;
+    const running = this.running.get(key);
     if (running) return running;
-    const pass = this.pass(service).finally(() => this.running.delete(id));
-    this.running.set(id, pass);
+    const pass = this.pass(service, session).finally(() => this.running.delete(key));
+    this.running.set(key, pass);
     return pass;
   }
 
-  private async pass(service: Service): Promise<void> {
-    const account = await this.settings.account();
-    if (account === null) return;
-    const state = await this.states.load(service.info.id);
-    if (!state.connected || state.paused) return;
-    const now = this.host.clock.now();
-    const peer = await this.host.peer.service(service.info.id);
-    adoptPeer(state.known, peer);
-    const base = this.host.limits ?? DEFAULT_LIMITS;
-    const limits = { ...base, dailyCap: sharedCap(base.dailyCap, peer, utcDay(now)) };
-    const { masks } = await this.masks();
-    const sink = new OutboxSink(service.info.id, this.outbox, this.states, masks, () => this.host.clock.now());
-    await run(service, this.host.transport(service), state, sink, this.host.clock, limits, this.jitter);
-    await this.upload();
+  private async pass(service: BrowserService, session: Session): Promise<void> {
+    const state = await session.states.load(service.id);
+    const view = viewOf(state);
+    if (!view.connected || view.paused) return;
+    const sink = new OutboxSink(service, session.outbox, await this.settings.masks(), () => this.host.now());
+    await runPass(service.id, state, {
+      transport: this.host.transport(service),
+      sink,
+      saveState: (next) => session.states.save(service.id, next),
+      now: () => this.host.now(),
+      sleep: (ms) => this.host.sleep(ms),
+      alive: session.alive,
+    }, this.host.seed?.() ?? Math.floor(Math.random() * 2 ** 32), this.host.limits);
+    await this.upload(session);
   }
 
-  /** Runs every connected service whose pass is due, then uploads what waits. */
+  /** Runs every switched-on service whose pass is due, then uploads what waits. */
   async tick(): Promise<void> {
-    const now = this.host.clock.now();
-    for (const service of SERVICES) {
-      if (scheduled(await this.states.load(service.info.id), now)) await this.syncNow(service.info.id);
+    const session = await this.session();
+    if (!session) return;
+    for (const service of browserServices()) {
+      const state = await session.states.load(service.id);
+      if (state !== "" && scheduled(state, this.host.now())) await this.syncNow(service.id);
     }
-    await this.upload();
+    await this.upload(session);
   }
 
   /** The person opened or moved within a service's page: read it soon, not only on the schedule. */
   async nudge(url: string): Promise<void> {
     const found = serviceForUrl(url);
-    if (!found) return;
-    const id = found.service.info.id;
-    const state = await this.states.load(id);
-    if (!state.connected || state.paused) return;
-    const now = this.host.clock.now();
-    if (state.health.kind === "needsSignIn") {
+    const session = await this.session();
+    if (!found || !session) return;
+    const id = found.service.id;
+    const view = viewOf(await session.states.load(id));
+    if (!view.connected || view.paused) return;
+    if (view.health.kind === "needsSignIn") {
       // Back on the site, possibly signed in again: check once more.
-      state.health = { kind: "ok" };
-      await this.states.save(id, state);
+      await session.states.update(id, { clearSignIn: true });
       await this.syncNow(id);
       return;
     }
     if (found.conversation === null) return;
-    if (state.lastSyncAt !== null && now - state.lastSyncAt < NUDGE_GAP) return;
-    if (state.health.kind === "throttled" && now < state.health.until) return;
+    if (view.lastSyncAt !== null && this.host.now() - Date.parse(view.lastSyncAt) < NUDGE_GAP) return;
+    if (view.health.kind === "throttled" && this.host.now() < Date.parse(view.health.until)) return;
     await this.syncNow(id);
   }
 
-  async upload(): Promise<void> {
-    const account = await this.settings.account();
-    if (account === null) return;
-    const api = new ArchiveApi(account.endpoint, this.host.fetcher);
-    await new Uploader(api, account.apiKey, account.machineId, this.outbox, () => this.host.clock.now()).drain();
-  }
-
-  async status(): Promise<Status> {
-    const [account, signIn, masks, counts] = await Promise.all([
-      this.settings.account(), this.settings.signIn(), this.masks(), this.outbox.counts(),
-    ]);
-    const services = await Promise.all(SERVICES.map(async (service) =>
-      serviceStatus(service, await this.states.load(service.info.id), counts, this.host.clock.now())));
-    return {
-      account: account && { endpoint: account.endpoint, email: account.email, machineName: account.machineName },
-      signIn,
-      masks: masks.masks,
-      masksFromDesktop: masks.fromDesktop,
-      services,
-    };
+  /** Uploads the signed-in account's queue to its own archive, and only that. */
+  async upload(session?: Session | null): Promise<void> {
+    const active = session ?? (await this.session());
+    if (!active || !active.alive()) return;
+    const api = new ArchiveApi(active.account.endpoint, this.host.fetcher);
+    const masks: Masks = await this.settings.masks();
+    await new Uploader(api, active.account.apiKey, active.account.machineId, active.outbox, masks, active.alive, () => this.host.now()).drain();
   }
 }

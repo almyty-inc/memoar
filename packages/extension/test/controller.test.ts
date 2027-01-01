@@ -1,172 +1,208 @@
 import { describe, expect, it } from "vitest";
+import { type Account, bindingOf } from "../src/archive/sign-in.js";
 import { Controller } from "../src/controller.js";
-import { adoptPeer, type DesktopPeer, NativeDesktopPeer, type PeerService, sharedCap } from "../src/desktop-peer.js";
 import { handle, type BackgroundHost } from "../src/messages.js";
-import { MemoryKv } from "../src/store/kv.js";
-import { DEFAULT_MASKS } from "../src/store/settings.js";
-import { decodeState, encodeState } from "../src/store/state-store.js";
-import { Jitter } from "../src/sync/pacing.js";
-import { emptyState } from "../src/sync/state.js";
-import { FakeArchive } from "./archive-fake.js";
-import { chatgptRoute, FakeClock, FakeTransport, ok } from "./fakes.js";
+import { MemoryKv, ScopedKv } from "../src/store/kv.js";
+import { Outbox } from "../src/store/outbox.js";
+import { viewOf } from "../src/store/state-store.js";
+import { status } from "../src/status.js";
+import { FakeArchive, urlOf } from "./archive-fake.js";
+import { chatgptRoute, FakeService, ok, type Route } from "./fakes.js";
 
-const account = { endpoint: "https://memoar.example.test/v1", apiKey: "memoar_key", apiKeyId: "k", machineId: "machine-1", machineName: "n", email: null };
-const noPeer: DesktopPeer = { service: () => Promise.resolve(null), redaction: () => Promise.resolve(null) };
+const accountA: Account = { endpoint: "https://a.example.test/v1", apiKey: "memoar_a", apiKeyId: "ka", machineId: "machine-a", machineName: "n", email: null, owner: "user-a" };
+const accountB: Account = { endpoint: "https://b.example.test/v1", apiKey: "memoar_b", apiKeyId: "kb", machineId: "machine-b", machineName: "n", email: null, owner: "user-b" };
+const DAY = 86_400_000;
 
-function setup(peer: DesktopPeer = noPeer, route = chatgptRoute(3, undefined, (request) =>
-  request.url.includes("/conversation/c1") ? ok({ mapping: {}, note: "key sk-proj-" + "A1b2C3d4E5f6G7h8I9j0K1l2" }) : undefined)) {
+function setup(route: Route = chatgptRoute(3)) {
   const kv = new MemoryKv();
-  const archive = new FakeArchive();
-  const clock = new FakeClock();
-  const controller = new Controller({ kv, clock, peer, fetcher: archive.fetch, jitter: new Jitter(5n), transport: () => new FakeTransport(route) });
-  return { kv, archive, clock, controller };
+  const archives = new Map([[accountA.endpoint, new FakeArchive()], [accountB.endpoint, new FakeArchive()]]);
+  const service = new FakeService(route);
+  let now = Date.UTC(2027, 0, 1, 12);
+  const controller = new Controller({
+    kv,
+    now: () => now,
+    sleep: () => Promise.resolve(),
+    seed: () => 7,
+    transport: () => service,
+    fetcher: (input, init) => archives.get(`${new URL(urlOf(input)).origin}/v1`)!.fetch(input, init),
+  });
+  return { kv, archives, service, controller, advance: (ms: number) => { now += ms; }, now: () => now };
 }
 
+const archiveOf = (archives: Map<string, FakeArchive>, account: Account) => archives.get(account.endpoint)!;
+const outboxOf = (kv: MemoryKv, account: Account) => new Outbox(new ScopedKv(kv, bindingOf(account)));
+
 describe("the controller", () => {
-  it("does nothing before sign-in, then syncs a switched-on service and uploads it masked", async () => {
-    const { controller, archive } = setup();
+  it("does nothing before sign-in, then syncs a switched-on service and uploads it masked to that archive", async () => {
+    const { controller, archives } = setup(chatgptRoute(3, (id) => ({ mapping: {}, note: `${id} key sk-proj-${"A1b2C3d4E5f6G7h8I9j0K1l2"}` })));
+    await controller.connect("chatgpt");
+    expect(await controller.session()).toBeNull();
+    await controller.setAccount(accountA);
     await controller.connect("chatgpt");
     await controller.syncNow("chatgpt");
-    expect(archive.stored.size).toBe(0);
-    await controller.settings.setAccount(account);
-    await controller.syncNow("chatgpt");
-    expect(archive.stored.size).toBe(3);
-    const uploads = [...archive.stored.values()];
+    const uploads = [...archiveOf(archives, accountA).stored.values()];
+    expect(uploads).toHaveLength(3);
     expect(uploads.every((upload) => upload.source === "chatgpt-web")).toBe(true);
-    expect(uploads.map((upload) => upload.sourcePath).sort()[0]).toBe("memoar-extension/account-sync/chatgpt/conversations/c0.json");
-    const masked = uploads.map((upload) => new TextDecoder().decode(upload.bytes)).find((text) => text.includes("note"));
-    expect(masked).toContain("[REDACTED_TOKEN]");
-    expect(await controller.outbox.all()).toEqual([]);
-    const status = await controller.status();
-    expect(status.services[0]).toMatchObject({ id: "chatgpt", connected: true, conversations: 3, waiting: 0 });
-    expect(status.masks).toEqual(DEFAULT_MASKS);
+    expect(uploads.map((upload) => new TextDecoder().decode(upload.bytes)).every((body) => body.includes("[REDACTED_TOKEN]"))).toBe(true);
+    expect(archiveOf(archives, accountB).calls).toHaveLength(0);
+    const shown = await status(controller, 0);
+    expect(shown.services[0]).toMatchObject({ id: "chatgpt", connected: true, conversations: 3, waiting: 0, origin: "https://chatgpt.com" });
   });
 
-  it("runs due passes on the tick and skips paused or off services", async () => {
-    const { controller, clock, archive } = setup();
-    await controller.settings.setAccount(account);
+  it("never hands a queue to another account: switching with uploads pending leaves them bound to the first", async () => {
+    const { controller, archives, kv, advance } = setup(chatgptRoute(1));
+    archiveOf(archives, accountA).rejectToken = true;
+    await controller.setAccount(accountA);
+    await controller.connect("chatgpt");
+    await controller.syncNow("chatgpt");
+    expect(await outboxOf(kv, accountA).all()).toHaveLength(1);
+    const host = backgroundHost(archiveOf(archives, accountA));
+    await handle({ type: "signOut" }, controller, host);
+    await controller.setAccount(accountB);
+    advance(DAY);
+    await controller.upload();
     await controller.tick();
-    expect(archive.stored.size).toBe(0);
-    const paused = emptyState();
-    paused.connected = true;
-    await controller.states.save("chatgpt", paused);
+    expect(archiveOf(archives, accountB).calls.filter((call) => call.path.startsWith("/ingest"))).toHaveLength(0);
+    expect((await status(controller, 0)).services[0]).toMatchObject({ connected: false, waiting: 0 });
+    expect(await outboxOf(kv, accountA).all()).toHaveLength(1);
+    expect(await outboxOf(kv, accountB).all()).toHaveLength(0);
+  });
+
+  it("resumes the same account's own queue when it signs in again", async () => {
+    const { controller, archives, kv, advance } = setup(chatgptRoute(1));
+    const archive = archiveOf(archives, accountA);
+    archive.rejectToken = true;
+    await controller.setAccount(accountA);
+    await controller.connect("chatgpt");
+    await controller.syncNow("chatgpt");
+    await controller.setAccount(null);
+    archive.rejectToken = false;
+    await controller.setAccount({ ...accountA, apiKey: "memoar_a2" });
+    advance(DAY);
+    await controller.upload();
+    expect(archive.stored.size).toBe(1);
+    expect(await outboxOf(kv, accountA).all()).toHaveLength(0);
+    expect(viewOf(await (await controller.session())!.states.load("chatgpt")).connected).toBe(true);
+  });
+
+  it("stops a pass at its next step when the person signs out during it", async () => {
+    const { controller, archives, service, kv } = setup(chatgptRoute(5));
+    await controller.setAccount(accountA);
+    await controller.connect("chatgpt");
+    service.onSend = (request) => {
+      if (request.url.endsWith("/conversation/c1")) void controller.setAccount(null);
+    };
+    await controller.syncNow("chatgpt");
+    const sentAfter = service.sent.findIndex((request) => request.url.endsWith("/conversation/c1"));
+    expect(service.sent).toHaveLength(sentAfter + 1);
+    expect(archiveOf(archives, accountA).calls.filter((call) => call.path.startsWith("/ingest"))).toHaveLength(0);
+    expect((await outboxOf(kv, accountA).all()).length).toBeLessThanOrEqual(1);
+  });
+
+  it("masks again what was queued before the masks were made stricter", async () => {
+    const { controller, archives, advance } = setup(chatgptRoute(1, () => ({ mapping: {}, note: "mail gina@example.test" })));
+    const archive = archiveOf(archives, accountA);
+    archive.rejectToken = true;
+    await controller.setAccount(accountA);
+    await controller.settings.setMasks({ secrets: true, emailAddresses: false, homePaths: false });
+    await controller.connect("chatgpt");
+    await controller.syncNow("chatgpt");
+    await controller.settings.setMasks({ secrets: true, emailAddresses: true, homePaths: false });
+    archive.rejectToken = false;
+    advance(DAY);
+    await controller.upload();
+    const [upload] = [...archive.stored.values()];
+    expect(new TextDecoder().decode(upload!.bytes)).toContain("[REDACTED_EMAIL]");
+    expect(new TextDecoder().decode(upload!.bytes)).not.toContain("gina@");
+  });
+
+  it("runs due passes on the tick, skips paused or off services, and reads a service again on browsing", async () => {
+    const { controller, archives, advance, service } = setup();
+    await controller.setAccount(accountA);
+    await controller.tick();
+    expect(service.sent).toHaveLength(0);
     await controller.setPaused("chatgpt", true);
     await controller.syncNow("chatgpt");
-    expect(archive.stored.size).toBe(0);
+    expect(service.sent).toHaveLength(0);
     await controller.setPaused("chatgpt", false);
-    clock.at += 60_000;
-    await controller.tick();
-    expect(archive.stored.size).toBe(3);
+    await controller.connect("chatgpt");
+    await controller.syncNow("chatgpt");
+    expect(archiveOf(archives, accountA).stored.size).toBe(3);
+    const before = service.sent.length;
+    await controller.nudge("https://chatgpt.com/c/c0abcdef-1");
+    expect(service.sent).toHaveLength(before);
+    advance(6 * 60_000);
+    await controller.nudge("https://chatgpt.com/c/c0abcdef-1");
+    expect(service.sent.length).toBeGreaterThan(before);
+    await controller.nudge("https://example.test/");
+    await controller.nudge("https://claude.ai/chat/x");
     await controller.disconnect("chatgpt");
-    expect((await controller.states.load("chatgpt")).connected).toBe(false);
+    expect((await status(controller, 0)).services[0]?.connected).toBe(false);
     await controller.syncNow("gemini");
   });
 
-  it("reads a service again when the person opens a conversation, at most every five minutes", async () => {
-    const { controller, clock } = setup();
-    await controller.settings.setAccount(account);
-    await controller.connect("chatgpt");
+  it("stops at 400 fetches a UTC day and resumes on the next", async () => {
+    const { controller, service, advance, now } = setup(chatgptRoute(20));
+    await controller.setAccount(accountA);
+    const session = (await controller.session())!;
+    const today = new Date(now()).toISOString().slice(0, 10);
+    await session.states.save("chatgpt", JSON.stringify({ connected: true, day: today, fetchedToday: 399 }));
     await controller.syncNow("chatgpt");
-    const before = (await controller.states.load("chatgpt")).lastSyncAt;
-    await controller.nudge("https://chatgpt.com/c/c0abcdef-1");
-    expect((await controller.states.load("chatgpt")).lastSyncAt).toBe(before);
-    clock.at += 6 * 60_000;
-    await controller.nudge("https://chatgpt.com/c/c0abcdef-1");
-    expect((await controller.states.load("chatgpt")).lastSyncAt).toBe(clock.at);
-    await controller.nudge("https://example.test/");
-    await controller.nudge("https://claude.ai/chat/x");
+    const fetched = () => service.sent.filter((request) => request.url.includes("/conversation/")).length;
+    expect(fetched()).toBe(1);
+    const capped = JSON.parse(await session.states.load("chatgpt")) as { health: { kind: string }; fetchedToday: number };
+    expect(capped).toMatchObject({ health: { kind: "capped" }, fetchedToday: 400 });
+    advance(60 * 60_000);
+    await controller.tick();
+    await controller.syncNow("chatgpt");
+    expect(fetched()).toBe(1);
+    advance(DAY);
+    await controller.tick();
+    expect(fetched()).toBe(13);
   });
 
   it("checks a signed-out service again once the person is back on the site", async () => {
-    const { controller } = setup(noPeer, () => ok({ items: [] }));
-    await controller.settings.setAccount(account);
-    const state = emptyState();
-    state.connected = true;
-    state.health = { kind: "needsSignIn" };
-    await controller.states.save("chatgpt", state);
+    const { controller } = setup(() => ok({ items: [] }));
+    await controller.setAccount(accountA);
+    const session = (await controller.session())!;
+    await session.states.save("chatgpt", JSON.stringify({ connected: true, health: { kind: "needsSignIn" } }));
     await controller.nudge("https://chatgpt.com/");
-    expect((await controller.states.load("chatgpt")).health).toEqual({ kind: "ok" });
-  });
-
-  it("skips what the desktop app holds and shares its allowance when a desktop host answers", async () => {
-    const peer: DesktopPeer = {
-      service: () => Promise.resolve({ connected: true, known: new Map([["c0", "2000"], ["c1", "1999"]]), day: "2027-01-01", fetchedToday: 398 }),
-      redaction: () => Promise.resolve({ secrets: false, emailAddresses: true, homePaths: true }),
-    };
-    const { controller, archive } = setup(peer, chatgptRoute(5));
-    await controller.settings.setAccount(account);
-    await controller.connect("chatgpt");
-    await controller.syncNow("chatgpt");
-    expect(archive.stored.size).toBe(2);
-    expect((await controller.status()).masksFromDesktop).toBe(true);
+    expect(viewOf(await session.states.load("chatgpt")).health).toEqual({ kind: "ok" });
   });
 });
 
-describe("the desktop peer", () => {
-  it("answers null without a host, and reads a version 1 answer", async () => {
-    expect(await new NativeDesktopPeer(() => Promise.reject(new Error("host not found"))).service("chatgpt")).toBeNull();
-    expect(await new NativeDesktopPeer(() => Promise.resolve(null)).redaction()).toBeNull();
-    expect(await new NativeDesktopPeer(() => Promise.resolve({ version: 2, connected: true, known: {} })).service("x")).toBeNull();
-    const peer = new NativeDesktopPeer(() => Promise.resolve({ version: 1, connected: true, known: { a: "1", b: 2 }, day: "2027-01-01", fetchedToday: 3, redaction: { secrets: true, emailAddresses: false, homePaths: true } }));
-    expect(await peer.service("chatgpt")).toEqual({ connected: true, known: new Map([["a", "1"]]), day: "2027-01-01", fetchedToday: 3 });
-    expect(await peer.redaction()).toEqual({ secrets: true, emailAddresses: false, homePaths: true });
-  });
-
-  it("adopts known stamps and counts the desktop's fetches today only when connected", () => {
-    const peer: PeerService = { connected: true, known: new Map([["a", "1"]]), day: "2027-01-01", fetchedToday: 150 };
-    const known = new Map([["a", "0"]]);
-    expect(adoptPeer(known, peer)).toBe(1);
-    expect(adoptPeer(known, { ...peer, connected: false })).toBe(0);
-    expect(sharedCap(400, peer, "2027-01-01")).toBe(250);
-    expect(sharedCap(400, peer, "2027-01-02")).toBe(400);
-    expect(sharedCap(400, { ...peer, fetchedToday: 900 }, "2027-01-01")).toBe(0);
-    expect(sharedCap(400, null, "2027-01-01")).toBe(400);
-  });
-});
-
-describe("state in storage", () => {
-  it("round-trips every field and reads an empty or older record", () => {
-    const state = emptyState();
-    state.known.set("__proto__", "1");
-    state.files.set("f", { file: { id: "f", conversation: "c" }, status: { kind: "fetched" } });
-    state.resume = ["c0", 100];
-    const back = decodeState(JSON.parse(JSON.stringify(encodeState(state))) as never);
-    expect(back.known.get("__proto__")).toBe("1");
-    expect(back).toEqual(state);
-    expect(decodeState(undefined)).toEqual(emptyState());
-    expect(decodeState({ connected: true }).known.size).toBe(0);
-  });
-});
-
-describe("the popup's requests", () => {
-  const host = (archive: FakeArchive): BackgroundHost => ({
+function backgroundHost(archive: FakeArchive): BackgroundHost {
+  return {
     version: "0.6.0",
     machineName: "n",
     signIn: { fetcher: archive.fetch, openTab: () => Promise.resolve(), sleep: () => Promise.resolve(), now: () => 0 },
-  });
+  };
+}
 
+describe("the popup's requests", () => {
   it("answer with the status, and with a reason for a bad request", async () => {
-    const { controller, archive } = setup();
-    expect(await handle({ type: "status" }, controller, host(archive))).toMatchObject({ ok: true });
-    expect(await handle("junk", controller, host(archive))).toMatchObject({ ok: false, error: "unknown request" });
-    expect(await handle({ type: "signIn", endpoint: "http://memoar.example.test" }, controller, host(archive))).toMatchObject({ ok: false });
-    await handle({ type: "setMasks", masks: { secrets: false, emailAddresses: true, homePaths: true } }, controller, host(archive));
+    const { controller, archives } = setup();
+    const host = backgroundHost(archiveOf(archives, accountA));
+    await controller.setAccount(accountA);
+    expect(await handle({ type: "status" }, controller, host)).toMatchObject({ ok: true });
+    expect(await handle("junk", controller, host)).toMatchObject({ ok: false, error: "unknown request" });
+    expect(await handle({ type: "signIn", endpoint: "http://memoar.example.test" }, controller, host)).toMatchObject({ ok: false });
+    await handle({ type: "setMasks", masks: { secrets: false, emailAddresses: true, homePaths: true } }, controller, host);
     expect(await controller.settings.masks()).toEqual({ secrets: false, emailAddresses: true, homePaths: true });
-    await handle({ type: "connect", service: "claude" }, controller, host(archive));
-    await handle({ type: "pause", service: "claude", paused: true }, controller, host(archive));
-    await handle({ type: "syncNow", service: "claude" }, controller, host(archive));
-    const reply = await handle({ type: "disconnect", service: "claude" }, controller, host(archive));
+    await handle({ type: "connect", service: "claude" }, controller, host);
+    await handle({ type: "pause", service: "claude", paused: true }, controller, host);
+    await handle({ type: "syncNow", service: "claude" }, controller, host);
+    const reply = await handle({ type: "disconnect", service: "claude" }, controller, host);
     expect(reply.status.services[1]).toMatchObject({ connected: false, line: "Off" });
   });
 
   it("record a failed sign-in for the popup, and sign out", async () => {
     const { controller } = setup();
-    const archive = new FakeArchive(() => ({ status: 404 }));
-    await handle({ type: "signIn", endpoint: "" }, controller, host(archive));
+    await handle({ type: "signIn", endpoint: "" }, controller, backgroundHost(new FakeArchive(() => ({ status: 404 }))));
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect((await controller.settings.signIn())?.error).toBe("This archive does not offer browser sign-in");
-    await controller.settings.setAccount(account);
-    const out = await handle({ type: "signOut" }, controller, host(new FakeArchive(() => ({ status: 204 }))));
+    await controller.setAccount(accountA);
+    const out = await handle({ type: "signOut" }, controller, backgroundHost(new FakeArchive(() => ({ status: 204 }))));
     expect(out.status.account).toBeNull();
   });
 });

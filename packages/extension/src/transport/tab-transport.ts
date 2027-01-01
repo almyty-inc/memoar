@@ -1,39 +1,58 @@
 /**
- * Requests made in the person's own signed-in session for one service.
+ * Requests the engine asks for, made in the person's own signed-in session.
  *
  * With a tab on the service's origin open, the request runs inside it, the
  * way the desktop app runs it inside its web view. Without one it runs in the
- * service worker, which the service's host permission gives the same cookies.
- * A signed link to another origin carries no cookies and always runs in the
- * worker.
+ * background, which the service's host permission gives the same cookies. A
+ * signed link to another origin carries no cookies and always runs in the
+ * background.
  */
 import type { Ext } from "../platform.js";
-import type { Request, Response, Transport } from "../services/types.js";
 import { type PageAnswer, pageRequest, type PageRequestSpec } from "./page-request.js";
+
+/** A request as the engine hands it over. */
+export interface FetchRequest {
+  url: string;
+  method: "GET" | "POST";
+  body: string | null;
+  contentType: string | null;
+  /** The kind of header the page computes, `unknown` for one this build cannot run. */
+  headers: string | null;
+  /** A form field the page appends to a POST body. */
+  form: boolean;
+  binary: boolean;
+  anonymous: boolean;
+}
 
 export type Runner = (spec: PageRequestSpec) => Promise<PageAnswer>;
 
-export class SessionTransport implements Transport {
+const UNSENT: PageAnswer = { status: 0, body: "", retryAfter: null, contentType: null };
+
+export class SessionTransport {
   constructor(
     private readonly origin: string,
     private readonly inPage: Runner,
     private readonly inWorker: Runner = pageRequest,
   ) {}
 
-  async send(request: Request): Promise<Response> {
+  /** Answers status 0 for what no page script here can compute, as a web view that cannot reach the site would. */
+  async send(request: FetchRequest): Promise<PageAnswer> {
+    if (request.form || (request.headers !== null && request.headers !== "chatgpt-bearer")) return UNSENT;
     const spec: PageRequestSpec = {
       url: request.url,
       origin: this.origin,
-      headers: request.headers ?? null,
-      binary: request.binary === true,
-      anonymous: request.anonymous === true,
+      method: request.method,
+      body: request.body,
+      contentType: request.contentType,
+      headers: request.headers === "chatgpt-bearer" ? "chatgpt-bearer" : null,
+      binary: request.binary,
+      anonymous: request.anonymous,
     };
-    const answer = spec.anonymous ? await this.inWorker(spec) : await this.inPage(spec);
-    return { status: answer.status, body: answer.body, retryAfter: answer.retryAfter, contentType: answer.contentType };
+    return spec.anonymous ? this.inWorker(spec) : this.inPage(spec);
   }
 }
 
-/** Runs a request in an open tab on `origin`, or in the worker when none can take it. */
+/** Runs a request in an open tab on `origin`, or in the background when none can take it. */
 export function tabRunner(origin: string, api: Ext, inWorker: Runner = pageRequest): Runner {
   return async (spec) => {
     const tabs = await api.tabs.query({ url: `${origin}/*`, discarded: false, status: "complete" });

@@ -1,16 +1,21 @@
-/** The popup: renders the background's status and forwards clicks. */
+/**
+ * The popup: shows the background's status and forwards clicks. It updates
+ * only the sections that changed, so a half-typed address keeps its text and
+ * focus while the status refreshes.
+ */
 import type { Message, Reply } from "../messages.js";
 import { ext } from "../platform.js";
-import { SERVICES } from "../services/registry.js";
 import { originsFor, request } from "./permissions.js";
-import { render } from "./view.js";
+import { patch } from "./view.js";
 
 const api = ext();
 const root = document.getElementById("app");
 
 async function send(message: Message): Promise<void> {
   const reply = await api.runtime.sendMessage<Message, Reply>(message);
-  if (root) root.innerHTML = render(reply.status) + (reply.ok ? "" : `<p class="error">${reply.error.replace(/</gu, "&lt;")}</p>`);
+  if (!root) return;
+  root.querySelector("p[data-loading]")?.remove();
+  patch(root, reply.status, reply.ok ? undefined : reply.error);
 }
 
 function endpointInput(): string {
@@ -22,22 +27,21 @@ function endpointInput(): string {
 root?.addEventListener("click", (event) => {
   const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-action]");
   if (!button) return;
-  const { action, service, paused, url } = button.dataset;
+  const { action, service, paused, url, origin } = button.dataset;
   if (action === "signIn") {
     const endpoint = endpointInput();
     let origins: string[];
     try {
       origins = originsFor({ endpoint });
-    } catch (error) {
-      void send({ type: "signIn", endpoint }).catch(() => undefined);
-      console.warn(error instanceof Error ? error.message : error);
+    } catch {
+      // The background answers with why the address is not one.
+      void send({ type: "signIn", endpoint });
       return;
     }
     // The permission request must come first, inside the click.
     void request(api, origins).then((granted) => (granted ? send({ type: "signIn", endpoint }) : undefined));
-  } else if (action === "connect" && service) {
-    const origin = SERVICES.find((candidate) => candidate.info.id === service)?.info.origin;
-    void request(api, originsFor(origin ? { origin } : {})).then((granted) => (granted ? send({ type: "connect", service }) : undefined));
+  } else if (action === "connect" && service && origin) {
+    void request(api, originsFor({ origin })).then((granted) => (granted ? send({ type: "connect", service }) : undefined));
   } else if (action === "openSignIn" && url) {
     void api.tabs.create({ url });
   } else if (action === "pause" && service) {

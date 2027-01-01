@@ -1,5 +1,8 @@
 /**
- * The function every request runs, the desktop app's `web/script.rs`.
+ * The function every request runs, the browser twin of the desktop app's
+ * `web/script.rs`. The engine names a header kind instead of sending script
+ * text, because an extension may not evaluate script text, so the one header
+ * script a verified service has, ChatGPT's, has its copy here.
  *
  * It is injected into a tab on the service's own origin with
  * `chrome.scripting.executeScript`, in the extension's isolated world, so the
@@ -14,6 +17,9 @@
 export interface PageRequestSpec {
   url: string;
   origin: string;
+  method: "GET" | "POST";
+  body: string | null;
+  contentType: string | null;
   headers: "chatgpt-bearer" | null;
   binary: boolean;
   anonymous: boolean;
@@ -57,11 +63,11 @@ export async function pageRequest(spec: PageRequestSpec): Promise<PageAnswer> {
     const extra = spec.headers === "chatgpt-bearer" ? await chatgptBearer() : {};
     if (extra instanceof Response) return failed(extra);
     if (extra === null) return { status: 401, body: "", retryAfter: null, contentType: null };
-    const response = await fetch(spec.url, {
-      method: "GET",
-      credentials: spec.anonymous ? "omit" : "include",
-      headers: { Accept: spec.binary ? "*/*" : "application/json", ...extra },
-    });
+    const headers: Record<string, string> = { Accept: spec.binary ? "*/*" : "application/json", ...extra };
+    if (spec.contentType !== null) headers["Content-Type"] = spec.contentType;
+    const init: RequestInit = { method: spec.method, credentials: spec.anonymous ? "omit" : "include", headers };
+    if (spec.body !== null) init.body = spec.body;
+    const response = await fetch(spec.url, init);
     if (spec.binary && response.ok) {
       const bytes = new Uint8Array(await response.arrayBuffer());
       let raw = "";

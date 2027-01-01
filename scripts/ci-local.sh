@@ -35,6 +35,10 @@ step() {
 
 # verify (ci.yml)
 step "npm ci" npm ci --no-audit --no-fund --loglevel=error
+# The extension's lint, typecheck and tests read the shared account sync
+# engine's WebAssembly bindings. Needs `rustup target add wasm32-unknown-unknown`
+# and `cargo install wasm-bindgen-cli --version 0.2.132 --locked`.
+step "account sync wasm" npm run build:wasm --workspace @memoar/extension
 step "contracts" make contracts-check
 step "version pins" node scripts/check-version-pins.mjs
 step "product version" node scripts/release/check-versions.mjs --all

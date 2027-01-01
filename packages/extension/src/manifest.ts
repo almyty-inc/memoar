@@ -30,8 +30,9 @@ export function manifest(target: Target, version: string): Record<string, unknow
     action: { default_popup: "popup.html", default_title: "memoar" },
     icons: { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" },
     permissions: ["storage", "unlimitedStorage", "alarms", "scripting"],
-    // No desktop host exists yet (see desktop-peer.ts), so nothing asks for it today.
-    optional_permissions: ["nativeMessaging"],
+    // The shared engine is WebAssembly. Both families want this source
+    // before they compile it in an extension page or the background.
+    content_security_policy: { extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" },
     host_permissions: ["https://api.memoar.dev/*"],
     optional_host_permissions: ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"],
   };

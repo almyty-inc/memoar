@@ -1,69 +1,57 @@
 /**
- * Fetched conversations and files into the outbox, masked first: the desktop
- * app's `sink.rs` and the queue's enqueue step in one.
- *
- * A conversation is the service's answer, unchanged but for the masks. A file
- * is masked only when its media type is text, as the desktop queue does.
+ * Fetched conversations and files into the outbox, masked first with the
+ * engine's own rules: the extension's side of the desktop app's `sink.rs`.
+ * A conversation is always masked. A file only when its media type is text,
+ * as the desktop queue does.
  */
 import { conversationPath, filePath, sha256Hex } from "../archive/paths.js";
-import { isTextMedia, maskArtifact } from "../mask/artifact.js";
-import { NO_MASKS, type RedactionConfig } from "../mask/redact.js";
-import type { ServiceInfo, Summary } from "../services/types.js";
-import type { Outbox } from "../store/outbox.js";
-import { toBase64 } from "../store/outbox.js";
-import type { StateStore } from "../store/state-store.js";
-import type { Download, Sink } from "./engine.js";
-import type { SyncState } from "./state.js";
+import { isTextMedia, type Masks, redact } from "../core.js";
+import { type Outbox, toBase64 } from "../store/outbox.js";
 
-const ENCODER = new TextEncoder();
+export interface Summary {
+  id: string;
+  updated: string;
+}
 
-export class OutboxSink implements Sink {
+export interface FileRef {
+  id: string;
+  conversation: string;
+  name?: string;
+  mediaType?: string;
+}
+
+export class OutboxSink {
   constructor(
-    private readonly serviceId: string,
+    private readonly service: { id: string; source: string; fileSource: string },
     private readonly outbox: Outbox,
-    private readonly states: StateStore,
-    private readonly masks: RedactionConfig,
+    private readonly masks: Masks,
     private readonly clock: () => number = Date.now,
   ) {}
 
-  async store(service: ServiceInfo, summary: Summary, body: string): Promise<void> {
-    const masked = maskArtifact(ENCODER.encode(body), this.masks);
+  private async put(source: string, sourcePath: string, bytes: Uint8Array, maskable: boolean, extra: { contentType?: string; fileName?: string }): Promise<void> {
+    const masked = maskable ? redact(bytes, this.masks) : bytes;
     await this.outbox.put({
-      source: service.source,
-      sourcePath: conversationPath(service.id, summary.id),
-      sha256: await sha256Hex(masked.bytes),
-      size: masked.bytes.length,
+      source,
+      sourcePath,
+      sha256: await sha256Hex(masked),
+      size: masked.length,
       modifiedAt: new Date(this.clock()).toISOString(),
-      body: toBase64(masked.bytes),
+      body: toBase64(masked),
+      masks: { ...this.masks },
+      maskable,
+      ...extra,
     });
   }
 
-  async storeFile(service: ServiceInfo, download: Download): Promise<void> {
-    const masks = isTextMedia(download.contentType) ? this.masks : NO_MASKS;
-    const masked = maskArtifact(download.bytes, masks);
-    await this.outbox.put({
-      source: service.fileSource,
-      sourcePath: filePath(service.id, download.file.id),
-      sha256: await sha256Hex(masked.bytes),
-      size: masked.bytes.length,
-      modifiedAt: new Date(this.clock()).toISOString(),
-      body: toBase64(masked.bytes),
-      ...(download.contentType === null ? {} : { contentType: download.contentType }),
-      ...(download.file.name === undefined ? {} : { fileName: download.file.name }),
+  /** Keeps a conversation, or throws why not, which stops the pass. */
+  async store(summary: Summary, bytes: Uint8Array): Promise<void> {
+    await this.put(this.service.source, conversationPath(this.service.id, summary.id), bytes, true, {});
+  }
+
+  async storeFile(file: FileRef, bytes: Uint8Array, contentType: string | null): Promise<void> {
+    await this.put(this.service.fileSource, filePath(this.service.id, file.id), bytes, isTextMedia(contentType), {
+      ...(contentType === null ? {} : { contentType }),
+      ...(file.name === undefined ? {} : { fileName: file.name }),
     });
-  }
-
-  /** Conversations leave this computer once uploaded, so none is kept to read again. */
-  stored(): Promise<string | null> {
-    return Promise.resolve(null);
-  }
-
-  async checkpoint(state: SyncState): Promise<void> {
-    // A state that could not be saved costs a repeated fetch, not data.
-    try {
-      await this.states.save(this.serviceId, state);
-    } catch {
-      // Storage full or the worker shutting down.
-    }
   }
 }

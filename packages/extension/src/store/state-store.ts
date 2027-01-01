@@ -1,81 +1,46 @@
 /**
- * A service's sync state in storage, as plain JSON: maps become objects of
- * own keys, read back into `Map`s so no provider id can touch a prototype.
+ * A service's sync state, as the engine writes it: the same JSON the desktop
+ * app keeps in `state.json`. The extension reads only the few fields the
+ * popup shows and the two switches the person sets.
  */
-import { emptyState, type FileEntry, type Health, type Inventory, type SyncState } from "../sync/state.js";
 import type { Kv } from "./kv.js";
 
-interface StoredState {
-  connected?: boolean;
-  paused?: boolean;
-  known?: [string, string][];
-  backfilled?: boolean;
-  lastSyncAt?: number | null;
-  retryAt?: number | null;
-  health?: Health;
-  strikes?: number;
-  day?: string | null;
-  fetchedToday?: number;
-  deferred?: [string, string][];
-  nextSlot?: number | null;
-  slowdown?: number;
-  resume?: [string, number] | null;
-  skipped?: number;
-  inventory?: Inventory | null;
-  files?: [string, FileEntry][];
-  filesIndexed?: boolean;
-  filesRules?: number;
+export type Health =
+  | { kind: "ok" }
+  | { kind: "needsSignIn" }
+  | { kind: "throttled"; until: string }
+  | { kind: "capped" }
+  | { kind: "failed"; message: string };
+
+/** The fields of the engine's state this extension reads. */
+export interface StateView {
+  connected: boolean;
+  paused: boolean;
+  health: Health;
+  lastSyncAt: string | null;
+  listingComplete: boolean;
+  known: number;
+  files: { known: number; fetched: number };
 }
 
-export function encodeState(state: SyncState): StoredState {
-  return {
-    connected: state.connected,
-    paused: state.paused,
-    known: [...state.known],
-    backfilled: state.backfilled,
-    lastSyncAt: state.lastSyncAt,
-    retryAt: state.retryAt,
-    health: state.health,
-    strikes: state.strikes,
-    day: state.day,
-    fetchedToday: state.fetchedToday,
-    deferred: [...state.deferred],
-    nextSlot: state.nextSlot,
-    slowdown: state.slowdown,
-    resume: state.resume,
-    skipped: state.skipped,
-    inventory: state.inventory,
-    files: [...state.files],
-    filesIndexed: state.filesIndexed,
-    filesRules: state.filesRules,
-  };
+function record(text: string): Record<string, unknown> {
+  if (text.trim() === "") return {};
+  const parsed = JSON.parse(text) as unknown;
+  return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
 }
 
-/** Every field defaults, so state from an older build still reads. */
-export function decodeState(stored: StoredState | undefined): SyncState {
-  const state = emptyState();
-  if (!stored) return state;
+export function viewOf(text: string): StateView {
+  const state = record(text);
+  const files = typeof state.files === "object" && state.files !== null ? Object.values(state.files as Record<string, { status?: { kind?: unknown } }>) : [];
+  const health = typeof state.health === "object" && state.health !== null ? (state.health as Health) : { kind: "ok" as const };
   return {
-    ...state,
-    connected: stored.connected ?? false,
-    paused: stored.paused ?? false,
-    known: new Map(stored.known ?? []),
-    backfilled: stored.backfilled ?? false,
-    lastSyncAt: stored.lastSyncAt ?? null,
-    retryAt: stored.retryAt ?? null,
-    health: stored.health ?? { kind: "ok" },
-    strikes: stored.strikes ?? 0,
-    day: stored.day ?? null,
-    fetchedToday: stored.fetchedToday ?? 0,
-    deferred: new Map(stored.deferred ?? []),
-    nextSlot: stored.nextSlot ?? null,
-    slowdown: stored.slowdown ?? 0,
-    resume: stored.resume ?? null,
-    skipped: stored.skipped ?? 0,
-    inventory: stored.inventory ?? null,
-    files: new Map(stored.files ?? []),
-    filesIndexed: stored.filesIndexed ?? false,
-    filesRules: stored.filesRules ?? 0,
+    connected: state.connected === true,
+    paused: state.paused === true,
+    health,
+    lastSyncAt: typeof state.lastSyncAt === "string" ? state.lastSyncAt : null,
+    listingComplete: state.listingComplete === true,
+    known: typeof state.known === "object" && state.known !== null ? Object.keys(state.known).length : 0,
+    files: { known: files.length, fetched: files.filter((file) => file.status?.kind === "fetched").length },
   };
 }
 
@@ -86,12 +51,22 @@ export class StateStore {
     return `state:${serviceId}`;
   }
 
-  async load(serviceId: string): Promise<SyncState> {
-    return decodeState(await this.kv.get<StoredState>(this.key(serviceId)));
+  /** The engine's JSON, or an empty string for a service never switched on. */
+  async load(serviceId: string): Promise<string> {
+    return (await this.kv.get<string>(this.key(serviceId))) ?? "";
   }
 
-  async save(serviceId: string, state: SyncState): Promise<void> {
-    await this.kv.set(this.key(serviceId), encodeState(state));
+  async save(serviceId: string, state: string): Promise<void> {
+    await this.kv.set(this.key(serviceId), state);
+  }
+
+  /** Sets the person's switches and keeps every field the engine wrote. */
+  async update(serviceId: string, change: { connected?: boolean; paused?: boolean; clearSignIn?: boolean }): Promise<void> {
+    const state = record(await this.load(serviceId));
+    if (change.connected !== undefined) state.connected = change.connected;
+    if (change.paused !== undefined) state.paused = change.paused;
+    if (change.clearSignIn && (state.health as Health | undefined)?.kind === "needsSignIn") state.health = { kind: "ok" };
+    await this.save(serviceId, JSON.stringify(state));
   }
 
   /** Forgets everything but that the service exists: what switching it off does. */

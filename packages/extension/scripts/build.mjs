@@ -17,6 +17,9 @@ const { manifest } = await import(join(root, "src/manifest.ts"));
 const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 const zip = process.argv.includes("--zip");
 
+// The shared engine first: generated/ holds its WebAssembly and bindings.
+execFileSync("node", [join(root, "scripts/build-wasm.mjs")], { stdio: "inherit" });
+
 const targets = {
   chromium: { target: "chrome120", backgroundFormat: "esm" },
   firefox: { target: "firefox128", backgroundFormat: "iife" },
@@ -30,6 +33,7 @@ for (const [name, options] of Object.entries(targets)) {
   await build({ ...shared, entryPoints: [join(root, "src/background.ts")], outfile: join(out, "background.js"), format: options.backgroundFormat });
   await build({ ...shared, entryPoints: [join(root, "src/ui/popup.ts")], outfile: join(out, "popup.js"), format: "esm" });
   cpSync(join(root, "static"), out, { recursive: true });
+  cpSync(join(root, "generated/memoar_account_sync_wasm_bg.wasm"), join(out, "core.wasm"));
   writeFileSync(join(out, "manifest.json"), `${JSON.stringify(manifest(name, version), null, 2)}\n`);
   if (zip) {
     const archive = join(root, "dist", `memoar-${name}-${version}.zip`);

@@ -8,7 +8,9 @@
  */
 import { type ArchiveApi, ArchiveError, type Credential } from "./api.js";
 import { uuidV7 } from "./paths.js";
-import { fromBase64, type Outbox, type OutboxEntry } from "../store/outbox.js";
+import { type Masks, redact } from "../core.js";
+import { fromBase64, type Outbox, type OutboxEntry, toBase64 } from "../store/outbox.js";
+import { sha256Hex } from "./paths.js";
 
 const BATCH_LIMIT = 32;
 const BATCH_BYTES = 64 * 1024 * 1024;
@@ -32,8 +34,36 @@ export class Uploader {
     private readonly apiKey: string,
     private readonly machineId: string,
     private readonly outbox: Outbox,
+    private readonly masks: Masks,
+    /** False once the person signed out or switched account: the drain stops. */
+    private readonly alive: () => boolean = () => true,
     private readonly clock: () => number = Date.now,
   ) {}
+
+  /**
+   * An entry queued under weaker masks than the current ones is masked again
+   * before it is offered, and dropped if it cannot be. Nothing goes up under
+   * masks the person has since made stricter.
+   */
+  private async reconcile(entry: OutboxEntry): Promise<OutboxEntry | null> {
+    const stricter = (Object.keys(this.masks) as (keyof Masks)[]).some((key) => this.masks[key] && !entry.masks[key]);
+    if (!entry.maskable || !stricter) return entry;
+    const masks: Masks = {
+      secrets: this.masks.secrets || entry.masks.secrets,
+      emailAddresses: this.masks.emailAddresses || entry.masks.emailAddresses,
+      homePaths: this.masks.homePaths || entry.masks.homePaths,
+    };
+    let bytes: Uint8Array;
+    try {
+      bytes = redact(fromBase64(entry.body), masks);
+    } catch {
+      await this.outbox.drop(entry);
+      return null;
+    }
+    const next: OutboxEntry = { ...entry, masks, body: toBase64(bytes), sha256: await sha256Hex(bytes), size: bytes.length };
+    await this.outbox.replace(next);
+    return next;
+  }
 
   private async credential(renew = false): Promise<Credential> {
     const now = this.clock();
@@ -65,11 +95,14 @@ export class Uploader {
     const report: DrainReport = { uploaded: 0, duplicates: 0, failed: 0, stopped: null };
     try {
       for (let pass = 0; pass < MAX_BATCHES; pass += 1) {
-        const batch = await this.outbox.due(this.clock(), BATCH_LIMIT, BATCH_BYTES);
-        if (batch.length === 0) break;
+        if (!this.alive()) { report.stopped = "signed out"; break; }
+        const due = await this.outbox.due(this.clock(), BATCH_LIMIT, BATCH_BYTES);
+        if (due.length === 0) break;
+        const batch = (await Promise.all(due.map((entry) => this.reconcile(entry)))).filter((entry): entry is OutboxEntry => entry !== null);
+        if (batch.length === 0) continue;
         const stop = await this.pass(batch, report);
         if (stop !== null) { report.stopped = stop; break; }
-        if (batch.length < BATCH_LIMIT) break;
+        if (due.length < BATCH_LIMIT) break;
       }
     } catch (error) {
       report.stopped = error instanceof Error ? error.message : String(error);
@@ -82,6 +115,7 @@ export class Uploader {
     const claimed: OutboxEntry[] = [];
     let stop: string | null = null;
     for (const entry of batch) {
+      if (!this.alive()) return "signed out";
       if (!missing.has(entry.sha256)) { claimed.push(entry); report.duplicates += 1; continue; }
       try {
         await this.put(entry);
@@ -95,7 +129,7 @@ export class Uploader {
         if (refused === undefined) { stop = error instanceof Error ? error.message : String(error); break; }
       }
     }
-    if (claimed.length === 0) return stop;
+    if (claimed.length === 0 || !this.alive()) return stop ?? (this.alive() ? null : "signed out");
     const batchId = uuidV7(this.clock());
     const receipt = await this.api.manifest(await this.credential(), this.machineId, batchId, claimed.map((entry) => ({
       sha256: entry.sha256, size: entry.size, source: entry.source, sourcePath: entry.sourcePath, modifiedAt: entry.modifiedAt,

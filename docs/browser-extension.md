@@ -1,47 +1,44 @@
 # Browser extension
 
-The browser extension archives the signed-in person's own chat conversations in their memoar account, the way the desktop app's account sync does, from the browser they already use. One source tree in `packages/extension` builds two packages: `dist/chromium` for Chrome, Edge, Brave, Opera, Vivaldi and Arc, and `dist/firefox` for Firefox. ChatGPT (chatgpt.com) and Claude (claude.ai) are supported. Safari comes later.
+The browser extension archives the signed-in person's own chat conversations in their memoar account, from the browser they already use. It runs the same account sync engine as the desktop app. One source tree in `packages/extension` builds two packages: `dist/chromium` for Chrome, Edge, Brave, Opera, Vivaldi and Arc, and `dist/firefox` for Firefox. ChatGPT (chatgpt.com) and Claude (claude.ai) are supported. Safari comes later.
 
-## What it reuses from the desktop app
+## One engine, two hosts
 
-| Part | Desktop app | Extension |
+`agent/crates/memoar-account-sync` holds everything that decides what to fetch and what to upload: the ChatGPT and Claude adapters and their attachment rules, the pass (listing, resume, inventory, deferred skips, the file pass), pacing (1 to 3 s between requests, 400 fetches per service per UTC day, one credit per 3 min 36 s, at most 12 carried, backoff from 15 minutes doubling to a day), the state kept between passes, and the masks. It has no web view, threads, sleeping or filesystem.
+
+A pass is a step machine (`machine::Machine`). The host asks `next(now)` for an action, does it, and feeds the answer back:
+
+| Action | Desktop app | Extension |
 | --- | --- | --- |
-| Service adapters | `account_sync/chatgpt.rs`, `claude.rs`, `*_files.rs` | `src/services/` with the same endpoints, source ids (`chatgpt-web`, `claude-web`, `<source>-file`) and `verified` flags |
-| Pass, listing, resume, inventory | `engine.rs`, `inventory.rs` | `src/sync/engine.ts`, `changes.ts` |
-| Pacing | `pacing.rs`: 1 to 3 s between requests, 400 fetches per service per UTC day, one credit per 3 min 36 s, at most 12 carried, backoff from 15 min doubling to a day | `src/sync/pacing.ts`, same numbers |
-| Attachments | `file_pass.rs`, `files.rs` | `src/sync/file-pass.ts`, same credits, retries and 64 MiB limit |
-| The in-page request | `web/script.rs` | `src/transport/page-request.ts`, injected with `scripting.executeScript` |
-| Masks | `memoar-daemon/src/redaction.rs` and the shared secret catalogue | `src/mask/`, which imports `server/src/secret-catalogue.ts` and `secret-value.ts` |
-| Sign-in | `memoar login`: device grant, `POST /machines`, a capture-scoped API key | `src/archive/sign-in.ts`, the same routes |
-| Upload | the queue's delta pass: `/ingest/delta`, `PUT /ingest/artifacts/{sha256}`, `/ingest/manifests` | `src/archive/uploader.ts`, whole uncompressed bodies |
+| `Fetch(request)` | the signed-in web view | `scripting.executeScript` in an open tab of the service, else the background with the service's host permission |
+| `Wait(duration)` | `thread::sleep` | `setTimeout` |
+| `Store`, `StoreFile` | the offline queue | masked into the extension's outbox |
+| `Stored { id }` | the kept conversation file | none: uploaded conversations are not kept |
+| `Checkpoint(state)` | `state.json` | extension storage, the same JSON |
 
-No contract change was needed. The machine registers with `platform: "browser-extension"`, a free string in the contract.
+The desktop app drives it with `engine::run`, a blocking loop over the same machine. The extension drives it from JavaScript through `agent/crates/memoar-account-sync-wasm`, compiled to WebAssembly with wasm-bindgen (`generated/`, packaged as `core.wasm`). The adapters stay synchronous code that calls `Transport::send`: the machine runs an adapter call against the answers it has and suspends it at the first request it has none for, so the desktop app's ten unverified adapters run on the same engine unchanged.
 
-## Requests to the chat services
+What the extension still does itself is browser glue: requests in the page, storage, alarms, permissions, the popup, sign-in and the upload HTTP calls. One piece of service knowledge is copied: an extension may not evaluate script text, so the engine names the header a request needs (`chatgpt-bearer`) and `src/transport/page-request.ts` holds its own copy of ChatGPT's header script.
 
-Each request runs inside an open tab of the service, in the extension's isolated world, so it carries the site's cookies as the site's own UI does. ChatGPT's access token is read from `/api/auth/session` inside that page and kept there. With no tab open, the same function runs in the background with the service's host permission. A signed file link on another origin carries no cookies and always runs in the background.
+Parity is tested. The core crate runs `tests/fixtures/pass-scenarios.json` and `masking-golden.json` natively. `packages/extension/test/wasm-parity.test.ts` runs the same fixtures, and the archive's secret corpus, through the WebAssembly build and the extension's own pass runner.
 
-A service is off until the person switches it on in the popup, which asks for that service's host permission inside the click. Nothing is read from a service that was not switched on.
+## Masks
 
-Opening or moving within a conversation on a switched-on service nudges a pass, at most every five minutes. Passes also run on the desktop schedule: every 30 minutes, every 15 during a backfill. Every pass spends the same daily credits.
+Masking runs in the extension before anything is queued, always, with the capture agent's rules from the shared crate: credentials (the catalogue the archive is held to in `server/test/fixtures/secret-scanner/`), email addresses and home folder paths. Credentials are on by default. Attachment files are masked only when their media type is text. Bytes that cannot be masked safely are refused.
 
-## Masking
+Each queued entry records the masks it was masked with. If the person makes the masks stricter before it is uploaded, it is masked again with the stricter set, and dropped if it cannot be. Nothing goes up under masks weaker than the current ones.
 
-Masking runs in the extension before anything is queued, always, whether or not the desktop app is installed. Three switches, the desktop app's: credentials, email addresses, home folder paths. Credentials are on by default. The other two start off, as in a fresh desktop install.
+## Accounts
 
-The credential rules are the archive's own catalogue, held to `server/test/fixtures/secret-scanner/corpus.json`, the same corpus the capture agent is held to. Email and path masking are ported from `redaction.rs`, with V8 regular expressions that spell out Rust's Unicode `\w`, `\s` and `\b`. Both sides are tested against `agent/crates/memoar-daemon/tests/fixtures/masking-golden.json` (`src/tests/redaction_golden.rs` and `test/masking-golden.test.ts`).
+Everything per account (sync state, the services switched on, the upload queue) is stored under the binding of the archive URL and the account on it (the user id from `/auth/me`, else the machine the sign-in registered). A pass or an upload belongs to the binding it started under and stops at its next step when the person signs out or signs in to another account. Signing in to another account starts with every service off and an empty queue. What the first account queued stays bound to it and goes up only when that account signs in again.
 
-Attachment files are masked only when their media type is text, as in the desktop queue. Bytes that are not UTF-8 are refused when a lossy reading shows something a mask would remove.
+## Sign-in and upload
+
+Sign-in is `memoar login`'s: the device grant, `POST /machines` with `platform: "browser-extension"`, and an API key scoped to `archive:read`, `archive:write`, `ingest:write` and `machines:write`. It works with the hosted archive or a self-hosted URL, whose host permission is asked for at sign-in. Upload is the capture agent's delta pass: `/ingest/delta`, `PUT /ingest/artifacts/{sha256}` whole and uncompressed, then `/ingest/manifests`, with the receipt checked. No contract change was needed.
 
 ## Running next to the desktop app
 
-The desktop app registers no native messaging host today. The extension therefore does not depend on one:
-
-- **Duplicates.** The archive files a session by tenant, source and the service's native conversation id (`session_identities`). The same conversation uploaded by the desktop app and by the extension is one session. When both masked it the same way, the bytes are identical and the delta answer skips the upload. When their masks differ, the archive keeps both captures of the one session.
-- **The daily cap.** Each client enforces 400 fetches per service per UTC day on its own. With both running on the same account, the account can see up to 800 fetches a day from this computer. There is no shared counter without a local channel.
-- **Masks.** The extension uses its own switches.
-
-`src/desktop-peer.ts` holds the client side of a version 1 protocol for a future host named `dev.memoar.desktop`. Once a desktop build ships it, the extension skips conversations the desktop holds at the same change stamp, counts the desktop's fetches today against one shared 400, and masks with the desktop's settings. The host would be registered by the desktop installer: a JSON manifest in each browser's `NativeMessagingHosts` directory on macOS and Linux (`allowed_origins` with the Chromium extension id, `allowed_extensions` with `extension@memoar.dev` for Firefox), and registry keys under `HKCU\Software\<browser>\NativeMessagingHosts` on Windows. `nativeMessaging` is an optional permission, so no browser asks for it today.
+The desktop app registers no native messaging host, and the extension does not talk to it. Each client keeps its own 400 fetches per service per UTC day, so one account can see up to 800 a day from a computer running both. The archive still files a conversation from either client as one session: sessions are keyed by tenant, source and the service's native conversation id. Identical masked bytes are not uploaded twice.
 
 ## Browser differences
 
@@ -50,15 +47,19 @@ The desktop app registers no native messaging host today. The extension therefor
 | Background | module service worker | event page of classic scripts |
 | Minimum version | 120 | 128 (ESR that reads `optional_host_permissions` in Manifest V3) |
 | Add-on id | assigned by the store | `extension@memoar.dev` |
-| Host permission for the hosted archive | granted at install | asked for at sign-in, since Manifest V3 host permissions can be held back |
+| Host permission for the hosted archive | granted at install | asked for at sign-in |
 | Storage key listing | `storage.local.getKeys` | every item read once |
 
-Permission requests are the first call in each click handler, because Firefox grants them only synchronously inside the user's gesture.
+Both manifests allow `'wasm-unsafe-eval'` for extension pages, which compiling the engine needs. Permission requests are the first call in each click handler, because Firefox grants them only synchronously inside the user's gesture.
 
 ## Build and load
 
+The build needs the Rust target and the wasm-bindgen CLI at the version the crate pins:
+
 ```
-npm run build --workspace @memoar/extension          # dist/chromium and dist/firefox
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.132 --locked
+npm run build --workspace @memoar/extension          # generated/, dist/chromium, dist/firefox
 node packages/extension/scripts/build.mjs --zip      # and a zip of each
 ```
 
@@ -68,4 +69,4 @@ Firefox: open `about:debugging#/runtime/this-firefox`, choose **Load Temporary A
 
 ## Adding a service
 
-Port the desktop adapter to `src/services/<service>.ts` implementing `Service`, with the desktop's `id`, `source` and `verified` value, add it to `SERVICES` in `src/services/registry.ts`, and add its header kind to `page-request.ts` if the page computes one. The ten unverified desktop adapters are not in the extension yet.
+Move the desktop adapter from `agent/crates/memoar-desktop/src/account_sync/<service>.rs` into `memoar-account-sync`, add it to `verified_services()` once a real account has synced through it, and, if the page computes a header, add its kind to `header_kind` and to `page-request.ts`.
