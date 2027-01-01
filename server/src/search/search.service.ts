@@ -4,6 +4,7 @@ import { Tenant } from "../auth.js";
 import { sessionSummary } from "../sessions.js";
 import { ARCHIVE_STORE, SEARCH_BACKEND, SEMANTIC_SEARCH_PROVIDER } from "../tokens.js";
 import { augmentWithNotes, type NoteAugment, type NoteSearchStore } from "./note-hits.js";
+import { commitCandidates, withCommitHits, type CommitSearchStore } from "./commit-hits.js";
 import { evidenceTerms, passages, type Passage } from "./evidence.js";
 import { type SearchBackend, type SearchCandidate, type SearchFilters, words } from "./backends.js";
 import type { SemanticSearchProvider } from "./embeddings.js";
@@ -70,7 +71,7 @@ export class SearchService {
     @Inject(SEARCH_BACKEND) private readonly backend: SearchBackend,
     @Inject(SEMANTIC_SEARCH_PROVIDER) private readonly semantic: SemanticSearchProvider,
     /** Where notes are searched. Absent, a search reads transcripts only. */
-    @Optional() @Inject(ARCHIVE_STORE) private readonly notes: NoteSearchStore | null = null,
+    @Optional() @Inject(ARCHIVE_STORE) private readonly notes: (NoteSearchStore & CommitSearchStore) | null = null,
   ) {}
 
   async evidence(context: TenantContext, candidate: SearchCandidate, query: string, maximum: number): Promise<Passage[]> {
@@ -120,6 +121,7 @@ export class SearchService {
   async response(context: TenantContext, query: string, mode: "hybrid" | "lexical" | "semantic", filters: SearchFilters, limit: number): Promise<Record<string, unknown>> {
     const started = performance.now();
     const result = await this.execute(context, query, mode, filters, limit);
+    if (this.notes) result.candidates = withCommitHits(await commitCandidates(this.notes, context, query, limit), result.candidates).slice(0, limit);
     const notes = this.notes ? await augmentWithNotes(this.notes, context, query, filters, limit, result.candidates) : undefined;
     return searchResponseBody(result, started, notes);
   }

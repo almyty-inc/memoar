@@ -30,7 +30,7 @@ export class CapabilitiesController {
       connectorCount: connectors.length,
       uploadFormats: this.parsers.uploadFormats(),
       // What `PUT /ingest/artifacts/{sha256}` takes beyond a whole plain file.
-      ingest: { zstd: true, append: true, attachments: true, maxArtifactBytes: maxArtifactBytes() },
+      ingest: { zstd: true, append: true, attachments: true, maxArtifactBytes: maxArtifactBytes(), commitLinks: true },
     };
   }
 }

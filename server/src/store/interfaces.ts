@@ -422,4 +422,5 @@ export interface ArchiveStore extends
   MemoryStore,
   ProjectStore {
   readonly privateFiles: import("./private-files.js").PrivateFiles;
+  readonly commitLinks: import("./commit-links.js").CommitLinks;
 }

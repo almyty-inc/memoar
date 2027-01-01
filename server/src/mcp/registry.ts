@@ -4,6 +4,7 @@ import type { TenantContext } from "../archive-store.js";
 import { McpAnnotationTools } from "./annotation-tools.js";
 import { McpArchiveTools } from "./archive-tools.js";
 import { McpCollectionTools } from "./collection-tools.js";
+import { McpCommitTools } from "./commit-tools.js";
 import { McpCoreTools } from "./core-tools.js";
 import { McpMemoryTools } from "./memory-tools.js";
 import { McpProjectMemoryTools } from "./project-memory-tools.js";
@@ -30,8 +31,9 @@ export class McpToolRegistry {
     @Inject(McpSharingTools) sharing: McpSharingTools,
     @Inject(McpProjectMemoryTools) projectMemory: McpProjectMemoryTools,
     @Inject(McpMemoryTools) memory: McpMemoryTools,
+    @Inject(McpCommitTools) commits: McpCommitTools,
   ) {
-    this.groups = [core, archive, annotations, collections, sharing, projectMemory, memory];
+    this.groups = [core, archive, annotations, collections, sharing, projectMemory, memory, commits];
   }
 
   get tools(): Tool[] {

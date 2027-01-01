@@ -24,6 +24,8 @@ import { McpCoreTools } from "../src/mcp/core-tools.js";
 import { McpMemoryTools } from "../src/mcp/memory-tools.js";
 import { McpProjectMemoryTools } from "../src/mcp/project-memory-tools.js";
 import { McpToolRegistry } from "../src/mcp/registry.js";
+import { McpCommitTools } from "../src/mcp/commit-tools.js";
+import { CommitLinksService } from "../src/commits/commit-links.service.js";
 import { McpSharingTools } from "../src/mcp/sharing-tools.js";
 import { MemoryService } from "../src/memory/memory.service.js";
 import { DeterministicLexicalBackend, DisabledSemanticSearchProvider, PackService, SearchService } from "../src/search.js";
@@ -53,6 +55,7 @@ export function buildRegistry(store: ArchiveStore, now = () => new Date("2026-08
     new McpSharingTools(new SharingService(store)),
     new McpProjectMemoryTools(new DistillationService(store, new DisabledDistillationProvider())),
     new McpMemoryTools(new MemoryService(store)),
+    new McpCommitTools(new CommitLinksService(store)),
   );
 }
 

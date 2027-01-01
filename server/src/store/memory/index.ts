@@ -12,6 +12,7 @@ import { MemoryArtifactStore, MemoryJobStore, MemoryMachineStore, MemorySettings
 import type { LineageRow } from "../lineage.js";
 import { MemorySessionStore } from "./sessions.js";
 import { MemoryAttachmentStore } from "./attachments.js";
+import { MemoryCommitLinks } from "./commit-links.js";
 import { MemoryProjectStore } from "./projects.js";
 import type { ProjectOverrideRecord, ProjectPathRecord } from "../projects.js";
 import type { SessionStats } from "../session-stats.js";
@@ -26,6 +27,7 @@ import { MemoryTables } from "./tables.js";
  */
 export class DevArchiveStore implements ArchiveStore {
   private readonly tables = new MemoryTables();
+  readonly commitLinks = new MemoryCommitLinks(this.tables);
   readonly privateFiles = this.tables.privateFiles;
   private readonly sessionStore = new MemorySessionStore(this.tables);
   private readonly annotationStore = new MemoryAnnotationStore(this.tables, this.sessionStore);

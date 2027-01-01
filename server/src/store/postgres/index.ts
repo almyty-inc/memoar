@@ -1,4 +1,5 @@
 import { PostgresPrivateFiles } from "../private-files.js";
+import { PostgresCommitLinks } from "./commit-links.js";
 import type { DataSource } from "typeorm";
 import type { Annotation, AnnotationKind, MemoryDocument, MemoryRevision, Visibility } from "../../../libs/canonical/src/generated.js";
 import type { ArchivedSession, SessionFacetCounts, SessionFilter, SessionHeader, SessionHeaderPage, SessionPage, SessionTurnPage, TenantContext } from "../context.js";
@@ -49,10 +50,12 @@ export class PostgresArchiveStore implements ArchiveStore, PassageIndexStore {
   private readonly projects: PostgresProjectStore;
 
   readonly privateFiles: PostgresPrivateFiles;
+  readonly commitLinks: PostgresCommitLinks;
 
   constructor(dataSource: DataSource) {
     const runner = new TenantRunner(dataSource);
     this.privateFiles = new PostgresPrivateFiles(runner);
+    this.commitLinks = new PostgresCommitLinks(runner);
     this.sessions = new PostgresSessionStore(runner);
     this.annotations = new PostgresAnnotationStore(runner, this.sessions);
     this.collections = new PostgresCollectionStore(runner);
