@@ -27,7 +27,7 @@ function CommitSessions({ link, archive, onOpen }: { link: CommitLink; archive: 
   }
   if (!others.length) return <span className="meta">No other session</span>;
   return (
-    <span className="commit-sessions">
+    <span className="file-actions">
       {others.map((item) => (
         <Button key={item.session.id} size="sm" onClick={() => onOpen(item.session.id)}>{item.session.title}</Button>
       ))}
@@ -52,7 +52,7 @@ export function SessionCommits({ sessionId, archive, onOpen }: {
   }, [archive, sessionId]);
   if (!links.length) return null;
   return (
-    <details className="session-files session-commits">
+    <details className="session-files">
       <summary><GitCommitHorizontal size={14} aria-hidden /> Commits ({links.length})</summary>
       {links.map((link) => {
         const page = commitPage(link.repository, link.commitSha);
