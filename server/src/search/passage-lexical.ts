@@ -1,5 +1,8 @@
 import type { EntityManager } from "typeorm";
-import { allTermsQuery, correctableTerms, lexemeQuery, parseQuery, termQueries, type ParsedQuery } from "./passages/terms.js";
+import { corpusTerms } from "./passages/term-stats.js";
+import { atLeastQuery, BM25_B, BM25_K1, firstMinimumMatch, maximumScore, retrievalTerms, type CorpusTerms } from "./passages/term-weights.js";
+import { correctableTerms, lexemeQuery, parseQuery, type ParsedQuery } from "./passages/terms.js";
+import type { WeightedLexeme } from "./passages/excerpt.js";
 import { sessionConditions, type SearchFilters } from "./session-filters.js";
 
 /** One session found through its passages, with the passage that matched best. */
@@ -11,18 +14,20 @@ export interface PassageHit {
   turnEnd: number | null;
 }
 
+export interface PassageLexicalResult {
+  hits: PassageHit[];
+  /** The query's lexemes with their weights, for choosing the excerpt. */
+  lexemes: WeightedLexeme[];
+  /** Whether the hits hold every informative term of the query, not just some. */
+  precise: boolean;
+}
+
 /**
- * The most matching passages one search ranks. A word in every passage of a
- * 300,000-passage archive took 0.4 s to rank at 20,000 and 1.3 s with an agent
- * filter, most of it reading rows. A query that matches more than this is too
- * broad for its ranking to mean much, and a narrower one is ranked whole.
+ * The most matching passages one round scores. A round that matches more is
+ * too broad for its ranking to mean much, and the rounds are built so that the
+ * first ones are narrow: they ask for several rare terms together.
  */
-const MATCHED_PASSAGES = 4_000;
-/**
- * The most passages counted for a term's rarity. Counting reads rows too, and
- * past this many a term is common, whatever the exact number.
- */
-const COUNTED_PASSAGES = 2_000;
+const SCANNED_PASSAGES = 10_000;
 /** How much each further matching passage of a session adds: a little, on a log scale. */
 const SPREAD_BONUS = 0.05;
 /** How much a title that resembles the query adds. */
@@ -30,36 +35,47 @@ const TITLE_BONUS = 0.3;
 /** Similar archive words tried for each misspelled query word. */
 const CORRECTIONS_PER_WORD = 3;
 
-interface Tier { tsquery: string; terms?: { queries: string[]; weights: number[] } }
+interface Scoring { queries: string[]; weights: number[]; averageLength: number; maximum: number }
+type Row = PassageHit & { matched: boolean };
 
 /**
- * Ranks the passages that match a tsquery, keeps each session's best, and
- * returns the page. A session whose title resembles the query is a candidate
- * too, quoted from its first passage, as the session-level search did.
+ * A passage's BM25 score as a share of the best a passage of average length
+ * could reach. Term frequency is taken as one: a passage is at most 1,500
+ * characters, where a second mention says little, and Postgres would have to
+ * unpack every matching passage's positions to count them.
  */
-async function runTier(manager: EntityManager, tenantId: string, raw: string, tier: Tier, filters: SearchFilters, limit: number): Promise<(PassageHit & { matched: boolean })[]> {
+function bm25Sql(scoring: Scoring, values: unknown[]): { cte: string; score: string } {
+  values.push(scoring.queries, scoring.weights, scoring.averageLength, scoring.maximum);
+  const [queries, weights, average, maximum] = [values.length - 3, values.length - 2, values.length - 1, values.length];
+  return {
+    cte: `terms AS MATERIALIZED (
+      SELECT to_tsquery('simple', w.q) AS tq, w.weight FROM unnest($${queries}::text[], $${weights}::float8[]) AS w(q, weight)
+    ),`,
+    score: `(SELECT coalesce(sum(t.weight), 0) FROM terms t WHERE p.tsv @@ t.tq)
+      * ${BM25_K1 + 1} / (1 + ${BM25_K1} * (1 - ${BM25_B} + ${BM25_B} * length(p.tsv) / $${average}::float8)) / $${maximum}::float8`,
+  };
+}
+
+/**
+ * Scores the passages that match a tsquery, keeps each session's best, and
+ * returns the page. A session whose title resembles the query is a candidate
+ * too, quoted from its first passage.
+ */
+async function runRound(manager: EntityManager, tenantId: string, raw: string, tsquery: string, scoring: Scoring | null, filters: SearchFilters, limit: number): Promise<Row[]> {
   const values: unknown[] = [tenantId];
   const conditions = sessionConditions(filters, values);
-  values.push(tier.tsquery);
+  values.push(tsquery);
   const query = `to_tsquery('simple', $${values.length})`;
   values.push(raw);
   const rawIndex = values.length;
-  values.push(MATCHED_PASSAGES, limit);
+  values.push(SCANNED_PASSAGES, limit);
   const [capIndex, limitIndex] = [values.length - 1, values.length];
-  let weighted = `ts_rank_cd(p.tsv, ${query})`;
-  let termsCte = "";
-  if (tier.terms) {
-    values.push(tier.terms.queries, tier.terms.weights);
-    termsCte = `terms AS MATERIALIZED (
-      SELECT to_tsquery('simple', w.q) AS tq, w.weight FROM unnest($${values.length - 1}::text[], $${values.length}::float8[]) AS w(q, weight)
-    ),`;
-    weighted = `(SELECT coalesce(sum(t.weight), 0) FROM terms t WHERE p.tsv @@ t.tq) + 0.1 * ts_rank_cd(p.tsv, ${query})`;
-  }
-  const rows: { id: string; score: number; text: string | null; turnStart: number | null; turnEnd: number | null; matched: boolean }[] = await manager.query(`
-    WITH ${termsCte} filtered AS MATERIALIZED (
+  const bm25 = scoring ? bm25Sql(scoring, values) : { cte: "", score: `ts_rank_cd(p.tsv, ${query})` };
+  const rows: (Row & { score: number | string })[] = await manager.query(`
+    WITH ${bm25.cte} filtered AS MATERIALIZED (
       SELECT id, title, "capturedUpdatedAt" FROM sessions WHERE ${conditions.join(" AND ")}
     ), hits AS MATERIALIZED (
-      SELECT p."sessionId", p.id, p.ordinal, ${weighted} AS rank
+      SELECT p."sessionId", p.id, p.ordinal, ${bm25.score} AS rank
         FROM session_passages p
        WHERE p."tenantId" = $1 AND p.tsv @@ ${query} AND p."sessionId" IN (SELECT id FROM filtered)
        LIMIT $${capIndex}
@@ -86,32 +102,6 @@ async function runTier(manager: EntityManager, tenantId: string, raw: string, ti
   return rows.map((row) => ({ ...row, score: Number(row.score) }));
 }
 
-/**
- * How rare each term is in the archive, as a BM25 weight. A term in most
- * passages ("the", "der", "и", "的") weighs almost nothing, in every language,
- * without a list of such words for each one. A term in no passage is left out,
- * and a very common one stops being a reason to match at all when the query
- * has rarer terms.
- */
-async function termWeights(manager: EntityManager, tenantId: string, parsed: ParsedQuery): Promise<{ tsquery: string; queries: string[]; weights: number[] } | null> {
-  const queries = termQueries(parsed);
-  if (queries.length < 2) return null;
-  const rows: { q: string; df: string; total: string }[] = await manager.query(`
-    SELECT w.q, (SELECT count(*) FROM (
-             SELECT 1 FROM session_passages p WHERE p."tenantId" = $1 AND p.tsv @@ to_tsquery('simple', w.q) LIMIT $3
-           ) capped) AS df,
-           greatest((SELECT reltuples FROM pg_class WHERE oid = 'session_passages'::regclass), 1) AS total
-      FROM unnest($2::text[]) AS w(q)
-  `, [tenantId, queries, COUNTED_PASSAGES]);
-  const counted = rows.map((row) => ({ q: row.q, df: Number(row.df), total: Math.max(Number(row.total), Number(row.df)) }))
-    .filter((row) => row.df > 0);
-  if (counted.length === 0) return null;
-  const weights = counted.map((row) => Math.log(1 + (row.total - row.df + 0.5) / (row.df + 0.5)));
-  const rare = counted.filter((row) => row.df < COUNTED_PASSAGES);
-  const matching = (rare.length > 0 ? rare : counted).map((row) => row.q);
-  return { tsquery: matching.join(" | "), queries: counted.map((row) => row.q), weights };
-}
-
 /** Archive words that look like the query's longest words, for a query that matched nothing. */
 async function corrections(manager: EntityManager, tenantId: string, parsed: ParsedQuery): Promise<string | null> {
   const words = correctableTerms(parsed);
@@ -127,29 +117,60 @@ async function corrections(manager: EntityManager, tenantId: string, parsed: Par
   return lexemes.length > 0 ? lexemes.join(" | ") : null;
 }
 
+/** Keeps each session's best row across rounds. Scores are BM25 shares in every round, so they compare. */
+function merge(into: Map<string, Row>, rows: readonly Row[]): void {
+  for (const row of rows) {
+    const current = into.get(row.id);
+    if (!current || row.score > current.score || (row.matched && !current.matched)) into.set(row.id, row);
+  }
+}
+
+function weightedLexemes(corpus: CorpusTerms): WeightedLexeme[] {
+  return corpus.terms.flatMap((term) => term.term.lexemes.map((lexeme) => ({ lexeme, weight: term.idf })));
+}
+
+const matchedCount = (found: ReadonlyMap<string, Row>): number => [...found.values()].filter((row) => row.matched).length;
+
 /**
- * Lexical search over passages, most precise first.
+ * Lexical search over passages, ranked by BM25.
  *
- * Every term in one passage first. If no passage has them all, any term,
- * weighted by how rare it is. If still nothing, the archive's words that look
- * like the query's longest words, for a misspelled query.
+ * Passages are found by the query's rarest terms, in rounds from narrow to
+ * broad: first the passages holding most of them, then fewer, until a page is
+ * full. Every round scores with all the query's terms, common ones included
+ * at their small weight, so the rounds merge into one ranking. A question in
+ * full sentences is searched by its rare words and a short keyword query by
+ * all of its words. If nothing matches, the archive's words that look like
+ * the query's longest words, for a misspelled query.
  */
-export async function passageLexical(manager: EntityManager, tenantId: string, query: string, filters: SearchFilters, limit: number): Promise<{ hits: PassageHit[]; lexemes: string[] }> {
+export async function passageLexical(manager: EntityManager, tenantId: string, query: string, filters: SearchFilters, limit: number): Promise<PassageLexicalResult> {
   const parsed = parseQuery(query);
-  const lexemes = parsed.terms.flatMap((term) => term.lexemes);
-  const strict = allTermsQuery(parsed);
-  if (!strict) return { hits: [], lexemes };
-  let rows = await runTier(manager, tenantId, query, { tsquery: strict }, filters, limit);
-  if (rows.some((row) => row.matched)) return { hits: rows, lexemes };
-  const weighted = parsed.anyTerm ? null : await termWeights(manager, tenantId, parsed);
-  if (weighted) {
-    rows = await runTier(manager, tenantId, query, { tsquery: weighted.tsquery, terms: weighted }, filters, limit);
-    if (rows.some((row) => row.matched)) return { hits: rows, lexemes };
+  if (parsed.terms.length === 0) return { hits: [], lexemes: [], precise: false };
+  const corpus = await corpusTerms(manager, tenantId, parsed);
+  const lexemes = weightedLexemes(corpus);
+  const scoring: Scoring = {
+    queries: corpus.terms.map((term) => term.term.tsquery),
+    weights: corpus.terms.map((term) => term.idf),
+    averageLength: Math.max(1, corpus.averageLength),
+    maximum: maximumScore(corpus.terms),
+  };
+  const found = new Map<string, Row>();
+  let precise = false;
+  const retrieval = parsed.anyTerm ? [...corpus.terms] : retrievalTerms(corpus.terms);
+  const first = parsed.anyTerm ? 1 : firstMinimumMatch(retrieval.length);
+  for (let minimum = first; minimum >= 1; minimum -= 1) {
+    const rows = await runRound(manager, tenantId, query, atLeastQuery(retrieval, minimum), scoring, filters, limit);
+    merge(found, rows);
+    if (minimum === retrieval.length && rows.some((row) => row.matched)) precise = true;
+    if (matchedCount(found) >= limit) break;
   }
-  const corrected = await corrections(manager, tenantId, parsed);
-  if (corrected) {
-    const fixed = await runTier(manager, tenantId, query, { tsquery: corrected }, filters, limit);
-    if (fixed.length > 0) return { hits: fixed, lexemes: [...lexemes, ...corrected.split(" | ")] };
+  if (matchedCount(found) === 0) {
+    const corrected = await corrections(manager, tenantId, parsed);
+    if (corrected) {
+      const fixed = await runRound(manager, tenantId, query, corrected, null, filters, limit);
+      const extra = corrected.split(" | ").map((lexeme) => ({ lexeme, weight: 1 }));
+      if (fixed.length > 0) return { hits: fixed, lexemes: [...lexemes, ...extra], precise: false };
+    }
   }
-  return { hits: rows, lexemes };
+  const hits = [...found.values()].sort((left, right) => right.score - left.score || left.id.localeCompare(right.id)).slice(0, limit);
+  return { hits, lexemes, precise };
 }

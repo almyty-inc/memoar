@@ -98,10 +98,10 @@ function plainWord(word: string): QueryTerm {
   const article = /^ال[\p{L}\p{M}]{2,}$/u.test(word) ? word.slice(2) : null;
   const alternatives = article ? [word, article] : [word];
   if (units.length < SHORTEST_PREFIXED || /\p{N}/u.test(word)) {
-    return { lexemes: alternatives, tsquery: alternatives.length > 1 ? `(${alternatives.join(" | ")})` : word };
+    return { lexemes: alternatives, tsquery: alternatives.length > 1 ? `(${alternatives.join(" | ")})` : word, exact: alternatives };
   }
   const stem = units.slice(0, Math.max(5, Math.ceil(units.length * 0.75))).join("");
-  return { lexemes: [...alternatives, stem], tsquery: `(${alternatives.join(" | ")} | ${stem}:*)` };
+  return { lexemes: [...alternatives, stem], tsquery: `(${alternatives.join(" | ")} | ${stem}:*)`, exact: alternatives, prefix: stem };
 }
 
 /** One term of a query: its alternatives, any of which may match. */
@@ -110,21 +110,35 @@ export interface QueryTerm {
   readonly lexemes: readonly string[];
   /** The tsquery fragment, word characters only. */
   readonly tsquery: string;
+  /** Lexemes any one of which matches the term. */
+  readonly exact: readonly string[];
+  /** Lexemes beginning with this also match it. */
+  readonly prefix?: string;
+  /** Lexemes that match the term together, all of them in one passage. */
+  readonly all?: readonly string[];
 }
 
-function termOf(token: string): QueryTerm | null {
+/**
+ * The terms of an unspaced run: each character pair on its own. A question
+ * written in Chinese or Japanese is one run, and asking for all of its pairs
+ * at once asked for the whole sentence. Pairs are weighted by rarity like
+ * words, so the pairs of particles and question words count for little.
+ */
+function unspacedTerms(folded: string): QueryTerm[] {
+  const units = characters(folded);
+  if (units.length < 2) return [{ lexemes: [folded], tsquery: folded, exact: [folded] }];
+  const pairs = [...new Set(units.slice(1).map((unit, index) => `${units[index]}${unit}`))];
+  return pairs.map((pair) => ({ lexemes: [pair], tsquery: pair, exact: [pair] }));
+}
+
+function termsOf(token: string): QueryTerm[] {
   const folded = fold(token);
-  if (UNSPACED_ONLY.test(folded)) {
-    const units = characters(folded);
-    if (units.length < 2) return { lexemes: [folded], tsquery: folded };
-    const pairs = [...new Set(units.slice(1).map((unit, index) => `${units[index]}${unit}`))];
-    return { lexemes: [folded, ...pairs], tsquery: pairs.length === 1 ? pairs[0]! : `(${pairs.join(" & ")})` };
-  }
+  if (UNSPACED_ONLY.test(folded)) return unspacedTerms(folded);
   const parts = identifierParts(token);
-  if (parts.length === 0) return null;
-  if (parts.length === 1) return plainWord(parts[0]!);
+  if (parts.length === 0) return [];
+  if (parts.length === 1) return [plainWord(parts[0]!)];
   const joined = parts.join("");
-  return { lexemes: [joined, ...parts], tsquery: `(${joined} | (${parts.join(" & ")}))` };
+  return [{ lexemes: [joined, ...parts], tsquery: `(${joined} | (${parts.join(" & ")}))`, exact: [joined], all: parts }];
 }
 
 export interface ParsedQuery {
@@ -132,6 +146,9 @@ export interface ParsedQuery {
   /** The person wrote OR between terms, so any of them is enough. */
   readonly anyTerm: boolean;
 }
+
+/** The most terms a query is searched by. A question of twenty words, or a sentence of character pairs. */
+const MOST_TERMS = 24;
 
 /**
  * The terms of a query. No word is dropped as too common: which words are
@@ -149,23 +166,13 @@ export function parseQuery(query: string): ParsedQuery {
   const terms: QueryTerm[] = [];
   for (const token of tokens) {
     if (token === "OR") continue;
-    const term = termOf(token);
-    if (!term || seen.has(term.tsquery)) continue;
-    seen.add(term.tsquery);
-    terms.push(term);
+    for (const term of termsOf(token)) {
+      if (seen.has(term.tsquery)) continue;
+      seen.add(term.tsquery);
+      terms.push(term);
+    }
   }
-  return { terms: terms.slice(0, 16), anyTerm };
-}
-
-/** Every term in one passage, or null when the query has no terms. */
-export function allTermsQuery(parsed: ParsedQuery): string | null {
-  if (parsed.terms.length === 0) return null;
-  return parsed.terms.map((term) => term.tsquery).join(parsed.anyTerm ? " | " : " & ");
-}
-
-/** Every term's fragment on its own, for the any-term search and its rarity weights. */
-export function termQueries(parsed: ParsedQuery): string[] {
-  return parsed.terms.map((term) => term.tsquery);
+  return { terms: terms.slice(0, MOST_TERMS), anyTerm };
 }
 
 /** The longest single words of the query, for the misspelling fallback. */

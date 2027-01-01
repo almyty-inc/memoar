@@ -133,7 +133,8 @@ export class PostgresVectorSearchProvider implements SemanticSearchProvider {
         .sort((left, right) => right.score - left.score || left.id.localeCompare(right.id))
         .slice(0, limit);
     });
-    const lexemes = parseQuery(query).terms.flatMap((term) => term.lexemes);
+    // No archive statistics on this leg: longer words are taken as the rarer.
+    const lexemes = parseQuery(query).terms.flatMap((term) => term.lexemes.map((lexeme) => ({ lexeme, weight: Math.log(1 + [...lexeme].length) })));
     // One batched hydration instead of a query trio per result.
     const hydrated = await this.store.getSessionHeaders(context, rows.map((row) => row.id));
     const sessions = new Map(hydrated.map((session) => [session.id, session]));

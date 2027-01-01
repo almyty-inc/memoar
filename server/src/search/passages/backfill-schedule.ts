@@ -1,6 +1,7 @@
 import type { DataSource } from "typeorm";
 import { hasPassageIndex, type PassageEmbedder } from "../../archive-store.js";
 import { backfillPassagesOnce, type BackfillStore } from "./backfill.js";
+import { refreshStaleTermStatistics } from "./term-stats-refresh.js";
 
 /**
  * Starts the passage backfill in the worker: once at start, then again on an
@@ -40,6 +41,9 @@ export function startPassageBackfill(
       if (result && (result.sessions > 0 || result.failed > 0)) {
         console.log(`[passages] backfill done: ${result.sessions} sessions, ${result.passagesEmbedded} passages embedded, ${result.failed} failed`);
       }
+      // The ranking statistics follow the passages: rebuilt for an archive
+      // whose passages have grown or shrunk by a tenth since they were counted.
+      if (!stopped) await refreshStaleTermStatistics(dataSource, await indexed.listTenantIds(), options);
     } catch (error) {
       console.error("[passages] backfill failed", error);
     } finally {
