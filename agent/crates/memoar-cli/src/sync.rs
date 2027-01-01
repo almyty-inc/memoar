@@ -131,6 +131,16 @@ fn run(args: &SyncArgs, json_mode: bool, paths: &RuntimePaths) -> Result<Command
         progress: mode,
         delivery: None,
     };
+    // Desktop has already captured these account rows. They participate in
+    // normal queue delivery, but are never local filesystem scan roots or
+    // part of a source-scoped backfill.
+    let mut delivery_sources = sweep.enabled.clone();
+    if !sessions_only {
+        for provider in crate::chats::Provider::ALL {
+            delivery_sources.insert(format!("{}-web", provider.id()));
+            delivery_sources.insert(format!("{}-web-file", provider.id()));
+        }
+    }
     let mut delivery = None;
     let captured = capture_step(
         &queue,
@@ -138,7 +148,7 @@ fn run(args: &SyncArgs, json_mode: bool, paths: &RuntimePaths) -> Result<Command
         &config,
         &sweep.enabled,
         &sweep.policy,
-        || sweep.checkpoint(&mut delivery),
+        || sweep.checkpoint(&delivery_sources, &mut delivery),
     )?;
     sweep.delivery = delivery;
     // A one-off sync reports it as its error at the end. A watch keeps going,
@@ -201,12 +211,16 @@ struct Delivery {
 impl Sweep<'_> {
     // Reuse the token and rate limiter for the whole sweep. On failure,
     // keep scanning offline and return the error at the normal sync boundary.
-    fn checkpoint(&self, delivery: &mut Option<Result<Delivery, AppError>>) {
+    fn checkpoint(
+        &self,
+        delivery_sources: &HashSet<String>,
+        delivery: &mut Option<Result<Delivery, AppError>>,
+    ) {
         if matches!(delivery, Some(Err(_)))
             || !self.queue.pending(1).is_ok_and(|rows| !rows.is_empty())
             || !self
                 .queue
-                .matches_upload_scope(&self.enabled, self.config.redaction)
+                .matches_upload_scope(delivery_sources, self.config.redaction)
                 .unwrap_or(false)
         {
             return;
