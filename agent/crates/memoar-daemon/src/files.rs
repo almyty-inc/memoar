@@ -32,32 +32,7 @@ impl FileMeta {
 }
 
 /// Whether `content_type` names text that redaction can rewrite safely.
-#[must_use]
-pub fn is_text_media(content_type: Option<&str>) -> bool {
-    let Some(value) = content_type else {
-        return false;
-    };
-    let essence = value
-        .split(';')
-        .next()
-        .unwrap_or_default()
-        .trim()
-        .to_ascii_lowercase();
-    essence.starts_with("text/")
-        || essence.ends_with("+json")
-        || essence.ends_with("+xml")
-        || matches!(
-            essence.as_str(),
-            "application/json"
-                | "application/x-ndjson"
-                | "application/xml"
-                | "application/javascript"
-                | "application/x-yaml"
-                | "application/yaml"
-                | "application/x-sh"
-                | "application/sql"
-        )
-}
+pub use memoar_account_sync::mask::is_text_media;
 
 impl OfflineQueue {
     /// Queues one stored file under its `<service>-file` source.

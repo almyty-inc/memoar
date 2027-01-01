@@ -1,0 +1,18 @@
+[package]
+name = "memoar-account-sync"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Account sync without I/O: chat service adapters, the pass engine, pacing, state and masking, shared by the desktop app and the browser extension"
+
+# No web view, no threads, no sleeping, no filesystem. The host does the I/O
+# the engine asks for, so the same code runs in the desktop app and, compiled
+# to WebAssembly, in the browser extension.
+[dependencies]
+base64.workspace = true
+# Without `clock`: the host passes the time in.
+chrono = { version = "0.4", default-features = false, features = ["std", "serde"] }
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true

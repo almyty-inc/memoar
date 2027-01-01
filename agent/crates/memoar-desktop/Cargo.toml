@@ -24,6 +24,9 @@ memoar-cli = { path = "../memoar-cli" }
 # Already in the CLI's tree: the queue's per-agent counts and the agents' names.
 memoar-connectors = { path = "../memoar-connectors" }
 memoar-daemon = { path = "../memoar-daemon" }
+# Account sync's adapters, pass, pacing, state and masks, shared with the
+# browser extension. This app is the host that does the I/O.
+memoar-account-sync = { path = "../memoar-account-sync" }
 chrono = { version = "0.4", features = ["clock", "serde"] }
 # Already in the tree. Web view scripts return text, so files arrive as base64.
 base64 = "0.22"

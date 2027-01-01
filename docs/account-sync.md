@@ -56,12 +56,14 @@ You can connect, pause or disconnect each service separately.
 
 | Part | File |
 | --- | --- |
-| A service: sign-in page, signed-in check, list, fetch | `agent/crates/memoar-desktop/src/account_sync/<service>.rs` |
-| The service trait and HTTP status handling | `account_sync/service.rs` |
-| One pass: incremental listing, fetching, outcomes | `account_sync/engine.rs`, tested in `engine_tests.rs` with a fake transport |
-| Attachment files: listing, downloads, per-file backoff | `account_sync/files.rs`, `file_pass.rs`, `<service>_files.rs`, tested in `files_tests.rs` |
-| Pacing, jitter, daily cap, backoff | `account_sync/pacing.rs` |
-| State on disk | `account_sync/state.rs` |
+| The engine, shared with the browser extension: no I/O, a step machine the host drives | `agent/crates/memoar-account-sync` (`machine.rs`, `engine.rs`), driven here by `engine::run` |
+| A verified service: sign-in page, signed-in check, list, fetch | `memoar-account-sync/src/{chatgpt,claude}.rs` and `*_files.rs` |
+| An unverified service | `agent/crates/memoar-desktop/src/account_sync/<service>.rs` |
+| The service trait and HTTP status handling | `memoar-account-sync/src/service.rs` |
+| One pass: incremental listing, fetching, outcomes | `memoar-account-sync/src/engine.rs`, tested in `account_sync/engine_tests.rs` with a fake transport and in the crate with `tests/fixtures/pass-scenarios.json` |
+| Attachment files: listing, downloads, per-file backoff | `memoar-account-sync/src/{files,file_pass}.rs`, tested in `account_sync/files_tests.rs` |
+| Pacing, jitter, daily cap, backoff | `memoar-account-sync/src/pacing.rs` |
+| State | `memoar-account-sync/src/state.rs`, on disk through `account_sync/state.rs` |
 | Queue writing | `account_sync/sink.rs` |
 | Status line | `account_sync/status.rs` |
 | Web views per platform | `account_sync/web/{macos,macos_window,windows,windows_view,linux}.rs`, `script.rs` |

@@ -1,0 +1,20 @@
+[package]
+name = "memoar-account-sync-wasm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "memoar-account-sync for the browser extension, compiled to WebAssembly"
+publish = false
+
+# Built by packages/extension/scripts/build-wasm.mjs:
+#   cargo build -p memoar-account-sync-wasm --target wasm32-unknown-unknown --release
+#   wasm-bindgen --target web (the CLI version must equal the crate below)
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std", "serde"] }
+memoar-account-sync = { path = "../memoar-account-sync" }
+serde_json.workspace = true
+wasm-bindgen = "=0.2.132"

@@ -1,0 +1,67 @@
+{
+  "description": "Passes the native engine (src/tests/scenarios.rs) and its WebAssembly build driven from JavaScript (packages/extension/test/wasm-parity.test.ts) must both run the same way. Each route answers one exact URL. A URL with no route answers 404. 'binary' bodies are base64. Every id, name and text is made up.",
+  "scenarios": [
+    {
+      "name": "a first ChatGPT pass fetches every conversation, then the attachment from the credits left",
+      "service": "chatgpt",
+      "now": "2026-12-01T09:00:00Z",
+      "seed": 3,
+      "state": { "connected": true },
+      "routes": [
+        { "url": "https://chatgpt.com/backend-api/conversations?offset=0&limit=1&order=updated", "body": "{\"items\":[],\"total\":3}" },
+        { "url": "https://chatgpt.com/backend-api/conversations?offset=0&limit=100&order=updated", "body": "{\"items\":[{\"id\":\"c0\",\"update_time\":3,\"create_time\":1},{\"id\":\"c1\",\"update_time\":2.5},{\"id\":\"c2\",\"update_time\":\"2026-11-30T10:00:00Z\"}],\"total\":3}" },
+        { "url": "https://chatgpt.com/backend-api/conversation/c0", "body": "{\"conversation_id\":\"c0\",\"mapping\":{\"a\":{\"message\":{\"metadata\":{\"attachments\":[{\"id\":\"file-1\",\"name\":\"plot.png\",\"mime_type\":\"image/png\",\"size\":8}]}}}}}" },
+        { "url": "https://chatgpt.com/backend-api/conversation/c1", "body": "{\"conversation_id\":\"c1\",\"mapping\":{},\"title\":\"日本語 élève\"}" },
+        { "url": "https://chatgpt.com/backend-api/conversation/c2", "body": "{\"conversation_id\":\"c2\",\"mapping\":{}}" },
+        { "url": "https://chatgpt.com/backend-api/files/download/file-1?conversation_id=c0&inline=false", "body": "{\"download_url\":\"https://files.example.test/f1\"}" },
+        { "url": "https://files.example.test/f1", "body": "iVBORw0KGgo=", "contentType": "multipart/form-data" }
+      ],
+      "expect": {
+        "requests": 7,
+        "waits": 6,
+        "stored": ["c0", "c1", "c2"],
+        "files": [["file-1", "image/png"]],
+        "outcome": { "fetched": 3, "files": 1, "requests": 7 },
+        "health": { "kind": "ok" },
+        "known": { "c0": "3", "c1": "2.5", "c2": "2026-11-30T10:00:00Z" },
+        "fetchedToday": 5,
+        "listingComplete": true
+      }
+    },
+    {
+      "name": "Claude answering 403 on the organization list asks for sign-in",
+      "service": "claude",
+      "now": "2026-12-01T09:00:00Z",
+      "seed": 3,
+      "state": { "connected": true },
+      "routes": [
+        { "url": "https://claude.ai/api/organizations", "status": 403, "body": "" }
+      ],
+      "expect": {
+        "requests": 1, "waits": 0, "stored": [], "files": [],
+        "outcome": { "fetched": 0, "files": 0, "requests": 1 },
+        "health": { "kind": "needsSignIn" },
+        "known": {}, "fetchedToday": 0, "listingComplete": false
+      }
+    },
+    {
+      "name": "a throttle keeps what was fetched and waits what the service asked",
+      "service": "claude",
+      "now": "2026-12-01T09:00:00Z",
+      "seed": 5,
+      "state": { "connected": true },
+      "routes": [
+        { "url": "https://claude.ai/api/organizations", "body": "[{\"uuid\":\"org-1\",\"capabilities\":[\"chat\"]}]" },
+        { "url": "https://claude.ai/api/organizations/org-1/chat_conversations?limit=50&offset=0", "body": "[{\"uuid\":\"u1\",\"updated_at\":\"2026-11-30\",\"created_at\":\"2026-01-01\"},{\"uuid\":\"u2\",\"updated_at\":\"2026-11-29\",\"created_at\":\"2026-02-01\"}]" },
+        { "url": "https://claude.ai/api/organizations/org-1/chat_conversations/u1?tree=True&rendering_mode=messages&render_all_tools=true", "body": "{\"uuid\":\"u1\",\"chat_messages\":[]}" },
+        { "url": "https://claude.ai/api/organizations/org-1/chat_conversations/u2?tree=True&rendering_mode=messages&render_all_tools=true", "status": 429, "retryAfter": 120, "body": "" }
+      ],
+      "expect": {
+        "requests": 4, "waits": 3, "stored": ["u1"], "files": [],
+        "outcome": { "fetched": 1, "files": 0, "requests": 4 },
+        "health": { "kind": "throttled", "until": "2026-12-01T09:02:00Z" },
+        "known": { "u1": "2026-11-30" }, "fetchedToday": 1, "listingComplete": false
+      }
+    }
+  ]
+}

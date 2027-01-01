@@ -35,20 +35,8 @@ enum Verification {
     Window,
 }
 
-/// Whether a scheduled pass should run: due by its state, and the last pass
-/// far enough behind to have earned more credits.
-#[must_use]
-pub fn scheduled(state: &SyncState, now: DateTime<Utc>) -> bool {
-    let interval = state.interval();
-    if !state.due(now) {
-        return false;
-    }
-    match state.health {
-        Health::Failed { .. } => state.retry_at.is_none_or(|at| now >= at),
-        Health::Throttled { .. } | Health::Capped => true,
-        _ => state.last_sync_at.is_none_or(|at| now - at >= interval),
-    }
-}
+/// Whether a scheduled pass should run, shared with the browser extension.
+pub use memoar_account_sync::state::scheduled;
 
 impl AccountSync {
     #[must_use]
