@@ -9,6 +9,31 @@ dispatch with `publish_npm`.
 Nothing in this repository can publish by accident, and two steps cannot be
 undone: a public release tag, and an npm version.
 
+## Versioning
+
+Memoar has one product version, `X.Y.Z`. The CLI, the desktop app, the npm
+launcher, the server and the web app all carry it, and
+`node scripts/release/check-versions.mjs --all` fails when one of them differs.
+`scripts/ci-local.sh` runs that check on every push.
+
+- Every production rollout is a tagged version. Production runs `vX.Y.Z` images
+  only, never an untagged commit. `/health` reports `version` and `commit`.
+- Bump the patch for fixes, the minor for new features or sources, the major for
+  a break that old clients or self-hosters notice.
+- The desktop `build` in `nsh.json` only ever goes up, one per packaged build.
+- The contract keeps its own version in `contracts/VERSION`. It changes only with
+  the contract, under the contract rules in `AGENTS.md`. Additive changes that
+  clients discover through `/capabilities` do not bump it.
+- Every version has an entry in `CHANGELOG.md`. Collect changes under
+  `Unreleased` and rename the heading when cutting the version.
+
+To cut a version: move `Unreleased` in `CHANGELOG.md` to the new version, set the
+version in `agent/Cargo.toml`, both Cargo lockfiles (`cargo update -w`), the
+desktop `Cargo.toml` and `nsh.json`, `packages/npx/lib/platform.js`, and the npm
+workspaces (`npm version X.Y.Z --no-git-tag-version --workspaces
+--include-workspace-root`). Run `scripts/ci-local.sh`, push, then tag `vX.Y.Z`.
+The tag builds the release binaries and the production images, which are then
+rolled out by the image tag `vX.Y.Z`.
 ## What a release contains
 
 | File | What it is |

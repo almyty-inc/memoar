@@ -85,9 +85,16 @@ jobs:
           file: server/Dockerfile
           platforms: linux/amd64
           push: true
+          # The commit goes into the image so /health can name it next to the
+          # product version.
+          build-args: |
+            MEMOAR_COMMIT=${{ github.sha }}
+          # A release tag also names the image by its version (v0.6.0), so a
+          # production rollout can name the version instead of a commit.
           tags: |
             ${{ env.API_IMAGE }}:${{ steps.env.outputs.tag }}
             ${{ env.API_IMAGE }}:${{ steps.env.outputs.tag }}-${{ github.sha }}
+            ${{ github.ref_type == 'tag' && format('{0}:{1}', env.API_IMAGE, github.ref_name) || '' }}
           cache-from: type=gha,scope=memoar-api
           cache-to: type=gha,scope=memoar-api,mode=max
 
@@ -103,6 +110,7 @@ jobs:
           tags: |
             ${{ env.WEB_IMAGE }}:${{ steps.env.outputs.tag }}
             ${{ env.WEB_IMAGE }}:${{ steps.env.outputs.tag }}-${{ github.sha }}
+            ${{ github.ref_type == 'tag' && format('{0}:{1}', env.WEB_IMAGE, github.ref_name) || '' }}
           cache-from: type=gha,scope=memoar-web
           cache-to: type=gha,scope=memoar-web,mode=max
 

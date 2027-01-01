@@ -1,0 +1,46 @@
+# Changelog
+
+Memoar has one product version for the CLI, the desktop app, the npm launcher,
+the server and the web app. Every production rollout is a tagged version listed
+here. The contract has its own version in `contracts/VERSION`. See
+`docs/releasing.md` for the rules.
+
+## Unreleased
+
+## 0.6.0 (2027-01-01)
+
+### Search
+- Search ranks and quotes sessions by the passage that matches, anywhere in a session, not only its start.
+- Passages are indexed for every language and script: CJK and Thai as character bigrams, code identifiers split, spelling fallback.
+- Semantic search runs in process with the multilingual potion-multilingual-128M model. EmbeddingGemma, Arctic Embed M v2 and a reranker are available as options.
+- The lexical search uses its full-text index under row-level security.
+- Approval review sessions are searched like every other session again.
+
+### Archive and upload
+- Growing transcripts upload as zstd appends when the server supports it.
+- Uploads stream into storage. The artifact limit is 1 GiB, and large Claude Code and Codex transcripts parse as they stream.
+- Queued revisions that a later synced revision superseded are dropped.
+- The timeline stores its list numbers at save time and loads in under a second.
+
+### Chat accounts
+- New opt-in account sync for Gemini, Microsoft Copilot, Microsoft 365 Copilot, Perplexity, Grok, Le Chat, DeepSeek, Qwen, Kimi and Z.ai. Each is marked unverified until checked against a real account.
+- Attachments from ChatGPT and Claude are fetched and archived, including Claude files-API blobs. Archived attachments can be downloaded, the rest are labeled Not archived.
+- Each chat account has its own sync lock, so one import no longer stalls another account's sign-in.
+- Disconnect deletes the account's stored web session.
+
+### Desktop and web
+- Coding sessions can carry optional private files visible only to their owner.
+- Sessions, search, memory and settings work from phones to large displays.
+- Desktop sync is simpler and shows attachment progress.
+
+### Contract
+- Additive, contract version stays 0.5.3: zstd and append uploads, attachment files and their download endpoint, the stored_attachment status, private session files. Clients find the new features through `/capabilities`.
+
+### Versioning
+- One product version everywhere, checked by `scripts/release/check-versions.mjs --all` on every local CI run.
+- `/health` reports the product version and the commit it was built from.
+- Release tags also name the container images by version.
+
+## 0.5.5 (2026-12-28)
+
+- Upload throttling for large sessions that change often, the eleven new coding-agent sources (opt-in) and CI fixes.

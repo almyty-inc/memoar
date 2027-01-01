@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { arr, obj, str, TEST_ACCOUNT, FIXTURE_SESSION_ID, startTestApi, type TestApi } from "./helpers/http-app.js";
 
@@ -12,6 +13,9 @@ describe("HTTP surface: health and auth", () => {
     expect(response.status).toBe(200);
     expect(response.body).toMatchObject({ status: "ok", database: "dev-adapter" });
     expect(str(response.body, "contract")).toMatch(/^\d+\.\d+\.\d+$/);
+    const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
+    expect(str(response.body, "version"), "the product version from server/package.json").toBe(manifest.version);
+    expect(str(response.body, "commit")).not.toBe("");
   });
 
   it("rejects unauthenticated archive reads and bad credentials", async () => {

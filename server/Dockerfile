@@ -79,6 +79,10 @@ ENV NODE_ENV=production
 # Official ONNX Runtime builds upload telemetry to Microsoft unless this is
 # set before the runtime initializes. The server also forces it in process.
 ENV ORT_DISABLE_TELEMETRY=1
+# The commit the image was built from, reported by /health next to the product
+# version. build-publish passes the Git SHA.
+ARG MEMOAR_COMMIT=unknown
+ENV MEMOAR_COMMIT=$MEMOAR_COMMIT
 WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/server/node_modules ./node_modules

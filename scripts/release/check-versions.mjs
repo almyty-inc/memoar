@@ -2,15 +2,17 @@
 // Resolves the version a release run builds and refuses the run when the
 // places that carry that version disagree.
 //
-//   node scripts/release/check-versions.mjs [--version X.Y.Z | --tag vX.Y.Z] [--binaries] [--npm]
+//   node scripts/release/check-versions.mjs [--version X.Y.Z | --tag vX.Y.Z] [--binaries] [--npm] [--all]
 //
 // --binaries  the agent is being built. agent/Cargo.toml, the memoar-cli entry
 //             in agent/Cargo.lock and the launcher's AGENT_VERSION must all
 //             equal the version, because the launcher downloads exactly that
 //             release tag.
 // --npm       the launcher is being published. packages/npx/package.json must
-//             equal the version. The launcher versions independently of the
-//             agent, so an npm-only run does not check Cargo.
+//             equal the version.
+// --all       every place that carries the product version must agree: Cargo,
+//             the desktop app, the launcher, the root, server and web packages.
+//             ci-local runs this on every push.
 //
 // With neither flag only the version format is checked. The resolved version is
 // printed on stdout and, under GitHub Actions, written to $GITHUB_OUTPUT.
@@ -71,6 +73,28 @@ if (flag('--npm')) {
   const launcher = JSON.parse(read('packages/npx/package.json')).version;
   if (launcher !== version) {
     failures.push(`packages/npx/package.json is ${launcher} but the npm publish is ${version}`);
+  }
+}
+
+// One product version. The CLI, the desktop app, the launcher, the server and
+// the web app all carry the same X.Y.Z, so a version names one state of the
+// whole product and /health reports the version that is actually deployed.
+// The contract keeps its own version in contracts/VERSION.
+if (flag('--all')) {
+  const json = (file) => JSON.parse(read(file)).version;
+  const markers = {
+    'agent/Cargo.toml [workspace.package] version': cargo,
+    'agent/Cargo.lock memoar-cli': lockVersion(read('agent/Cargo.lock'), 'memoar-cli'),
+    'agent/crates/memoar-desktop/Cargo.toml': read('agent/crates/memoar-desktop/Cargo.toml').match(/^version\s*=\s*"([^"]+)"/m)?.[1],
+    'agent/crates/memoar-desktop/nsh.json': json('agent/crates/memoar-desktop/nsh.json'),
+    'packages/npx/lib/platform.js AGENT_VERSION': agentVersion(read('packages/npx/lib/platform.js')),
+    'packages/npx/package.json': json('packages/npx/package.json'),
+    'package.json': json('package.json'),
+    'server/package.json': json('server/package.json'),
+    'web/package.json': json('web/package.json'),
+  };
+  for (const [where, value] of Object.entries(markers)) {
+    if (value !== version) failures.push(`${where} is ${value ?? '(unreadable)'} but the product version is ${version}`);
   }
 }
 
