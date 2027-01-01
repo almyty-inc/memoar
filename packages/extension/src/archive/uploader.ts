@@ -85,8 +85,17 @@ export class Uploader {
     return { kind: "bearer", token: this.token.token };
   }
 
-  /** Sends one entry, renewing the machine token once when the archive refuses it. */
-  private async put(entry: OutboxEntry): Promise<void> {
+  /** Whether the entry may still go up: asked again after every wait, since a pause or a sign-out can land in between. */
+  private open(entry: OutboxEntry): boolean {
+    return this.gate.alive() && this.gate.allows(entry.source);
+  }
+
+  /**
+   * Sends one entry, renewing the machine token once when the archive refuses
+   * it. False when the entry was held back while the token was fetched: then
+   * nothing was sent.
+   */
+  private async put(entry: OutboxEntry): Promise<boolean> {
     const artifact = {
       sha256: entry.sha256,
       source: entry.source,
@@ -95,12 +104,17 @@ export class Uploader {
       ...(entry.contentType === undefined ? {} : { contentType: entry.contentType }),
       ...(entry.fileName === undefined ? {} : { fileName: entry.fileName }),
     };
+    let credential = await this.credential();
+    if (!this.open(entry)) return false;
     try {
-      await this.api.put(await this.credential(), artifact);
+      await this.api.put(credential, artifact);
     } catch (error) {
       if (!(error instanceof ArchiveError) || error.status !== 401) throw error;
-      await this.api.put(await this.credential(true), artifact);
+      credential = await this.credential(true);
+      if (!this.open(entry)) return false;
+      await this.api.put(credential, artifact);
     }
+    return true;
   }
 
   async drain(): Promise<DrainReport> {
@@ -123,18 +137,24 @@ export class Uploader {
   }
 
   private async pass(batch: OutboxEntry[], report: DrainReport): Promise<string | null> {
-    const missing = await this.api.missing(await this.credential(), this.machineId, batch.map((entry) => entry.sha256));
+    const asking = await this.credential();
+    if (!this.gate.alive()) return "signed out";
+    const offered = batch.filter((entry) => this.gate.allows(entry.source));
+    if (offered.length === 0) return null;
+    const missing = await this.api.missing(asking, this.machineId, offered.map((entry) => entry.sha256));
     let claimed: OutboxEntry[] = [];
     let stop: string | null = null;
-    for (const entry of batch) {
+    for (const entry of offered) {
       if (!this.gate.alive()) return "signed out";
       if (!this.gate.allows(entry.source)) continue;
       if (!missing.has(entry.sha256)) { claimed.push(entry); report.duplicates += 1; continue; }
       try {
-        await this.put(entry);
+        if (!(await this.put(entry))) continue;
         claimed.push(entry);
         report.uploaded += 1;
       } catch (error) {
+        // Held back while the request was open: it stays queued as it was, with no retry penalty.
+        if (!this.open(entry)) continue;
         report.failed += 1;
         // A body the archive will never take is set aside, not retried for ever.
         const refused = error instanceof ArchiveError && (error.status === 413 || error.status === 422) ? error.message : undefined;
@@ -145,8 +165,13 @@ export class Uploader {
     if (!this.gate.alive()) return "signed out";
     claimed = claimed.filter((entry) => this.gate.allows(entry.source));
     if (claimed.length === 0) return stop;
+    const declaring = await this.credential();
+    // Asked again: fetching the token can wait long enough for a pause or a sign-out.
+    if (!this.gate.alive()) return "signed out";
+    claimed = claimed.filter((entry) => this.gate.allows(entry.source));
+    if (claimed.length === 0) return stop;
     const batchId = uuidV7(this.clock());
-    const receipt = await this.api.manifest(await this.credential(), this.machineId, batchId, claimed.map((entry) => ({
+    const receipt = await this.api.manifest(declaring, this.machineId, batchId, claimed.map((entry) => ({
       sha256: entry.sha256, size: entry.size, source: entry.source, sourcePath: entry.sourcePath, modifiedAt: entry.modifiedAt,
     })));
     if (receipt.batchId !== batchId || receipt.accepted + receipt.duplicate !== claimed.length) {

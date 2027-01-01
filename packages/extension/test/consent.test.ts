@@ -5,39 +5,10 @@
  * not held back. Synthetic accounts and chats only.
  */
 import { describe, expect, it } from "vitest";
-import { chatgptRoute, ok, type Route } from "./fakes.js";
-import { accountA, archiveOf, outboxOf, setup } from "./harness.js";
+import { chatgptRoute } from "./fakes.js";
+import { accountA, archiveOf, outboxOf, queuedOne, SERVICES, setup } from "./harness.js";
 
 const HOUR = 3_600_000;
-
-/** One made-up Claude organization with one chat. */
-const claudeRoute: Route = (request) => {
-  const url = new URL(request.url);
-  if (url.pathname === "/api/organizations") return ok([{ uuid: "org-1", capabilities: ["chat"] }]);
-  if (url.pathname.endsWith("/chat_conversations")) return ok([{ uuid: "u1", updated_at: "2026-12-30T10:00:00Z", created_at: "2026-12-01T10:00:00Z" }]);
-  if (url.pathname.includes("/chat_conversations/")) return ok({ uuid: "u1", chat_messages: [] });
-  return undefined;
-};
-
-const both: Route = (request) => (new URL(request.url).host === "claude.ai" ? claudeRoute(request) : chatgptRoute(1)(request));
-
-const SERVICES = [
-  { id: "chatgpt", source: "chatgpt-web" },
-  { id: "claude", source: "claude-web" },
-] as const;
-
-/** One conversation of `id` queued while the archive refuses uploads. */
-async function queuedOne(id: string) {
-  const harness = setup(both);
-  const archive = archiveOf(harness.archives, accountA);
-  archive.rejectToken = true;
-  await harness.controller.setAccount(accountA);
-  await harness.controller.connect(id);
-  await harness.controller.syncNow(id);
-  expect(await outboxOf(harness.kv, accountA).all()).toHaveLength(1);
-  archive.rejectToken = false;
-  return { ...harness, archive };
-}
 
 describe.each(SERVICES)("$id while held back", ({ id, source }) => {
   it("uploads nothing while paused, keeps the queue, and uploads it after resuming", async () => {

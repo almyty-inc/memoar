@@ -18,6 +18,8 @@ export class FakeArchive {
   readonly stored = new Map<string, { source: string; sourcePath: string; bytes: Uint8Array }>();
   tokenExpiresAt = "2099-01-01T00:00:00Z";
   rejectToken = false;
+  /** Runs before the answer, and may wait on other work while the request is open. */
+  intercept: ((call: Call) => Promise<{ status: number; body?: unknown } | undefined>) | null = null;
 
   constructor(private readonly override: Handler = () => undefined) {}
 
@@ -28,9 +30,9 @@ export class FakeArchive {
     const body: unknown = raw instanceof Uint8Array ? raw : typeof raw === "string" ? JSON.parse(raw) : undefined;
     const call: Call = { method: init?.method ?? "GET", path: url.pathname.replace(/^\/v1/u, "") + url.search, headers, body };
     this.calls.push(call);
-    const answer = this.override(call) ?? this.route(call);
+    const answer = (await this.intercept?.(call)) ?? this.override(call) ?? this.route(call);
     const text = answer.body === undefined ? null : JSON.stringify(answer.body);
-    return Promise.resolve(new Response(answer.status === 204 ? null : text, { status: answer.status }));
+    return new Response(answer.status === 204 ? null : text, { status: answer.status });
   };
 
   private route(call: Call): { status: number; body?: unknown } {
