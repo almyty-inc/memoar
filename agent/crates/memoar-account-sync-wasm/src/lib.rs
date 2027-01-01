@@ -166,6 +166,20 @@ pub fn is_text_media(content_type: Option<String>) -> bool {
     mask::is_text_media(content_type.as_deref())
 }
 
+/// Whether what a service queued may be uploaded: switched on and not paused.
+/// An empty state is a service never switched on.
+///
+/// # Errors
+/// For a state that does not parse.
+#[wasm_bindgen(js_name = uploadsAllowed)]
+pub fn uploads_allowed(state: &str) -> Result<bool, JsError> {
+    if state.trim().is_empty() {
+        return Ok(false);
+    }
+    let state: SyncState = serde_json::from_str(state).map_err(error)?;
+    Ok(state.accepts_uploads())
+}
+
 /// Whether a scheduled pass should run for this state now.
 ///
 /// # Errors

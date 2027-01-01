@@ -104,6 +104,14 @@ impl SyncState {
         }
     }
 
+    /// Whether what this service queued may be uploaded: only while the person
+    /// has it switched on and not paused. A host holds the rest back, unchanged,
+    /// until the service is on again.
+    #[must_use]
+    pub fn accepts_uploads(&self) -> bool {
+        self.connected && !self.paused
+    }
+
     /// Forgets everything but that the service exists: what disconnecting does.
     pub fn reset(&mut self) {
         *self = Self::default();
@@ -137,5 +145,22 @@ mod tests {
         assert!(state.connected);
         assert_eq!(state.health, Health::NeedsSignIn);
         assert!(state.known.is_empty());
+    }
+
+    #[test]
+    fn only_a_switched_on_service_that_is_not_paused_uploads() {
+        let on = SyncState {
+            connected: true,
+            ..SyncState::default()
+        };
+        assert!(on.accepts_uploads());
+        assert!(
+            !SyncState {
+                paused: true,
+                ..on.clone()
+            }
+            .accepts_uploads()
+        );
+        assert!(!SyncState::default().accepts_uploads());
     }
 }
