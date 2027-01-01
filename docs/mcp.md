@@ -48,6 +48,7 @@ different answers depending on which door it used. That is what closed.
 | `export_project_memory` | `mcp:use`, `archive:read` | `POST /v1/distillation/projects/export` |
 | `list_memory_documents` | `mcp:use`, `archive:read` | `GET /v1/memory` |
 | `get_memory_document` | `mcp:use`, `archive:read` | `GET /v1/memory/{id}` |
+| `sessions_for_commit` | `mcp:use`, `archive:read` | `GET /v1/commit-links` |
 
 The table lives in `server/src/mcp/tool-scopes.ts`, and
 `server/test/mcp-scope-parity.test.ts` checks every row against the guard's own
@@ -164,6 +165,7 @@ not be told.
 | `pack` | Cited evidence across sessions under an explicit token budget, with evidence age and redaction status kept structured. |
 | `get_memory` | `pack` with conservative defaults for a topic. Packs *sessions*; see `list_memory_documents` for the instruction files. |
 | `get_session` | Last resort: one chunk of a whole session. Continue with `nextCursor`, keep `chunkSize` small. |
+| `sessions_for_commit` | The sessions that produced a commit (`commit`, 7 to 40 hex characters) or the commits of a pull request (`pr`), with files, line ranges and the turn range of each link. |
 | `list_machines` | The machines capturing for this account, with platform, last-seen time and per-source session counts. Resolves a `machineId` for the filters above. |
 
 ## Curating

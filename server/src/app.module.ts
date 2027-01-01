@@ -5,6 +5,7 @@ import { MemoryModule } from "./memory/memory.module.js";
 import { AuthModule } from "./auth.module.js";
 import { DeviceAuthorizationModule } from "./auth/device/device.module.js";
 import { CollectionsModule } from "./collections/collections.module.js";
+import { CommitLinksModule } from "./commits/commit-links.module.js";
 import { ProjectsModule } from "./projects/projects.module.js";
 import { ConvertModule } from "./convert.module.js";
 import { DistillationModule } from "./distillation.module.js";
@@ -52,6 +53,7 @@ import { TeamsModule } from "./teams.module.js";
     TeamsModule,
     MachinesModule,
     IngestModule,
+    CommitLinksModule,
     ConvertModule,
     McpModule,
     McpOAuthModule,

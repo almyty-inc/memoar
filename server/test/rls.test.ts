@@ -212,6 +212,30 @@ suite("row level security is enforced for the runtime role", () => {
     expect(await store.list(TEST_CONTEXT, session)).toEqual([]);
   });
 
+  it("keeps commit links inside the tenant and reads their turn range from the stored turns", async () => {
+    const links = new PostgresArchiveStore(appRole!).commitLinks;
+    const sha = "0123456789abcdef0123456789abcdef01234567";
+    await links.put(TEST_CONTEXT, TEST_SESSION.id, {
+      commitSha: sha, repository: "https://git.example.test/acme/widget", committedAt: new Date("2026-08-17T10:00:00Z"),
+      turnsFrom: new Date("2000-01-01T00:00:00Z"), turnsTo: new Date("2100-01-01T00:00:00Z"),
+      files: [{ path: "src/a.ts", ranges: [{ startLine: 1, endLine: 2 }] }],
+      pullRequests: ["https://git.example.test/acme/widget/pull/1"], origin: "detected", trace: null,
+    });
+    const [stored] = await links.find(TEST_CONTEXT, { commit: sha.slice(0, 8), limit: 5 });
+    expect(stored).toMatchObject({ sessionId: TEST_SESSION.id, commitSha: sha, origin: "detected" });
+    expect(stored!.turnRange).toEqual({ firstOrdinal: 0, lastOrdinal: TEST_SESSION.turns.length - 1 });
+    expect(await links.find(TEST_CONTEXT, { pr: "https://git.example.test/acme/widget/pull/1", limit: 5 })).toHaveLength(1);
+    const other = { ...TEST_CONTEXT, tenantId: OTHER_TENANT };
+    expect(await links.find(other, { commit: sha, limit: 5 })).toEqual([]);
+    expect(await links.forSession(other, TEST_SESSION.id)).toEqual([]);
+    await appRole!.query("SELECT set_config('memoar.tenant_id', $1, false)", [OTHER_TENANT]);
+    expect(await queryRows(appRole!, "SELECT \"commitSha\" FROM commit_links")).toEqual([]);
+    await expect(appRole!.query(
+      `INSERT INTO commit_links ("tenantId", "sessionId", "commitSha", "committedAt", origin) VALUES ($1, $2, $3, now(), 'detected')`,
+      [TEST_CONTEXT.tenantId, TEST_SESSION.id, sha],
+    )).rejects.toThrow(/row-level security/i);
+  });
+
   it("cannot perform DDL with the runtime role", async () => {
     await expect(appRole!.query(`CREATE TABLE rls_escalation_check (id uuid)`)).rejects.toThrow();
   });

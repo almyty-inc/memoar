@@ -46,6 +46,7 @@ export const MCP_TOOL_GATES: Readonly<Record<string, McpToolGate>> = {
   pack: { route: { method: "POST", path: "/v1/pack" }, scopes: READ },
   get_memory: { route: { method: "POST", path: "/v1/pack" }, scopes: READ },
   list_machines: { route: { method: "GET", path: "/v1/machines" }, scopes: READ },
+  sessions_for_commit: { route: { method: "GET", path: "/v1/commit-links" }, scopes: READ },
 
   // Curating. The four writes below are the ones `mcp:use` alone used to buy.
   list_annotations: { route: { method: "GET", path: "/v1/annotations" }, scopes: READ },

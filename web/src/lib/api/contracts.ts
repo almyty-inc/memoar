@@ -44,7 +44,7 @@ export interface ArchiveCapabilities {
   connectorCount: number;
   uploadFormats: string[];
   /** Absent on a deployment that predates it, which means all false. */
-  ingest?: { zstd: boolean; append: boolean; attachments: boolean; maxArtifactBytes: number };
+  ingest?: { zstd: boolean; append: boolean; attachments: boolean; maxArtifactBytes: number; commitLinks?: boolean };
 }
 
 export interface TenantSettings {

@@ -43,6 +43,7 @@ import { PrivateSessionFiles1700000036000 } from "./migrations/1700000036000-Pri
 import { NoteSourceSpans1700000037000 } from "./migrations/1700000037000-NoteSourceSpans.js";
 import { RecallCandidates1700000038000 } from "./migrations/1700000038000-RecallCandidates.js";
 import { PassageTermStats1700000039000 } from "./migrations/1700000039000-PassageTermStats.js";
+import { CommitLinks1700000040000 } from "./migrations/1700000040000-CommitLinks.js";
 
 export const MIGRATIONS = [
   Initial1700000000000, CredentialBilling1700000001000, SessionIdentity1700000002000,
@@ -59,6 +60,7 @@ export const MIGRATIONS = [
   AnnotationAuthor1700000031000, AttachmentFiles1700000032000, SessionListStats1700000033000,
   FullTextUnderRls1700000034000, SessionPassages1700000035000, PrivateSessionFiles1700000036000,
   NoteSourceSpans1700000037000, RecallCandidates1700000038000, PassageTermStats1700000039000,
+  CommitLinks1700000040000,
 ];
 
 /** A connection that runs no migrations and creates no account, for operator tools. */

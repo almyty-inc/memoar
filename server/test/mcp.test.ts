@@ -68,6 +68,7 @@ describe("MCP over Streamable HTTP with the official SDK client", () => {
       "list_share_links", "list_transfers",
       "export_project_memory",
       "list_memory_documents", "get_memory_document",
+      "sessions_for_commit",
     ]);
     expect(listed.tools.find((tool) => tool.name === "search_sessions")!.description).toContain("Start here");
     expect(listed.tools.find((tool) => tool.name === "get_session")!.description).toContain("Last resort");

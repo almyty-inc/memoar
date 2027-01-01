@@ -2,6 +2,7 @@ import { Module } from "@nestjs/common";
 import { AnnotationsModule } from "./annotations/annotations.module.js";
 import { AuthModule } from "./auth.module.js";
 import { CollectionsModule } from "./collections/collections.module.js";
+import { CommitLinksModule } from "./commits/commit-links.module.js";
 import { DistillationModule } from "./distillation.module.js";
 import { MachinesModule } from "./machines.module.js";
 import { McpController, McpHandshakeController, McpRateLimiter, McpService } from "./mcp.js";
@@ -9,6 +10,7 @@ import { McpStatusController } from "./mcp/status.controller.js";
 import { McpAnnotationTools } from "./mcp/annotation-tools.js";
 import { McpArchiveTools } from "./mcp/archive-tools.js";
 import { McpCollectionTools } from "./mcp/collection-tools.js";
+import { McpCommitTools } from "./mcp/commit-tools.js";
 import { McpCoreTools } from "./mcp/core-tools.js";
 import { McpMemoryTools } from "./mcp/memory-tools.js";
 import { McpProjectMemoryTools } from "./mcp/project-memory-tools.js";
@@ -31,6 +33,7 @@ import { TeamsModule } from "./teams.module.js";
   imports: [
     AuthModule, SearchModule, SessionsModule, MachinesModule, CollectionsModule,
     AnnotationsModule, MemoryModule, SharingModule, DistillationModule, TeamsModule,
+    CommitLinksModule,
   ],
   controllers: [McpController, McpHandshakeController, McpStatusController],
   providers: [
@@ -42,6 +45,7 @@ import { TeamsModule } from "./teams.module.js";
     McpSharingTools,
     McpProjectMemoryTools,
     McpMemoryTools,
+    McpCommitTools,
     McpToolRegistry,
     McpService,
   ],

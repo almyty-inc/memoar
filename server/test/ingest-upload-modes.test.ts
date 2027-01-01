@@ -65,7 +65,7 @@ describe("capabilities", () => {
   it("reports what the upload endpoint accepts and the limit it enforces", async () => {
     const response = await api.request("GET", "/capabilities", { token: null });
     expect(response.status).toBe(200);
-    expect(response.body.ingest).toEqual({ zstd: true, append: true, attachments: true, maxArtifactBytes: LIMIT });
+    expect(response.body.ingest).toEqual({ zstd: true, append: true, attachments: true, maxArtifactBytes: LIMIT, commitLinks: true });
   });
 });
 

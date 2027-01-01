@@ -16,7 +16,7 @@ const FIXTURE = new PostgresFixture("memoar-migrations-test");
 const FORCED_RLS_TABLES = [
   "sessions", "turns", "content_blocks", "raw_artifacts",
   "session_identities", "share_grants", "machine_commands", "project_overrides",
-  "recall_candidates", "recall_events",
+  "recall_candidates", "recall_events", "commit_links",
 ];
 
 const usePostgres = process.env.MEMOAR_TEST_POSTGRES !== "0" && dockerAvailable();

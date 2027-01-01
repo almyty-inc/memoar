@@ -1,5 +1,6 @@
 mod account;
 mod commands;
+mod commits;
 mod contract;
 mod convert;
 mod credentials;

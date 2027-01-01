@@ -18,6 +18,7 @@ memoar-canonical = { path = "../memoar-canonical" }
 memoar-connectors = { path = "../memoar-connectors" }
 memoar-daemon = { path = "../memoar-daemon" }
 memoar-materializer = { path = "../memoar-materializer" }
+memoar-trace = { path = "../memoar-trace" }
 # `integrate` edits other programs' config files. Both parsers keep comments
 # and layout, so only memoar's own entry changes.
 jsonc-parser = { version = "0.34", features = ["cst", "serde_json"] }

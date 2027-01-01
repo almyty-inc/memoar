@@ -1,0 +1,9 @@
+{
+  "metadata": {
+    "confidence": 0.95,
+    "post_processing_tools": ["prettier@3.0.0"],
+    "com.example": {
+      "workspace_id": "ws-abc123"
+    }
+  }
+}

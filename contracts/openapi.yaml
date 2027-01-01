@@ -93,6 +93,9 @@ paths:
                         type: boolean
                         description: Files under `<service>-file` sources are kept and served by `GET /sessions/{sessionId}/attachments/{blockId}`.
                       maxArtifactBytes: { type: integer, description: The largest decompressed artifact the server stores. }
+                      commitLinks:
+                        type: boolean
+                        description: '`POST /ingest/commit-links` stores links between sessions and commits. Absent means false.'
                   notes:
                     type: object
                     description: >-
@@ -684,6 +687,27 @@ paths:
           content:
             application/json:
               schema: { type: object, required: [missing], properties: { missing: { type: array, items: { type: string } } } }
+  /ingest/commit-links:
+    post:
+      tags: [Ingest]
+      operationId: uploadCommitLinks
+      description: >-
+        Links between captured sessions and the commits they produced. Each
+        link names its session by tool and native session id, and resolves to
+        a session this machine captured. Sending a link again replaces it.
+      security: [{ machineToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CommitLinkUpload' }
+      responses:
+        '200':
+          description: Stored links, and the ones whose session has not arrived yet
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommitLinkUploadResult' }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
   /sessions:
     get:
       tags: [Sessions]
@@ -742,6 +766,24 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/SessionFacets' }
+  /sessions/{sessionId}/commits:
+    get:
+      operationId: listSessionCommits
+      tags: [Sessions]
+      description: The commits this session produced, oldest first.
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+      responses:
+        '200':
+          description: The session's commit links
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/CommitLink' } }
+        '404': { $ref: '#/components/responses/ProblemResponse' }
   /sessions/{sessionId}/files:
     get:
       operationId: listPrivateSessionFiles
@@ -985,6 +1027,29 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/SearchResponse' }
+  /commit-links:
+    get:
+      tags: [Search]
+      operationId: findCommitLinks
+      description: >-
+        The sessions that produced a commit or the commits of a pull request.
+        Only sessions the caller can already read are returned.
+      parameters:
+        - { name: commit, in: query, schema: { type: string, pattern: '^[0-9a-fA-F]{7,40}$' }, description: A full commit id or a prefix of at least 7 characters. }
+        - { name: pr, in: query, schema: { type: string, format: uri, maxLength: 2048 }, description: A pull request or merge request URL. }
+        - { name: repository, in: query, schema: { type: string, maxLength: 2048 }, description: 'Narrows to one repository, as https://host/owner/repo.' }
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Links with their sessions, newest commit first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/CommitLinkMatch' } }
+        '400': { $ref: '#/components/responses/ProblemResponse' }
   /pack:
     post:
       tags: [Search]
@@ -3269,6 +3334,139 @@ components:
             How often the conversation's context was compacted up to this
             session: the compaction markers inside it, plus one for each
             earlier part archived as a session of its own.
+    AgentTraceRecord:
+      type: object
+      description: >-
+        An Agent Trace record, version 0.1.0 of the open specification at
+        https://agent-trace.dev. Stored as given. Keys this document does not
+        name are kept and returned unchanged.
+      required: [version, id, timestamp, files]
+      additionalProperties: true
+      properties:
+        version: { type: string, pattern: '^[0-9]+\.[0-9]+\.[0-9]+$' }
+        id: { type: string, format: uuid }
+        timestamp: { type: string, format: date-time }
+        vcs:
+          type: object
+          required: [type, revision]
+          additionalProperties: true
+          properties:
+            type: { type: string, enum: [git, jj, hg, svn] }
+            revision: { type: string }
+        tool:
+          type: object
+          additionalProperties: true
+          properties:
+            name: { type: string }
+            version: { type: string }
+        files:
+          type: array
+          items:
+            type: object
+            required: [path, conversations]
+            additionalProperties: true
+            properties:
+              path: { type: string }
+              conversations:
+                type: array
+                items:
+                  type: object
+                  required: [ranges]
+                  additionalProperties: true
+                  properties:
+                    url: { type: string }
+                    contributor: { type: object, additionalProperties: true }
+                    ranges:
+                      type: array
+                      items:
+                        type: object
+                        required: [start_line, end_line]
+                        additionalProperties: true
+                        properties:
+                          start_line: { type: integer, minimum: 1 }
+                          end_line: { type: integer, minimum: 1 }
+                    related: { type: array, items: { type: object, additionalProperties: true } }
+        metadata: { type: object, additionalProperties: true }
+    CommitLinkFile:
+      type: object
+      required: [path, ranges]
+      properties:
+        path: { type: string, minLength: 1, maxLength: 4096, description: Relative to the repository root. }
+        ranges:
+          type: array
+          maxItems: 1000
+          items:
+            type: object
+            required: [startLine, endLine]
+            properties:
+              startLine: { type: integer, minimum: 1 }
+              endLine: { type: integer, minimum: 1 }
+    CommitLinkOrigin:
+      type: string
+      enum: [detected, trace-record, checkpoint]
+      description: >-
+        detected: the capture agent read the session's transcript against the
+        repository. trace-record: an Agent Trace record already in the
+        repository. checkpoint: checkpoint metadata another tool keeps in the
+        repository.
+    CommitLink:
+      type: object
+      description: A session and a commit it produced. It carries ids, paths, line numbers, times and review URLs, never file content.
+      required: [sessionId, commitSha, repository, committedAt, turnRange, files, pullRequests, origin]
+      properties:
+        sessionId: { $ref: '#/components/schemas/Uuid' }
+        commitSha: { type: string, pattern: '^[0-9a-f]{40}$' }
+        repository: { type: [string, 'null'], description: 'The remote as https://host/owner/repo, or null when the repository has none.' }
+        committedAt: { type: string, format: date-time }
+        turnRange:
+          oneOf:
+            - type: object
+              required: [firstOrdinal, lastOrdinal]
+              properties:
+                firstOrdinal: { type: integer, minimum: 0 }
+                lastOrdinal: { type: integer, minimum: 0 }
+            - type: 'null'
+        files: { type: array, items: { $ref: '#/components/schemas/CommitLinkFile' } }
+        pullRequests: { type: array, items: { type: string, format: uri } }
+        origin: { $ref: '#/components/schemas/CommitLinkOrigin' }
+        trace: { $ref: '#/components/schemas/AgentTraceRecord' }
+    CommitLinkUpload:
+      type: object
+      required: [links]
+      properties:
+        links:
+          type: array
+          maxItems: 500
+          items:
+            type: object
+            required: [tool, nativeSessionId, commitSha, committedAt, files, origin]
+            properties:
+              tool: { type: string, minLength: 1, maxLength: 64 }
+              nativeSessionId: { type: string, minLength: 1, maxLength: 512 }
+              commitSha: { type: string, pattern: '^[0-9a-f]{40}$' }
+              repository: { type: string, maxLength: 2048 }
+              committedAt: { type: string, format: date-time }
+              turnsFrom: { type: string, format: date-time, description: The first moment of the turns that produced the commit. The server maps it to a turn ordinal. }
+              turnsTo: { type: string, format: date-time }
+              files: { type: array, maxItems: 1000, items: { $ref: '#/components/schemas/CommitLinkFile' } }
+              pullRequests: { type: array, maxItems: 20, items: { type: string, format: uri } }
+              origin: { $ref: '#/components/schemas/CommitLinkOrigin' }
+              trace: { $ref: '#/components/schemas/AgentTraceRecord' }
+    CommitLinkUploadResult:
+      type: object
+      required: [accepted, unresolved]
+      properties:
+        accepted: { type: integer, minimum: 0 }
+        unresolved:
+          type: array
+          description: Indexes into `links` whose session this machine has not uploaded yet. The agent sends them again later.
+          items: { type: integer, minimum: 0 }
+    CommitLinkMatch:
+      type: object
+      required: [link, session]
+      properties:
+        link: { $ref: '#/components/schemas/CommitLink' }
+        session: { $ref: '#/components/schemas/SessionSummary' }
     RelatedSessions:
       type: object
       required: [chain, subagents]

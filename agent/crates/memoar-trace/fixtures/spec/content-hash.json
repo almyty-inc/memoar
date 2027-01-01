@@ -1,0 +1,23 @@
+{
+  "files": [
+    {
+      "path": "src/parser.ts",
+      "conversations": [
+        {
+          "url": "https://api.example.com/v1/conversations/abc",
+          "contributor": {
+            "type": "ai",
+            "model_id": "anthropic/claude-opus-4-5-20251101"
+          },
+          "ranges": [
+            {
+              "start_line": 10,
+              "end_line": 25,
+              "content_hash": "murmur3:9f2e8a1b"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

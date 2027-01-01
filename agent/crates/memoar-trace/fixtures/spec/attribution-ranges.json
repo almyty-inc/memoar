@@ -1,0 +1,26 @@
+{
+  "files": [
+    {
+      "path": "src/utils.ts",
+      "conversations": [
+        {
+          "url": "https://api.example.com/v1/conversations/abc",
+          "contributor": {
+            "type": "ai",
+            "model_id": "anthropic/claude-sonnet-4-20250514"
+          },
+          "ranges": [
+            { "start_line": 10, "end_line": 25 },
+            { "start_line": 30, "end_line": 45 },
+            { "start_line": 80, "end_line": 95 }
+          ]
+        },
+        {
+          "url": "https://api.example.com/v1/conversations/def",
+          "contributor": { "type": "ai", "model_id": "openai/gpt-4o" },
+          "ranges": [{ "start_line": 50, "end_line": 52 }]
+        }
+      ]
+    }
+  ]
+}

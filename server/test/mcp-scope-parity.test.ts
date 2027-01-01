@@ -28,7 +28,7 @@ describe("the tool-to-scope table", () => {
     // A tool wired in and left out of the table is the one tool with no gate.
     // `assertToolScopes` refuses it at runtime; this says so at build time.
     expect([...registry.names].sort()).toEqual(Object.keys(MCP_TOOL_GATES).sort());
-    expect(registry.names).toHaveLength(20);
+    expect(registry.names).toHaveLength(21);
   });
 
   /*

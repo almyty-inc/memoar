@@ -1,0 +1,27 @@
+{
+  "files": [
+    {
+      "path": "src/api.ts",
+      "conversations": [
+        {
+          "url": "https://api.example.com/v1/conversations/abc123",
+          "contributor": {
+            "type": "ai",
+            "model_id": "anthropic/claude-opus-4-5-20251101"
+          },
+          "ranges": [{ "start_line": 10, "end_line": 50 }],
+          "related": [
+            {
+              "type": "session",
+              "url": "https://api.example.com/v1/sessions/xyz789"
+            },
+            {
+              "type": "prompt",
+              "url": "https://api.example.com/v1/prompts/def456"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
