@@ -5,6 +5,8 @@ import { brierScore, cacheImpact, expectedCalibrationError, labelKey, percentile
 import { deciderReport, markdownTable } from "./eval/recall-replay/report.js";
 import { excerpt, pack, PACK_BUDGET_TOKENS, thresholdForFireRate, tokenEstimate } from "./eval/recall-replay/select.js";
 import { parseCsv, toCsv } from "./eval/recall-replay/sheet.js";
+import { summarizeTiers } from "./eval/recall-replay/tiered-report.js";
+import { poolsByTier, tieredOutcome, tierScope } from "./eval/recall-replay/tiers.js";
 
 const item = (key: string, score: number, tokens = 100) => ({ key, score, tokens });
 const outcome = (promptId: string, pack: ReturnType<typeof item>[], ranked = pack, latencyMs = 10): PromptOutcome =>
@@ -128,5 +130,43 @@ describe("replay sheet and report", () => {
     expect(report.byRate["0.5"]).toMatchObject({ fires: 1, precision: 1 });
     expect(report.omissionHurtMissed).toBe(1);
     expect(markdownTable({ synthetic: report })).toContain("| synthetic | 0.5 | 1/2 | 1.00 |");
+  });
+});
+
+describe("replay scope tiers", () => {
+  const span = (key: string, sessionId: string, workspace: string, writtenAt: string, turnEnd = 0): ReplaySpan =>
+    ({ key, sessionId, workspace, branch: null, ordinal: 1, turnStart: turnEnd, turnEnd, text: "t", writtenAt });
+  const prompt = (workspace: string): ReplayPrompt => ({ id: "p", sessionId: "s0", workspace, branch: null, turn: 5, at: "2026-10-05T00:00:00.000Z", text: "q", after: "" });
+  const spans = [
+    span("own", "s1", "/work/app", "2026-10-01T00:00:00.000Z"),
+    span("tree", "s2", "/work/app/.claude/worktrees/x", "2026-10-01T00:00:00.000Z"),
+    span("chat", "s3", "/memoar/no-workspace", "2026-10-01T00:00:00.000Z"),
+    span("other", "s4", "/work/other", "2026-10-01T00:00:00.000Z"),
+    span("later", "s5", "/work/app", "2026-10-09T00:00:00.000Z"),
+  ];
+
+  it("puts each earlier span in the narrowest tier that reaches it", () => {
+    const pools = poolsByTier(prompt("/work/app"), spans);
+    expect(pools.workspace.map((entry) => entry.key)).toEqual(["own"]);
+    expect(pools.related.map((entry) => entry.key)).toEqual(["tree"]);
+    expect(pools.archive.map((entry) => entry.key).sort()).toEqual(["chat", "other"]);
+  });
+
+  it("gives a prompt without a workspace only the archive tier", () => {
+    const pools = poolsByTier(prompt("/memoar/no-workspace"), spans);
+    expect(pools.workspace).toEqual([]);
+    expect(pools.related).toEqual([]);
+    expect(pools.archive.map((entry) => entry.key).sort()).toEqual(["chat", "other", "own", "tree"]);
+  });
+
+  it("escalates past an abstaining tier and counts it per tier", async () => {
+    const scored = (score: number, key: string) => ({ promptId: "p", poolSize: 1, rankable: 1, latencyMs: 1, items: [{ key, score, excerpt: "e", sessionId: "s", turnStart: 0, turnEnd: 0, writtenAt: "", role: "fact", outcome: "open", staleAtPrompt: false }] });
+    const scope = tierScope(0.5, 0.1);
+    const outcome = await tieredOutcome("p", "workspace", { workspace: scored(0.4, "a"), related: undefined, archive: scored(0.75, "b") }, scope);
+    expect(outcome).toMatchObject({ firedTier: "archive", tried: ["workspace", "related", "archive"] });
+    const summary = summarizeTiers([outcome], new Map([[labelKey("p", "b"), true]]), scope.minScoreByTier);
+    expect(summary).toMatchObject({ fires: 1, precision: 1, escalated: 1 });
+    expect(summary.firedByTier.archive).toBe(1);
+    expect(summary.helpfulItemsByTier.archive).toBe(1);
   });
 });

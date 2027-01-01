@@ -61,6 +61,8 @@ export interface CandidateQuery extends JudgmentKey {
   readonly after: string;
   readonly limit: number;
   readonly includeStale: boolean;
+  /** Only candidates after this one in the newest-first order: the page cursor. */
+  readonly cursor?: { readonly writtenAt: string; readonly id: string } | undefined;
 }
 
 export interface RecallCandidateStore {
@@ -78,6 +80,10 @@ export interface RecallCandidateStore {
   pruneSession(context: TenantContext, sessionId: string, liveHashes: readonly string[], keep?: JudgmentKey): Promise<number>;
   /** Candidates (not `none`) of one workspace and decider, newest first, with their text. */
   candidates(context: TenantContext, query: CandidateQuery): Promise<CandidateWithText[]>;
+  /** The key of the decider that wrote most recently: the one the API serves. Null before any judgment. */
+  latestKey(context: TenantContext): Promise<JudgmentKey | null>;
+  /** The repository key candidates of this workspace carry, or null when none does. */
+  repoKeyFor(context: TenantContext, workspace: string): Promise<string | null>;
   /** Marks candidates stale, naming the candidate that replaced each. */
   markStale(context: TenantContext, marks: readonly { id: string; staleBy: string }[]): Promise<void>;
 }

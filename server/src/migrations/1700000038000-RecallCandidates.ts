@@ -62,9 +62,43 @@ export class RecallCandidates1700000038000 implements MigrationInterface {
     await queryRunner.query(`ALTER TABLE recall_candidates ENABLE ROW LEVEL SECURITY`);
     await queryRunner.query(`ALTER TABLE recall_candidates FORCE ROW LEVEL SECURITY`);
     await queryRunner.query(`CREATE POLICY recall_candidates_tenant_policy ON recall_candidates USING (${TENANT}) WITH CHECK (${TENANT})`);
+    // One row per prompt a hook saw, fired or not. The cue is kept only as its
+    // sha256: the prompt itself never leaves the machine.
+    await queryRunner.query(`
+      CREATE TABLE recall_events (
+        id uuid PRIMARY KEY,
+        "tenantId" uuid NOT NULL,
+        "machineId" uuid NOT NULL,
+        agent text NOT NULL,
+        workspace text NOT NULL,
+        branch text,
+        "cueHash" text NOT NULL CHECK ("cueHash" ~ '^[0-9a-f]{64}$'),
+        fired boolean NOT NULL,
+        abstain text,
+        "firedTier" text CHECK ("firedTier" IN ('workspace', 'related', 'archive')),
+        "triedTiers" text[] NOT NULL DEFAULT '{}',
+        "requestedScope" text CHECK ("requestedScope" IN ('workspace', 'related', 'archive')),
+        decider jsonb NOT NULL,
+        items jsonb NOT NULL,
+        "injectedTokens" integer NOT NULL,
+        "latencyMs" integer NOT NULL,
+        cache jsonb,
+        feedback text CHECK (feedback IN ('useful', 'not_relevant')),
+        "feedbackCandidateId" uuid,
+        "createdAt" timestamptz NOT NULL DEFAULT now()
+      )
+    `);
+    await queryRunner.query(`CREATE INDEX recall_events_tenant_idx ON recall_events ("tenantId", "createdAt" DESC, id DESC)`);
+    await queryRunner.query(`ALTER TABLE recall_events ENABLE ROW LEVEL SECURITY`);
+    await queryRunner.query(`ALTER TABLE recall_events FORCE ROW LEVEL SECURITY`);
+    await queryRunner.query(`CREATE POLICY recall_events_tenant_policy ON recall_events USING (${TENANT}) WITH CHECK (${TENANT})`);
+    // The tenant's recall settings. Null reads as the defaults: recall off.
+    await queryRunner.query(`ALTER TABLE account_settings ADD COLUMN recall jsonb`);
   }
 
   async down(queryRunner: QueryRunner): Promise<void> {
+    await queryRunner.query(`ALTER TABLE account_settings DROP COLUMN recall`);
+    await queryRunner.query(`DROP TABLE recall_events`);
     await queryRunner.query(`DROP TABLE recall_candidates`);
   }
 }

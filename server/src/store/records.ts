@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { DEFAULT_RECALL_SETTINGS, type RecallSettingsRecord } from "../recall/settings.js";
 
 export interface CollectionRecord {
   id: string;
@@ -237,12 +238,15 @@ export interface RetentionSettingsRecord {
 export interface TenantSettingsRecord {
   redaction: RedactionSettingsRecord;
   retention: RetentionSettingsRecord;
+  /** Absent in stores written before recall existed, which read as recall off. */
+  recall?: RecallSettingsRecord;
   updatedAt: string | null;
 }
 
 export const DEFAULT_TENANT_SETTINGS: TenantSettingsRecord = {
   redaction: { secretScan: false, pathScan: false, emailScan: false, customPatterns: [] },
   retention: { policy: "indefinite", exemptCollected: true },
+  recall: DEFAULT_RECALL_SETTINGS,
   updatedAt: null,
 };
 

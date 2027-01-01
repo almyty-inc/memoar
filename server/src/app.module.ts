@@ -24,6 +24,7 @@ import { OpenApiController } from "./openapi.js";
 import { SearchModule } from "./search.module.js";
 import { SessionsModule } from "./sessions.module.js";
 import { SettingsModule } from "./settings.module.js";
+import { RecallModule } from "./recall/recall.module.js";
 import { SharingModule } from "./sharing/sharing.module.js";
 import { PublicShareModule } from "./public-shares/public-share.module.js";
 import { TeamsModule } from "./teams.module.js";
@@ -47,6 +48,7 @@ import { TeamsModule } from "./teams.module.js";
     SharingModule,
     PublicShareModule,
     SettingsModule,
+    RecallModule,
     TeamsModule,
     MachinesModule,
     IngestModule,

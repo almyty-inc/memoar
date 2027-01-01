@@ -3,6 +3,7 @@ import { ParserRegistry } from "../libs/parsers/src/index.js";
 import { CONTRACT_VERSION } from "../libs/canonical/src/generated.js";
 import { Public } from "./auth.js";
 import { maxArtifactBytes } from "./ingest/limits.js";
+import { recallCapabilities } from "./recall/capabilities.js";
 
 /**
  * What this deployment can read, answered from the thing that reads it.
@@ -31,6 +32,7 @@ export class CapabilitiesController {
       uploadFormats: this.parsers.uploadFormats(),
       // What `PUT /ingest/artifacts/{sha256}` takes beyond a whole plain file.
       ingest: { zstd: true, append: true, attachments: true, maxArtifactBytes: maxArtifactBytes() },
+      recall: recallCapabilities(),
     };
   }
 }

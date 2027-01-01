@@ -67,6 +67,10 @@ export class AccountSettingsEntity extends TenantEntity {
   @Column("jsonb", { nullable: true })
   retention!: Record<string, unknown> | null;
 
+  /** The recall settings block. Null reads as the defaults: recall off. */
+  @Column("jsonb", { nullable: true })
+  recall!: Record<string, unknown> | null;
+
   @Column("timestamptz", { nullable: true })
   settingsUpdatedAt!: Date | null;
 }

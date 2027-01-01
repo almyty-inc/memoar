@@ -11,12 +11,12 @@ interface CandidateRow {
   id: string; sessionId: string; passageOrdinal: number; turnStart: number; turnEnd: number; spanHash: string;
   role: SpanRole; outcome: Outcome; changingFacts: boolean; score: number; mechanism: string; modelRevision: string;
   promptHash: string; workspace: string; repoKey: string | null; branch: string | null; files: string[]; writtenAt: Date; stale: boolean;
-  staleBy: string | null; text?: string;
+  staleBy: string | null; createdAt: Date; text?: string;
 }
 
 const COLUMNS = `c.id, c."sessionId", c."passageOrdinal", c."turnStart", c."turnEnd", c."spanHash", c.role, c.outcome,
   c."changingFacts", c.score, c.mechanism, c."modelRevision", c."promptHash", c.workspace, c."repoKey", c.branch, c.files,
-  c."writtenAt", c.stale, c."staleBy"`;
+  c."writtenAt", c.stale, c."staleBy", c."createdAt"`;
 
 /** The condition a scope tier puts on `c`, and its one parameter, always `$2`. */
 function scopeFilter(scope: CandidateScope): [string, string] | null {
@@ -31,7 +31,7 @@ function toRecord(row: CandidateRow): CandidateRecord {
     turnEnd: row.turnEnd, spanHash: row.spanHash, role: row.role, outcome: row.outcome,
     changingFacts: row.changingFacts, score: Number(row.score), mechanism: row.mechanism,
     modelRevision: row.modelRevision, promptHash: row.promptHash, workspace: row.workspace, repoKey: row.repoKey, branch: row.branch,
-    files: row.files, writtenAt: new Date(row.writtenAt).toISOString(), stale: row.stale, staleBy: row.staleBy,
+    files: row.files, writtenAt: new Date(row.writtenAt).toISOString(), stale: row.stale, staleBy: row.staleBy, createdAt: new Date(row.createdAt).toISOString(),
   };
 }
 
@@ -124,13 +124,33 @@ export class PostgresRecallCandidateStore implements RecallCandidateStore {
          WHERE c."tenantId" = $1 AND ${filter} AND c.mechanism = $3 AND c."modelRevision" = $4
            AND c."promptHash" = $5 AND c.role <> 'none' AND c."writtenAt" <= $6 AND c."writtenAt" >= $7
            AND ($8 OR NOT c.stale)
-         ORDER BY c."writtenAt" DESC, c.id
+           AND ($10::timestamptz IS NULL OR (c."writtenAt", c.id) < ($10::timestamptz, $11::uuid))
+         ORDER BY c."writtenAt" DESC, c.id DESC
          LIMIT $9
       `, [
         context.tenantId, value, query.mechanism, query.modelRevision, query.promptHash,
-        query.before, query.after, query.includeStale, query.limit,
+        query.before, query.after, query.includeStale, query.limit, query.cursor?.writtenAt ?? null, query.cursor?.id ?? null,
       ]);
       return rows.map((row) => ({ ...toRecord(row), text: row.text ?? "" }));
+    });
+  }
+
+  latestKey(context: TenantContext): Promise<JudgmentKey | null> {
+    return this.runner.inTenant(context, async (manager) => {
+      const rows: JudgmentKey[] = await manager.query(`
+        SELECT mechanism, "modelRevision", "promptHash" FROM recall_candidates
+         WHERE "tenantId" = $1 ORDER BY "createdAt" DESC LIMIT 1
+      `, [context.tenantId]);
+      return rows[0] ?? null;
+    });
+  }
+
+  repoKeyFor(context: TenantContext, workspace: string): Promise<string | null> {
+    return this.runner.inTenant(context, async (manager) => {
+      const rows: { repoKey: string }[] = await manager.query(`
+        SELECT "repoKey" FROM recall_candidates WHERE "tenantId" = $1 AND workspace = $2 AND "repoKey" IS NOT NULL LIMIT 1
+      `, [context.tenantId, workspace]);
+      return rows[0]?.repoKey ?? null;
     });
   }
 

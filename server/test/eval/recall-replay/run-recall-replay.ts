@@ -16,10 +16,12 @@ import { biEncoderPairs } from "../../../src/recall/deciders/pair-scorers.js";
 import { hasWorkspace } from "../../../src/recall/scope.js";
 import { CHANGING_STATEMENT, OUTCOME_STATEMENTS, ROLE_STATEMENTS } from "../../../src/recall/questions.js";
 import { fetchSession, listSessions, replayWorkspaces, type StoredSession } from "./archive.js";
-import { promptsOf, samplePrompts, spansOf } from "./corpus.js";
+import { poolFor, promptsOf, samplePrompts, spansOf } from "./corpus.js";
 import { ReplayEmbedder } from "./embedder.js";
 import { judgeCorpus } from "./judge.js";
 import { writeReport } from "./report.js";
+import { tieredScorePhase } from "./tiered-phase.js";
+import { tieredReport } from "./tiered-report.js";
 import { scorePrompt, type DeciderRun, type PromptScores } from "./score.js";
 import { SHEET_HEADER, sheetRows, toCsv } from "./sheet.js";
 
@@ -88,7 +90,7 @@ async function scorePhase(): Promise<void> {
   const scores: Record<string, PromptScores[]> = {};
   for (const run of runs) {
     scores[run.name] = [];
-    for (const prompt of prompts) scores[run.name]!.push(await scorePrompt(run, embedder, prompt, spans));
+    for (const prompt of prompts) scores[run.name]!.push(await scorePrompt(run, embedder, prompt, poolFor(prompt, spans)));
   }
   embedder.save();
   const aliases = new Map([...new Set(sessions.map((session) => session.workspace))].map((workspace, index) => [workspace, `W${index + 1}`]));
@@ -117,4 +119,8 @@ else if (phase === "report") {
   const labels = process.env.MEMOAR_REPLAY_LABELS ?? join(out, "labels.csv");
   if (!existsSync(labels)) throw new Error(`no labels at ${labels}`);
   writeReport(out, labels);
-} else throw new Error("phase must be fetch, score or report");
+} else if (phase === "tiered-score") await tieredScorePhase(out, loadSessions(), log);
+else if (phase === "tiered-report") {
+  const labels = (process.env.MEMOAR_REPLAY_LABELS ?? join(out, "labels.csv")).split(",");
+  process.stdout.write(`${await tieredReport(out, labels)}\n`);
+} else throw new Error("phase must be fetch, score, report, tiered-score or tiered-report");

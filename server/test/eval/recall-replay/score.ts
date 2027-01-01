@@ -1,7 +1,6 @@
 // Scores every sampled prompt with both deciders and keeps the ranked items.
 import type { CandidateRecord, Decider } from "../../../src/recall/types.js";
 import type { ReplayPrompt, ReplaySpan } from "./corpus.js";
-import { poolFor } from "./corpus.js";
 import type { ReplayEmbedder } from "./embedder.js";
 import { staleAt, type JudgedCorpus } from "./judge.js";
 import { excerpt, type RankedItem } from "./select.js";
@@ -48,8 +47,7 @@ function itemOf(cue: string, span: ReplaySpan, row: CandidateRecord | undefined,
  * the machine: the cue is embedded and every rankable candidate scored. The
  * candidates' own vectors are the local index, built at sync time.
  */
-export async function scorePrompt(run: DeciderRun, embedder: ReplayEmbedder, prompt: ReplayPrompt, spans: readonly ReplaySpan[]): Promise<PromptScores> {
-  const pool = poolFor(prompt, spans);
+export async function scorePrompt(run: DeciderRun, embedder: ReplayEmbedder, prompt: ReplayPrompt, pool: readonly ReplaySpan[]): Promise<PromptScores> {
   const rankable = pool.filter((span) => {
     if (!run.candidatesOnly) return true;
     const row = run.corpus.byKey.get(span.key);

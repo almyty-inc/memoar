@@ -85,4 +85,6 @@ export interface CandidateRecord {
   readonly writtenAt: string;
   readonly stale: boolean;
   readonly staleBy: string | null;
+  /** When the row was written, which is when the annotation was created. */
+  readonly createdAt: string;
 }
