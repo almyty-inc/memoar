@@ -7,6 +7,12 @@ here. The contract has its own version in `contracts/VERSION`. See
 
 ## Unreleased
 
+### Traceable learnings
+- Every note and summary records the turns it was written from. Existing notes get the span of their turn, block or session on upgrade.
+- A memory fact, a search hit on a note and a note in a session open the session at the cited turns, highlighted and in focus. Sessions accept `?turns=3-5` in their address.
+- `save_note` takes `turnStart` and `turnEnd`. `get_excerpt` returns the stored text of each turn unchanged.
+- Search note hits carry `turnStart` and `turnEnd`. When a note matches, pack quotes the turns it cites next to the note and reports `noteId` and `noteKind`.
+- `GET /capabilities` reports `notes.sourceSpans`.
 ## 0.6.1 (2027-01-01)
 
 ### Desktop and sync
