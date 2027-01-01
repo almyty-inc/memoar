@@ -37,10 +37,14 @@ describe("commit link helpers", () => {
     expect(normalizeReviewUrl(`${REVIEW}/commits?tab=1#top`)).toBe(REVIEW);
   });
 
-  it("maps a time window to the first and last turn inside it", () => {
+  it("maps a time window to the turns in progress while it was open", () => {
     const turns = [{ ordinal: 0, createdAt: "2026-01-01T00:00:00Z" }, { ordinal: 1, createdAt: "2026-01-01T00:05:00Z" }];
-    expect(turnRangeOf(turns, new Date("2026-01-01T00:01:00Z"), new Date("2026-01-01T00:06:00Z"))).toEqual({ firstOrdinal: 1, lastOrdinal: 1 });
-    expect(turnRangeOf(turns, new Date("2026-01-02T00:00:00Z"), new Date("2026-01-03T00:00:00Z"))).toBeNull();
+    const at = (time: string) => new Date(`2026-01-01T${time}Z`);
+    expect(turnRangeOf(turns, at("00:01:00"), at("00:06:00"))).toEqual({ firstOrdinal: 0, lastOrdinal: 1 });
+    // A commit between two turns belongs to the turn before it.
+    expect(turnRangeOf(turns, at("00:03:00"), at("00:03:00"))).toEqual({ firstOrdinal: 0, lastOrdinal: 0 });
+    expect(turnRangeOf(turns, at("00:05:00"), at("00:05:00"))).toEqual({ firstOrdinal: 1, lastOrdinal: 1 });
+    expect(turnRangeOf(turns, new Date("2025-12-31T00:00:00Z"), new Date("2025-12-31T01:00:00Z"))).toBeNull();
     expect(turnRangeOf(turns, null, null)).toBeNull();
   });
 });

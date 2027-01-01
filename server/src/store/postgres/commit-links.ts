@@ -16,14 +16,18 @@ interface Row {
 }
 
 // The turn range is read, not stored: a session parsed again keeps its link
-// and gets the ordinals of its current turns.
+// and gets the ordinals of its current turns. It runs from the turn under way
+// when the window opened to the last turn begun before it closed, as
+// `turnRangeOf` does.
 const SELECT = `
   SELECT l."sessionId", l."commitSha", l.repository, l."committedAt", l.files, l."pullRequests", l.origin, l.trace,
-         span.first AS "firstOrdinal", span.last AS "lastOrdinal"
+         coalesce(span.under_way, span.first) AS "firstOrdinal", span.last AS "lastOrdinal"
   FROM commit_links l
   LEFT JOIN LATERAL (
-    SELECT min(t.ordinal) AS first, max(t.ordinal) AS last FROM turns t
-    WHERE t."sessionId" = l."sessionId" AND t."capturedAt" BETWEEN l."turnsFrom" AND l."turnsTo"
+    SELECT min(t.ordinal) AS first, max(t.ordinal) AS last,
+           max(t.ordinal) FILTER (WHERE t."capturedAt" <= l."turnsFrom") AS under_way
+    FROM turns t
+    WHERE t."sessionId" = l."sessionId" AND t."capturedAt" <= l."turnsTo"
   ) span ON true`;
 
 function view(row: Row): StoredCommitLink {

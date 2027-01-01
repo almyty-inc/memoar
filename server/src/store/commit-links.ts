@@ -55,19 +55,30 @@ export interface CommitLinks {
   find(context: TenantContext, query: CommitLinkQuery): Promise<StoredCommitLink[]>;
 }
 
-/** The first and last ordinal of the turns inside the window, or null when none is. */
+/**
+ * The turns in progress while the commit was made: from the turn under way
+ * when the window opened to the last turn that began before it closed. A
+ * window that is one instant, a commit between two turns, names the turn
+ * before it. Null without a window or without a turn that began in time.
+ */
 export function turnRangeOf(
   turns: readonly { ordinal: number; createdAt: string }[],
   from: Date | null,
   to: Date | null,
 ): StoredCommitLink["turnRange"] {
   if (!from || !to) return null;
-  const inside = turns.filter((turn) => {
-    const at = new Date(turn.createdAt).valueOf();
-    return at >= from.valueOf() && at <= to.valueOf();
-  }).map((turn) => turn.ordinal);
-  if (!inside.length) return null;
-  return { firstOrdinal: Math.min(...inside), lastOrdinal: Math.max(...inside) };
+  const at = (turn: { createdAt: string }) => new Date(turn.createdAt).valueOf();
+  let first: number | null = null;
+  let underWay: number | null = null;
+  let last: number | null = null;
+  for (const turn of turns) {
+    if (at(turn) > to.valueOf()) continue;
+    first = first === null ? turn.ordinal : Math.min(first, turn.ordinal);
+    last = last === null ? turn.ordinal : Math.max(last, turn.ordinal);
+    if (at(turn) <= from.valueOf()) underWay = underWay === null ? turn.ordinal : Math.max(underWay, turn.ordinal);
+  }
+  if (first === null || last === null) return null;
+  return { firstOrdinal: underWay ?? first, lastOrdinal: last };
 }
 
 /**
