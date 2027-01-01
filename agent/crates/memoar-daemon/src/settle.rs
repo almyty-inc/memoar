@@ -72,4 +72,20 @@ impl OfflineQueue {
         )?;
         Ok(())
     }
+
+    /// Drops every row of `sources` the archive has not acknowledged, held
+    /// rows included, and the private copies only they needed. What a
+    /// disconnected chat account left behind must never reach a later
+    /// connection, which may be another account or another archive.
+    pub fn discard_unsent(&self, sources: &[&str]) -> Result<u64, DaemonError> {
+        let removed = self.connection.execute(
+            "DELETE FROM artifacts
+             WHERE status != 'synced' AND source IN (SELECT value FROM json_each(?1))",
+            [serde_json::json!(sources).to_string()],
+        )?;
+        if removed > 0 {
+            self.prune_blobs()?;
+        }
+        Ok(removed as u64)
+    }
 }

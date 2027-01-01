@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use crate::capabilities::IngestCapabilities;
 use crate::enqueue::sha256_bytes;
 use crate::error::DaemonError;
+use crate::hold::UploadPolicy;
 use crate::manifest::SyncTransport;
 use crate::queue::{OfflineQueue, QueuedArtifact};
 use crate::wire::{AppendBase, send_artifact};
@@ -61,21 +62,6 @@ impl Pacer {
             slot
         };
         thread::sleep(slot.saturating_duration_since(Instant::now()));
-    }
-}
-
-pub(crate) type SourceFilter =
-    dyn Fn() -> Result<std::collections::HashSet<String>, DaemonError> + Send + Sync;
-#[derive(Default)]
-pub(crate) struct UploadPolicy {
-    pub(crate) pacer: Option<Pacer>,
-    pub(crate) blocked: Option<Box<SourceFilter>>,
-}
-impl UploadPolicy {
-    pub(crate) fn excluded(&self) -> Result<std::collections::HashSet<String>, DaemonError> {
-        self.blocked
-            .as_ref()
-            .map_or_else(|| Ok(Default::default()), |f| f())
     }
 }
 
@@ -173,9 +159,10 @@ fn upload_one<T: SyncTransport>(
     if let Some(pacer) = &policy.pacer {
         pacer.wait();
     }
-    // A user may turn off the source while the worker is waiting for its slot.
-    match policy.excluded() {
-        Ok(blocked) if blocked.contains(&artifact.source) => return Outcome::Disabled,
+    // A user may pause, or turn off the source, while the worker waits for its
+    // slot. Asked here, right before the request, never while a body is sent.
+    match policy.hold() {
+        Ok(hold) if hold.blocks(&artifact.source) => return Outcome::Disabled,
         Err(error) => return Outcome::PassWide(error),
         _ => {}
     }

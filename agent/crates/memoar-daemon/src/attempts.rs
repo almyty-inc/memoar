@@ -80,7 +80,7 @@ impl OfflineQueue {
     }
 
     /// Apply source preferences before LIMIT so paused rows cannot starve enabled sources.
-    pub(crate) fn pending_except(
+    pub fn pending_except(
         &self,
         limit: usize,
         now: DateTime<Utc>,

@@ -1,52 +1,20 @@
 //! The delta sync pass: ask what is missing, upload it, then declare the batch.
 
-use serde::Serialize;
 use std::collections::HashSet;
 
-use crate::blobs::PruneReport;
 use crate::capabilities::IngestCapabilities;
 use crate::declare::{declare, record_failure};
 use crate::error::DaemonError;
+use crate::hold::UploadPolicy;
 use crate::manifest::SyncTransport;
 use crate::progress::{Progress, Tracker};
 use crate::queue::{OfflineQueue, QueuedArtifact};
 use crate::redaction::RedactionConfig;
-use crate::upload::{Outcome, Pacer, UploadPolicy, WirePlan, upload_all};
+pub use crate::report::SyncReport;
+use crate::upload::{Outcome, WirePlan, upload_all};
 
-#[derive(Debug, Clone, Default, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SyncReport {
-    pub batch_id: Option<String>,
-    pub considered: usize,
-    pub uploaded: usize,
-    pub duplicates: usize,
-    /// Artifacts the server would not take. They stay queued for the next run.
-    pub failed: usize,
-    /// Sources that changed after they were hashed, queued again as they are.
-    pub changed: usize,
-    /// Sources deleted before they could be uploaded.
-    pub vanished: usize,
-    pub bytes_uploaded: u64,
-    /// Private copies given back once nothing waiting needed them.
-    pub copies: PruneReport,
-}
-
-impl SyncReport {
-    /// Combine partial drains from the same capture.
-    pub fn absorb(&mut self, pass: &SyncReport) {
-        self.copies.released += pass.copies.released;
-        self.copies.removed += pass.copies.removed;
-        self.copies.removed_bytes += pass.copies.removed_bytes;
-        self.considered += pass.considered;
-        self.uploaded += pass.uploaded;
-        self.duplicates += pass.duplicates;
-        self.failed += pass.failed;
-        self.changed += pass.changed;
-        self.vanished += pass.vanished;
-        self.bytes_uploaded += pass.bytes_uploaded;
-        self.batch_id = pass.batch_id.clone().or(self.batch_id.take());
-    }
-}
+#[path = "sync_options.rs"]
+mod options;
 
 /// A drain passes again after one that queued changed sources, but only this
 /// many times: a transcript being written to as fast as it is read would
@@ -88,41 +56,6 @@ impl<T: SyncTransport + Sync> SyncEngine<T> {
         }
     }
 
-    /// Up to `workers` uploads in flight at once.
-    #[must_use]
-    pub fn with_workers(mut self, workers: usize) -> Self {
-        self.workers = workers.max(1);
-        self
-    }
-
-    /// Uploads spaced to at most `per_minute` a minute. 0 does not pace.
-    ///
-    /// The archive allows each route 300 requests a minute. Sending as fast
-    /// as possible spent that in seconds, then every request waited out a
-    /// 429 and a whole minute's `Retry-After`: progress came in bursts.
-    #[must_use]
-    pub fn with_upload_rate(mut self, per_minute: u32) -> Self {
-        self.policy.pacer = Pacer::per_minute(per_minute);
-        self
-    }
-
-    /// Re-queue a source that changed after it was hashed, with this redaction.
-    #[must_use]
-    pub fn with_requeue(mut self, redaction: RedactionConfig) -> Self {
-        self.requeue = Some(redaction);
-        self
-    }
-
-    /// Re-read local preferences at batch selection, upload and manifest boundaries.
-    #[must_use]
-    pub fn with_source_filter(
-        mut self,
-        blocked: impl Fn() -> Result<HashSet<String>, DaemonError> + Send + Sync + 'static,
-    ) -> Self {
-        self.policy.blocked = Some(Box::new(blocked));
-        self
-    }
-
     pub fn drain(&self, queue: &OfflineQueue, machine_id: &str) -> Result<SyncReport, DaemonError> {
         self.drain_with_progress(queue, machine_id, &mut |_| {})
     }
@@ -131,11 +64,12 @@ impl<T: SyncTransport + Sync> SyncEngine<T> {
     // can leave unconfirmed, even for large, growing transcripts. Always
     // admit the first file so a single large upload can make progress.
     fn next_batch(&self, queue: &OfflineQueue) -> Result<(Vec<QueuedArtifact>, bool), DaemonError> {
-        let mut batch = queue.pending_except(
-            self.batch_limit,
-            chrono::Utc::now(),
-            &self.policy.excluded()?,
-        )?;
+        let hold = self.policy.hold()?;
+        if hold.all {
+            return Ok((Vec::new(), false));
+        }
+        let mut batch =
+            queue.pending_except(self.batch_limit, chrono::Utc::now(), &hold.sources)?;
         let mut remaining = self.batch_bytes;
         for (index, artifact) in batch.iter().enumerate() {
             if index > 0 && artifact.size > remaining {
@@ -165,6 +99,9 @@ impl<T: SyncTransport + Sync> SyncEngine<T> {
         // Queues written before superseded revisions were dropped on sync
         // still hold them, so each drain clears what is left.
         let dropped = queue.drop_superseded(None)?;
+        if self.policy.hold()?.all {
+            return Ok(SyncReport::default());
+        }
         let waiting = queue.activity()?;
         let mut tracker = Tracker::new(waiting.waiting, waiting.waiting_bytes, report);
         let mut total = SyncReport::default();
@@ -201,6 +138,9 @@ impl<T: SyncTransport + Sync> SyncEngine<T> {
 
     pub fn sync(&self, queue: &OfflineQueue, machine_id: &str) -> Result<SyncReport, DaemonError> {
         let mut quiet = |_: &Progress| {};
+        if self.policy.hold()?.all {
+            return Ok(SyncReport::default());
+        }
         let capabilities = self.capabilities(queue)?;
         let (batch, _) = self.next_batch(queue)?;
         let mut tracker = Tracker::new(0, 0, &mut quiet);
@@ -223,6 +163,15 @@ impl<T: SyncTransport + Sync> SyncEngine<T> {
         artifacts: &[QueuedArtifact],
         capabilities: IngestCapabilities,
     ) -> Result<SyncReport, DaemonError> {
+        // Asked again before the delta question: what was held after the batch
+        // was chosen stays out of it, and a pause sends nothing at all.
+        let hold = self.policy.hold()?;
+        let admitted: Vec<QueuedArtifact> = artifacts
+            .iter()
+            .filter(|artifact| !hold.blocks(&artifact.source))
+            .cloned()
+            .collect();
+        let artifacts = admitted.as_slice();
         if artifacts.is_empty() {
             return Ok(SyncReport::default());
         }
@@ -322,11 +271,11 @@ impl<T: SyncTransport + Sync> SyncEngine<T> {
             queue.mark_deferred(&untried, &error.to_string())?;
             return Err(error);
         }
-        let blocked = self.policy.excluded()?;
+        let hold = self.policy.hold()?;
         let eligible: Vec<_> = artifacts
             .iter()
             .enumerate()
-            .filter(|(index, a)| !skipped.contains(index) && !blocked.contains(&a.source))
+            .filter(|(index, a)| !skipped.contains(index) && !hold.blocks(&a.source))
             .map(|(_, a)| a.clone())
             .collect();
         if eligible.is_empty() {
