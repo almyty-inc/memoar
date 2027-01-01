@@ -63,7 +63,7 @@ describe("commit links over HTTP", () => {
     const upload = await api.request("POST", "/ingest/commit-links", {
       body: { links: [link(), link({ nativeSessionId: "not-captured-yet", commitSha: OTHER_SHA })] },
     });
-    expect(upload.status).toBe(200);
+    expect(upload.status, JSON.stringify(upload.body)).toBe(200);
     expect(upload.body).toEqual({ accepted: 1, unresolved: [1] });
     // Sending it again replaces the row rather than adding one.
     expect((await api.request("POST", "/ingest/commit-links", { body: { links: [link()] } })).body).toEqual({ accepted: 1, unresolved: [] });

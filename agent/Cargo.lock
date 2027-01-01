@@ -1286,7 +1286,7 @@ dependencies = [
 
 [[package]]
 name = "memoar-trace"
-version = "0.5.5"
+version = "0.6.1"
 dependencies = [
  "chrono",
  "regex",

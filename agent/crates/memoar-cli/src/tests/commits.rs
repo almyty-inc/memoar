@@ -60,9 +60,9 @@ fn args(since: &str) -> CommitsArgs {
     CommitsArgs {
         since: Some(since.to_owned()),
         sources: vec!["claude-code".to_owned()],
+        list: true,
         no_notes: false,
         upload: false,
-        no_notes: false,
     }
 }
 
