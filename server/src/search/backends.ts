@@ -21,11 +21,19 @@ export interface SearchCandidate {
    */
   turnStart?: number;
   turnEnd?: number;
+  /**
+   * The lexical hit holds every informative term of the query, so its rank
+   * is a precise match rather than a partial one. Not part of the response.
+   */
+  precise?: boolean;
 }
+
+export interface TurnSpan { turnStart: number; turnEnd: number }
 
 export interface SearchBackend {
   lexical(context: TenantContext, query: string, filters: SearchFilters, limit: number): Promise<SearchCandidate[]>;
-  evidence?(context: TenantContext, id: string, terms: string[], maximum: number): Promise<Passage[]>;
+  /** Turns to quote, best first. `near` is the span search ranked the session by, preferred when it has prose. */
+  evidence?(context: TenantContext, id: string, terms: string[], maximum: number, near?: TurnSpan): Promise<Passage[]>;
   /** Whole sessions, turns included, for a caller that quotes them. */
   sessions(context: TenantContext, sessionIds: readonly string[]): Promise<ArchivedSession[]>;
 }
@@ -91,7 +99,7 @@ export class PostgresFtsBackend implements SearchBackend {
 
   // Keep the sort narrow and quote only a bounded window. A single session
   // can contain hundreds of megabytes of tool output.
-  async evidence(context: TenantContext, id: string, terms: string[], maximum: number): Promise<Passage[]> {
+  async evidence(context: TenantContext, id: string, terms: string[], maximum: number, near?: TurnSpan): Promise<Passage[]> {
     return this.dataSource.transaction(async (manager) => {
       await manager.query("SELECT set_config('memoar.tenant_id', $1, true)", [context.tenantId]);
       const rows: unknown = await manager.query(`
@@ -108,7 +116,8 @@ export class PostgresFtsBackend implements SearchBackend {
             AND b.kind = 'text' AND b.text <> ''
             AND left(ltrim(b.text), 80) !~* '^(<environment_context>|<permissions instructions>|# AGENTS[.]md instructions)'
         ), best AS (
-          SELECT * FROM prose ORDER BY matches DESC, ordinal, part LIMIT 1
+          SELECT * FROM prose
+           ORDER BY coalesce(ordinal BETWEEN $5::int AND $6::int, false) DESC, matches DESC, ordinal, part LIMIT 1
         ), windowed AS (
           SELECT p.* FROM prose p, best
           WHERE (p.ordinal, p.part) >= (best.ordinal, best.part)
@@ -118,7 +127,7 @@ export class PostgresFtsBackend implements SearchBackend {
           THEN greatest(1, w.pos - $4::int / 4) ELSE 1 END, $4::int) AS text
         FROM windowed w JOIN content_blocks b ON b.id = w.id AND b."tenantId" = $1 AND b."sessionId" = $2
         CROSS JOIN best ORDER BY w.ordinal, w.part
-      `, [context.tenantId, id, terms, maximum]);
+      `, [context.tenantId, id, terms, maximum, near?.turnStart ?? null, near?.turnEnd ?? null]);
       return rows as Passage[];
     });
   }
@@ -133,9 +142,11 @@ export class PostgresFtsBackend implements SearchBackend {
    * are searched the old way, by their one search document, and merged in.
    */
   async lexical(context: TenantContext, query: string, filters: SearchFilters, limit: number): Promise<SearchCandidate[]> {
+    let precise = false;
     const ranked = await this.dataSource.transaction(async (manager): Promise<RankedHit[]> => {
       await manager.query("SELECT set_config('memoar.tenant_id', $1, true)", [context.tenantId]);
-      const { hits, lexemes } = await passageLexical(manager, context.tenantId, query, filters, limit);
+      const { hits, lexemes, precise: allTerms } = await passageLexical(manager, context.tenantId, query, filters, limit);
+      precise = allTerms;
       const fromPassages: RankedHit[] = hits.map((hit) => ({
         id: hit.id,
         score: hit.score,
@@ -155,7 +166,7 @@ export class PostgresFtsBackend implements SearchBackend {
     const candidates: SearchCandidate[] = [];
     for (const { id, score, highlight, ...turns } of ranked) {
       const session = sessions.get(id);
-      if (session) candidates.push({ session, score, highlight: highlight || session.title, ...turns });
+      if (session) candidates.push({ session, score, highlight: highlight || session.title, ...turns, ...(precise ? { precise } : {}) });
     }
     return candidates;
   }

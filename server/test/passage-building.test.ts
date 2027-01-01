@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { buildPassages, contextHeader, MOST_PASSAGES, PASSAGE_CHARACTERS, type PassageSource } from "../src/search/passages/build.js";
 import { passageExcerpt } from "../src/search/passages/excerpt.js";
-import { allTermsQuery, correctableTerms, fold, identifierParts, indexText, parseQuery, termQueries } from "../src/search/passages/terms.js";
+import { correctableTerms, fold, identifierParts, indexText, parseQuery } from "../src/search/passages/terms.js";
+
+/** The tsquery fragment of each term of a query. */
+const fragments = (query: string): string[] => parseQuery(query).terms.map((term) => term.tsquery);
 
 function session(turns: PassageSource["turns"], title = "Upload once per hour"): PassageSource {
   return { title, summary: "", createdAt: "2026-12-01T10:00:00.000Z", workspace: { path: "/Users/someone/memoar" }, source: { tool: "claude-code" }, turns };
@@ -73,37 +76,56 @@ describe("search terms in every language", () => {
     for (const lexeme of ["sessionliststats", "session", "list", "stats", "backends", "serversrcsearchbackendsts", "prod707d57f", "memoar"]) {
       expect(indexed.split(/[^\p{L}\p{N}]+/u)).toContain(lexeme);
     }
-    expect(allTermsQuery(parseQuery("sessionListStats"))).toBe("(sessionliststats | (session & list & stats))");
+    expect(fragments("sessionListStats")).toEqual(["(sessionliststats | (session & list & stats))"]);
+    expect(parseQuery("sessionListStats").terms[0]).toMatchObject({ exact: ["sessionliststats"], all: ["session", "list", "stats"] });
   });
 
-  it("indexes Chinese and Japanese as characters and pairs and asks for every pair", () => {
+  it("indexes Chinese and Japanese as characters and pairs and searches each pair as a term", () => {
     const chinese = indexText("数据库迁移失败");
     expect(chinese).toContain("迁移");
-    expect(allTermsQuery(parseQuery("迁移失败"))).toBe("(迁移 & 移失 & 失败)");
+    // A sentence is one run: its pairs are weighed one by one, not all required.
+    expect(fragments("迁移失败")).toEqual(["迁移", "移失", "失败"]);
     expect(indexText("データベースの移行")).toContain("移行");
-    expect(allTermsQuery(parseQuery("移行"))).toBe("移行");
-    expect(allTermsQuery(parseQuery("猫"))).toBe("猫");
+    expect(fragments("移行")).toEqual(["移行"]);
+    expect(fragments("猫")).toEqual(["猫"]);
   });
 
   it("matches Arabic with and without the article, and long words by their stem", () => {
     expect(indexText("قاعدة البيانات").split(" ")).toContain("بيانات");
-    expect(allTermsQuery(parseQuery("البيانات"))).toBe("(البيانات | بيانات | البيان:*)");
-    expect(allTermsQuery(parseQuery("данных"))).toBe("(данных | данны:*)");
-    expect(allTermsQuery(parseQuery("Sitzungen"))).toBe("(sitzungen | sitzung:*)");
+    expect(fragments("البيانات")).toEqual(["(البيانات | بيانات | البيان:*)"]);
+    expect(fragments("данных")).toEqual(["(данных | данны:*)"]);
+    expect(fragments("Sitzungen")).toEqual(["(sitzungen | sitzung:*)"]);
+    expect(parseQuery("Sitzungen").terms[0]).toMatchObject({ exact: ["sitzungen"], prefix: "sitzung" });
   });
 
   it("drops no word as common, reads OR, and offers the longest words for spelling correction", () => {
-    expect(termQueries(parseQuery("die große Sitzung"))).toHaveLength(3);
-    expect(allTermsQuery(parseQuery("upload OR resend OR stunde"))).toBe("(upload | uploa:*) | (resend | resen:*) | (stunde | stund:*)");
+    expect(fragments("die große Sitzung")).toHaveLength(3);
+    expect(parseQuery("upload OR resend OR stunde").anyTerm).toBe(true);
+    expect(fragments("upload OR resend OR stunde")).toEqual(["(upload | uploa:*)", "(resend | resen:*)", "(stunde | stund:*)"]);
     expect(correctableTerms(parseQuery("resend uplaod x sessionListStats 42abc"))).toEqual(["resend", "uplaod"]);
   });
 });
 
 describe("passage excerpts", () => {
-  it("quotes around the first folded match and maps folded positions back", () => {
+  it("quotes around a folded match and maps folded positions back", () => {
     const text = `${"Vorrede ".repeat(60)}Die Straße zur Übergabe ist frei, und dann geht es weiter mit viel mehr Text.`;
-    const excerpt = passageExcerpt(text, ["ubergabe"], 80);
+    const excerpt = passageExcerpt(text, [{ lexeme: "ubergabe", weight: 1 }], 80);
     expect(excerpt).toContain("Übergabe");
-    expect(passageExcerpt("short text", ["missing"])).toBe("short text");
+    expect(passageExcerpt("short text", [{ lexeme: "missing", weight: 1 }])).toBe("short text");
+  });
+
+  it("quotes where the rare terms stand together, not where a common word first appears", () => {
+    const text = `We did the deploy and the tests. ${"Filler about unrelated things. ".repeat(20)}`
+      + `The fix: mark ts_match_vq leakproof so the index serves the app role. ${"More filler text here. ".repeat(20)}`;
+    const excerpt = passageExcerpt(text, [
+      { lexeme: "the", weight: 0.1 }, { lexeme: "leakproof", weight: 9 }, { lexeme: "tsmatchvq", weight: 9 }, { lexeme: "index", weight: 3 },
+    ], 120);
+    expect(excerpt).toContain("leakproof");
+    expect(excerpt).not.toContain("We did the deploy");
+  });
+
+  it("matches words at their start only, except in scripts written without spaces", () => {
+    expect(passageExcerpt(`${"x ".repeat(200)}unitarian ${"y ".repeat(200)}tar here`, [{ lexeme: "tar", weight: 1 }], 20)).toContain("tar here");
+    expect(passageExcerpt(`${"甲".repeat(300)}数据库迁移失败`, [{ lexeme: "迁移", weight: 1 }], 20)).toContain("迁移");
   });
 });
