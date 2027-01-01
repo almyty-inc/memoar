@@ -61,7 +61,7 @@ describe("commit links over HTTP", () => {
 
   it("stores links for known sessions and reports the rest as unresolved", async () => {
     const upload = await api.request("POST", "/ingest/commit-links", {
-      body: { links: [link(), link({ nativeSessionId: "not-captured-yet", commitSha: OTHER_SHA })] },
+      body: { links: [link(), link({ nativeSessionId: "not-captured-yet", commitSha: OTHER_SHA, trace: undefined })] },
     });
     expect(upload.status, JSON.stringify(upload.body)).toBe(200);
     expect(upload.body).toEqual({ accepted: 1, unresolved: [1] });
