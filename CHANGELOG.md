@@ -7,6 +7,12 @@ here. The contract has its own version in `contracts/VERSION`. See
 
 ## Unreleased
 
+### Desktop and sync
+- Switch between Overview, Accounts and Settings without leaving the current window. Select a chat account on Overview to inspect its files.
+- On macOS, opening Memoar shows its window. New login items start in the menu bar.
+- The desktop app refreshes upload counts during long syncs. The CLI reports a desktop pause separately from an idle sync.
+- Upload eligible queued chats, attachments and sessions before scanning local history. Skip folders that cannot contain a matching session.
+
 ## 0.6.0 (2027-01-01)
 
 ### Search
