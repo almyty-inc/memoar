@@ -30,7 +30,10 @@ for (const [name, options] of Object.entries(targets)) {
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
   const shared = { bundle: true, target: options.target, legalComments: "none", logLevel: "warning" };
-  await build({ ...shared, entryPoints: [join(root, "src/background.ts")], outfile: join(out, "background.js"), format: options.backgroundFormat });
+  // The engine's bindings fall back to `import.meta.url` only when no URL is
+  // given. The background always gives one, so Firefox's classic script
+  // can go without it.
+  await build({ ...shared, entryPoints: [join(root, "src/background.ts")], outfile: join(out, "background.js"), format: options.backgroundFormat, logOverride: { "empty-import-meta": "silent" } });
   await build({ ...shared, entryPoints: [join(root, "src/ui/popup.ts")], outfile: join(out, "popup.js"), format: "esm" });
   cpSync(join(root, "static"), out, { recursive: true });
   cpSync(join(root, "generated/memoar_account_sync_wasm_bg.wasm"), join(out, "core.wasm"));

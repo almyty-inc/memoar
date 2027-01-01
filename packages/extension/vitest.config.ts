@@ -12,7 +12,7 @@ export default defineConfig({
       // The entry points only wire chrome events to the tested modules.
       exclude: ["src/background.ts", "src/ui/popup.ts"],
       // Ratchet only upward.
-      thresholds: { lines: 92, functions: 88, branches: 80, statements: 90 },
+      thresholds: { lines: 97, functions: 96, branches: 88, statements: 95 },
     },
   },
 });

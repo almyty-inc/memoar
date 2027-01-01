@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+// The popup view test builds its document with jsdom, loaded inside the test.
 import { describe, expect, it } from "vitest";
 import { serviceForUrl, serviceById } from "../src/services.js";
 import { MemoryKv } from "../src/store/kv.js";
@@ -61,8 +61,9 @@ describe("the popup view", () => {
     expect(html).not.toContain("<i>bad</i>");
   });
 
-  it("keeps a half-typed self-hosted address, its choice and its focus across refreshes", () => {
-    document.body.innerHTML = '<main id="app"></main>';
+  it("keeps a half-typed self-hosted address, its choice and its focus across refreshes", async () => {
+    const { JSDOM } = await import("jsdom");
+    const { document } = new JSDOM('<main id="app"></main>').window;
     const root = document.getElementById("app")!;
     patch(root, signedOut);
     const field = root.querySelector<HTMLInputElement>('input[name="endpoint"]')!;
@@ -81,7 +82,7 @@ describe("the popup view", () => {
     expect(root.querySelector<HTMLInputElement>('input[value="self"]')!.checked).toBe(true);
     expect(document.activeElement).toBe(replaced);
     expect(root.querySelectorAll("section")).toHaveLength(4);
-  });
+  }, 120_000);
 
   it("offers switches, sign-in to a service, and sign-out", () => {
     const line = serviceStatus(serviceById("claude")!, viewOf(JSON.stringify({ connected: true, health: { kind: "needsSignIn" } })), 0, now);

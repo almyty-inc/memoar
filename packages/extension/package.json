@@ -1,6 +1,6 @@
 {
   "name": "@memoar/extension",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "license": "Apache-2.0",
   "private": true,
   "description": "Memoar browser extension: archives the signed-in person's own chat conversations",
