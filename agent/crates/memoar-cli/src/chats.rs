@@ -387,12 +387,17 @@ mod tests {
                     &paths,
                 )
             });
-            let request = (0..100)
-                .find_map(|_| {
-                    std::thread::sleep(Duration::from_millis(10));
-                    take_requests(&paths).pop()
-                })
-                .unwrap();
+            // Wait for the worker to publish the request within the CLI's reply
+            // window. A fixed one-second sleep budget races slow test hosts.
+            let deadline = std::time::Instant::now() + Duration::from_secs(15);
+            let request = std::iter::from_fn(|| {
+                (std::time::Instant::now() < deadline && !task.is_finished()).then_some(())
+            })
+            .find_map(|_| {
+                std::thread::sleep(Duration::from_millis(10));
+                take_requests(&paths).pop()
+            })
+            .expect("CLI worker did not publish its request");
             assert!(matches!(request.provider, Provider::Claude));
             assert!(matches!(request.action, Action::Connect));
             assert!(take_requests(&paths).is_empty());

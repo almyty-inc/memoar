@@ -183,8 +183,14 @@ pub struct ListenArgs {
 #[derive(Debug, Subcommand)]
 pub enum SourcesCommand {
     List,
-    Enable { source: String },
-    Disable { source: String },
+    /// Sync one agent, or use "auto" for all detected coding agents except explicit opt-outs.
+    Enable {
+        source: String,
+    },
+    /// Stop syncing one agent, or use "auto" to require approval for new agents.
+    Disable {
+        source: String,
+    },
 }
 
 /// What `redaction` can change, after `login` and without one.

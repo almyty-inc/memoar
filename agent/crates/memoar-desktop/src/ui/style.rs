@@ -27,6 +27,16 @@ pub(crate) fn group() -> View {
         .px(px(13.0))
 }
 
+/// For whole-row actions the hit area and hover fill extend to the group edge.
+/// Put the inset on each row's content, leaving the other form groups unchanged.
+pub(crate) fn action_group() -> View {
+    group().px(px(0.0)).overflow_hidden()
+}
+
+pub(crate) fn action_row(first: bool) -> View {
+    row(first).px(px(13.0))
+}
+
 /// A page title.
 pub(crate) fn title(words: &'static str) -> impl IntoElement {
     text(words)

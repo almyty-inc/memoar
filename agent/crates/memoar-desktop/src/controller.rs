@@ -243,6 +243,8 @@ impl Controller {
                         current.held = status.held;
                         current.retrying = status.retrying;
                         current.uploaded_total = status.uploaded_total;
+                        current.stores = status.stores;
+                        current.auto_sources = status.auto_sources;
                         current.agents = status.agents;
                         current.agent_uploads = status.agent_uploads;
                         self.status.set(Some(current));

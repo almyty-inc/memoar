@@ -52,7 +52,10 @@ pub(crate) struct Config {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CaptureSettings {
-    /// Local readers are opt-in, including for installations made before they existed.
+    /// Unset preserves the original defaults for existing installations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) auto_sources: Option<bool>,
+    /// Explicit choices and the active set kept when automatic sync is disabled.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub(crate) local_imports: BTreeSet<String>,
     /// `all`, a date, an instant, or a duration such as `90d`. Unset means
@@ -72,9 +75,21 @@ pub(crate) struct CaptureSettings {
 }
 
 impl Config {
+    pub(crate) fn blocked_sources(&self) -> std::collections::HashSet<String> {
+        memoar_connectors::SOURCES
+            .iter()
+            .filter(|s| !self.enabled(s.id))
+            .map(|s| s.id.to_owned())
+            .collect()
+    }
+
     pub(crate) fn enabled(&self, id: &str) -> bool {
         !self.disabled_sources.contains(id)
-            && (!memoar_connectors::local_profile(id) || self.capture.local_imports.contains(id))
+            && (self.capture.local_imports.contains(id)
+                || self
+                    .capture
+                    .auto_sources
+                    .unwrap_or_else(|| !memoar_connectors::local_profile(id)))
     }
 }
 impl CaptureSettings {

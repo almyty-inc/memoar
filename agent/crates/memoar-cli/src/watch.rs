@@ -72,6 +72,15 @@ pub(crate) fn watch(
                 data: last,
             });
         }
+        let current = crate::config::load_config(sweep.paths)?;
+        sweep.enabled = crate::sync::enabled_sources(&current);
+        if !args.session_sources.is_empty() {
+            sweep.enabled.retain(|id| args.session_sources.contains(id));
+            // An empty filter in the daemon means all legacy sources.
+            if sweep.enabled.is_empty() {
+                sweep.enabled.insert(String::new());
+            }
+        }
         let sources = ScanSources {
             home: &sweep.paths.home,
             os: OperatingSystem::current(),

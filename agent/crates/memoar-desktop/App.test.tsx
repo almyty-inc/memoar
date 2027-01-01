@@ -132,9 +132,19 @@ test("signing in captures at once and shows what was uploaded", async () => {
   expect(texts).not.toContain(STUB);
   expect(texts).toContain("Sync active");
   expect(texts).toContain("1 session file uploaded");
-  expect(texts).toContain("Coding agents");
+  expect(texts).toContain("Sources");
   expect(texts.some((line) => line.includes("Claude Code"))).toBeTruthy();
-  expect(texts).toContain("Chat accounts");
+  expect(texts).toContain("Connect account…");
+  expect(app.shows("id:overview-source-claude-code")).toBeTruthy();
+});
+
+test("detected coding agents stay visible when sync is off", async () => {
+  const app = await start();
+  await app.waitFor("id:overview-source-claude-code", SLOW);
+  await app.press("id:overview-source-claude-code");
+  await app.waitFor("text:Sync off", SLOW);
+  await app.press("id:overview-source-claude-code");
+  await app.waitFor("text:1 session file uploaded", SLOW);
 });
 
 test("manage sources starts with detected agents and keeps other sources optional", async () => {
@@ -216,8 +226,10 @@ test("chat accounts lists each service and its sync status", async () => {
 test("attachment progress and a file search stay separate from chat uploads", async () => {
   const app = await start();
   await app.waitFor("id:mode", SLOW);
-  await app.waitUntil(() => line(app, "1 pending · 1 skipped"), SLOW);
+  await app.waitFor("id:overview-chatgpt", SLOW);
+  expect(line(app, "1 pending · 1 skipped")).toBeFalsy();
   await chatAccounts(app);
+  await app.waitUntil(() => line(app, "1 pending · 1 skipped"), SLOW);
   await app.waitFor("id:more-chatgpt", SLOW);
   expect(line(app, "no longer available")).toBeFalsy();
   await app.press("id:more-chatgpt");

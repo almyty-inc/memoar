@@ -11,6 +11,7 @@ use crate::controller::Controller;
 use crate::schedule::{Mode, caption};
 use nsh_core::ui::FontWeight;
 
+use crate::failure::FailureKind;
 use crate::words;
 
 const CAPTURE_KEYS: &str = "mod+r";
@@ -23,6 +24,7 @@ pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
         .child(header(ctl, status))
         .child(maybe(16.0, move || {
             ctl.last_error()
+                .filter(|failure| failure.kind != FailureKind::Unreachable)
                 .map(|failure| failure_text("capture-error", failure))
         }))
         .child(when(
@@ -41,6 +43,12 @@ pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
         .child(maybe(10.0, move || {
             queue_notice(&status()).map(|s| note(move || s.clone()))
         }))
+        .child(maybe(8.0, move || {
+            ctl.setup
+                .problem
+                .get()
+                .map(|message| text(message).text_color(look().danger).text_size(px(SMALL)))
+        }))
         .child(below(16.0, providers::overview(ctl)))
         .child(maybe(12.0, move || {
             ctl.notice.get().map(|notice| note(move || notice.clone()))
@@ -52,7 +60,11 @@ pub(crate) fn screen(ctl: Controller) -> impl IntoElement {
 fn header(ctl: Controller, status: impl Fn() -> Status + Copy + 'static) -> impl IntoElement {
     let l = look();
     let tone = move || {
-        if status().disk_low.is_some() {
+        if status().disk_low.is_some()
+            || ctl
+                .last_error()
+                .is_some_and(|e| e.kind == FailureKind::Unreachable)
+        {
             l.warning
         } else {
             match ctl.mode() {
@@ -83,6 +95,16 @@ fn header(ctl: Controller, status: impl Fn() -> Status + Copy + 'static) -> impl
                     "App paused · CLI syncing".to_owned()
                 } else if ctl.paused.get() && (ctl.busy.get() || ctl.accounts.importing()) {
                     "Paused · finishing current work".to_owned()
+                } else if !ctl.paused.get()
+                    && ctl
+                        .last_error()
+                        .is_some_and(|e| e.kind == FailureKind::Unreachable)
+                {
+                    if ctl.busy.get() || ctl.external_sync() {
+                        "Reconnecting…".to_owned()
+                    } else {
+                        "Archive unreachable".to_owned()
+                    }
                 } else if ctl.external_sync() {
                     "Syncing via CLI".to_owned()
                 } else if ctl.mode() == Mode::Busy {
@@ -114,6 +136,17 @@ fn header(ctl: Controller, status: impl Fn() -> Status + Copy + 'static) -> impl
                 ))
                 .text_size(px(SMALL))
                 .text_color(l.text_2)
+            })
+        }))
+        .child(maybe(4.0, move || {
+            (ctl.last_error()
+                .is_some_and(|e| e.kind == FailureKind::Unreachable)
+                && !ctl.paused.get())
+            .then(|| {
+                text("Uploads will retry automatically.")
+                    .test_id("capture-error")
+                    .text_size(px(SMALL))
+                    .text_color(l.text_2)
             })
         }))
         .child(maybe(4.0, move || {

@@ -15,6 +15,9 @@ pub(crate) fn status(paths: &RuntimePaths) -> Result<CommandOutput, AppError> {
     let credential = load_credential(paths)?;
     let queue = OfflineQueue::open(&paths.queue_file()).map_err(map_queue_error)?;
     let counts = queue.counts().map_err(map_queue_error)?;
+    let (pending, retry) = queue
+        .waiting_paths(&config.blocked_sources())
+        .map_err(map_queue_error)?;
     let activity = queue.activity().map_err(map_queue_error)?;
     let (policy, origin) = effective_policy(&config, Some(&queue), None)?;
     let files = queue.files_by_source().map_err(map_queue_error)?;
@@ -52,6 +55,8 @@ pub(crate) fn status(paths: &RuntimePaths) -> Result<CommandOutput, AppError> {
             "endpoint": config.endpoint,
             "machineId": config.machine_id,
             "queue": counts,
+            "waitingPaths":{"pending":pending,"retry":retry},
+            "autoSources":config.capture.auto_sources,
             "waitingBytes": activity.waiting_bytes,
             // Whether capture has room to work. `ok: false` means it reads
             // nothing new until space is freed.

@@ -35,7 +35,7 @@ pub(crate) fn sources(
                 .collect();
             Ok(CommandOutput {
                 command: "sources.list".to_owned(),
-                data: json!({ "items": items }),
+                data: json!({ "items": items, "autoSources":config.and_then(|c|c.capture.auto_sources) }),
             })
         }
         SourcesCommand::Enable { source } => update_source(paths, source, true),
@@ -48,7 +48,7 @@ fn update_source(
     source: &str,
     enabled: bool,
 ) -> Result<CommandOutput, AppError> {
-    if !SOURCES.iter().any(|item| item.id == source) {
+    if source != "auto" && !SOURCES.iter().any(|item| item.id == source) {
         let known: Vec<&str> = SOURCES.iter().map(|item| item.id).collect();
         return Err(AppError::usage(format!(
             "unknown source: {source}. Known sources: {}",
@@ -57,16 +57,21 @@ fn update_source(
     }
     let mut config = load_config(paths)?;
     let token = load_credential(paths)?;
-    if memoar_connectors::local_profile(source) {
-        if enabled {
-            config.capture.local_imports.insert(source.to_owned());
-        } else {
-            config.capture.local_imports.remove(source);
+    if source == "auto" {
+        if !enabled {
+            // Keep detected, active agents. A later discovery must wait for an explicit choice.
+            for item in discover(&paths.home, OperatingSystem::current()) {
+                if item.detected && config.enabled(item.id) {
+                    config.capture.local_imports.insert(item.id.to_owned());
+                }
+            }
         }
-    }
-    if enabled {
+        config.capture.auto_sources = Some(enabled);
+    } else if enabled {
+        config.capture.local_imports.insert(source.to_owned());
         config.disabled_sources.remove(source);
     } else {
+        config.capture.local_imports.remove(source);
         config.disabled_sources.insert(source.to_owned());
     }
     save_config(paths, &config)?;

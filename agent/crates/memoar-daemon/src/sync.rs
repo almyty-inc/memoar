@@ -11,7 +11,7 @@ use crate::manifest::SyncTransport;
 use crate::progress::{Progress, Tracker};
 use crate::queue::{OfflineQueue, QueuedArtifact};
 use crate::redaction::RedactionConfig;
-use crate::upload::{Outcome, Pacer, WirePlan, upload_all};
+use crate::upload::{Outcome, Pacer, UploadPolicy, WirePlan, upload_all};
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -58,7 +58,7 @@ pub struct SyncEngine<T> {
     batch_limit: usize,
     batch_bytes: u64,
     workers: usize,
-    pacer: Option<Pacer>,
+    policy: UploadPolicy,
     requeue: Option<RedactionConfig>,
 }
 
@@ -70,7 +70,7 @@ impl<T: SyncTransport + Sync> SyncEngine<T> {
             batch_limit: 32,
             batch_bytes: 64 * 1024 * 1024,
             workers: 1,
-            pacer: None,
+            policy: UploadPolicy::default(),
             requeue: None,
         }
     }
@@ -102,7 +102,7 @@ impl<T: SyncTransport + Sync> SyncEngine<T> {
     /// 429 and a whole minute's `Retry-After`: progress came in bursts.
     #[must_use]
     pub fn with_upload_rate(mut self, per_minute: u32) -> Self {
-        self.pacer = Pacer::per_minute(per_minute);
+        self.policy.pacer = Pacer::per_minute(per_minute);
         self
     }
 
@@ -110,6 +110,16 @@ impl<T: SyncTransport + Sync> SyncEngine<T> {
     #[must_use]
     pub fn with_requeue(mut self, redaction: RedactionConfig) -> Self {
         self.requeue = Some(redaction);
+        self
+    }
+
+    /// Re-read local preferences at batch selection, upload and manifest boundaries.
+    #[must_use]
+    pub fn with_source_filter(
+        mut self,
+        blocked: impl Fn() -> Result<HashSet<String>, DaemonError> + Send + Sync + 'static,
+    ) -> Self {
+        self.policy.blocked = Some(Box::new(blocked));
         self
     }
 
@@ -121,7 +131,11 @@ impl<T: SyncTransport + Sync> SyncEngine<T> {
     // can leave unconfirmed, even for large, growing transcripts. Always
     // admit the first file so a single large upload can make progress.
     fn next_batch(&self, queue: &OfflineQueue) -> Result<(Vec<QueuedArtifact>, bool), DaemonError> {
-        let mut batch = queue.pending(self.batch_limit)?;
+        let mut batch = queue.pending_except(
+            self.batch_limit,
+            chrono::Utc::now(),
+            &self.policy.excluded()?,
+        )?;
         let mut remaining = self.batch_bytes;
         for (index, artifact) in batch.iter().enumerate() {
             if index > 0 && artifact.size > remaining {
@@ -240,11 +254,11 @@ impl<T: SyncTransport + Sync> SyncEngine<T> {
             artifacts,
             &jobs,
             self.workers,
-            self.pacer.as_ref(),
+            &self.policy,
             &plan,
             |_, outcome| match outcome {
                 Outcome::Uploaded(bytes) => tracker.uploaded(*bytes),
-                Outcome::PassWide(_) => {}
+                Outcome::Disabled | Outcome::PassWide(_) => {}
                 _ => tracker.failed(),
             },
         );
@@ -254,6 +268,7 @@ impl<T: SyncTransport + Sync> SyncEngine<T> {
         let mut absent: HashSet<String> = HashSet::new();
         let mut stopped: Option<DaemonError> = None;
         let mut untried: Vec<QueuedArtifact> = Vec::new();
+        let mut skipped = HashSet::new();
         for (job, outcome) in jobs.iter().zip(outcomes) {
             let artifact = &artifacts[*job];
             let outcome = match outcome {
@@ -267,6 +282,10 @@ impl<T: SyncTransport + Sync> SyncEngine<T> {
                 untried.push(artifact.clone());
                 continue;
             };
+            if matches!(outcome, Outcome::Disabled) {
+                skipped.insert(*job);
+                continue;
+            }
             if !matches!(outcome, Outcome::Uploaded(_)) {
                 absent.insert(artifact.sha256.clone());
             }
@@ -293,7 +312,7 @@ impl<T: SyncTransport + Sync> SyncEngine<T> {
                     queue.forget(artifact)?;
                     report.vanished += 1;
                 }
-                Outcome::PassWide(_) => unreachable!("taken out above"),
+                Outcome::Disabled | Outcome::PassWide(_) => unreachable!("taken out above"),
             }
         }
         if let Some(error) = stopped {
@@ -303,11 +322,21 @@ impl<T: SyncTransport + Sync> SyncEngine<T> {
             queue.mark_deferred(&untried, &error.to_string())?;
             return Err(error);
         }
+        let blocked = self.policy.excluded()?;
+        let eligible: Vec<_> = artifacts
+            .iter()
+            .enumerate()
+            .filter(|(index, a)| !skipped.contains(index) && !blocked.contains(&a.source))
+            .map(|(_, a)| a.clone())
+            .collect();
+        if eligible.is_empty() {
+            return Ok(report);
+        }
         declare(
             &self.transport,
             queue,
             machine_id,
-            artifacts,
+            &eligible,
             &absent,
             report,
         )

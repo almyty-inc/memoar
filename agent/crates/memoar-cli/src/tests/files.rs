@@ -263,3 +263,33 @@ fn watch_yields_to_desktop_then_reloads_the_profile_when_it_quits() {
     assert_eq!(err.exit_code, EXIT_NOT_INITIALIZED);
     task.join().unwrap();
 }
+
+#[test]
+fn auto_sources_keeps_explicit_opt_outs_and_freezes_current_selection_when_disabled() {
+    let temp = tempfile::tempdir().unwrap();
+    let paths = configured_paths(&temp, "http://127.0.0.1:9/v1");
+    let dir = paths.home.join(".claude/projects/demo");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("session.jsonl"), "{}").unwrap();
+    let set = |source: &str, on: bool| {
+        let source = source.to_owned();
+        let cmd = if on {
+            SourcesCommand::Enable { source }
+        } else {
+            SourcesCommand::Disable { source }
+        };
+        sources(&cmd, &paths).unwrap();
+        load_config(&paths).unwrap()
+    };
+    assert!(!load_config(&paths).unwrap().enabled("gemini-cli"));
+    set("codex", false);
+    let auto = set("auto", true);
+    assert!(auto.enabled("gemini-cli"));
+    assert!(!auto.enabled("codex"));
+    let fixed = set("auto", false);
+    assert!(fixed.enabled("claude-code"));
+    assert!(!fixed.enabled("gemini-cli"));
+    assert!(!fixed.enabled("cursor"));
+    assert!(set("gemini-cli", true).enabled("gemini-cli"));
+    assert!(!set("auto", true).enabled("codex"));
+}

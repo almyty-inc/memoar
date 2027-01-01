@@ -24,6 +24,7 @@ use crate::wire::{AppendBase, send_artifact};
 #[derive(Debug)]
 pub(crate) enum Outcome {
     Uploaded(u64),
+    Disabled,
     /// Refused, or unreadable: charged an attempt and retried later.
     Failed(DaemonError),
     /// Stopped the whole pass. Nothing after it is tried.
@@ -60,6 +61,21 @@ impl Pacer {
             slot
         };
         thread::sleep(slot.saturating_duration_since(Instant::now()));
+    }
+}
+
+pub(crate) type SourceFilter =
+    dyn Fn() -> Result<std::collections::HashSet<String>, DaemonError> + Send + Sync;
+#[derive(Default)]
+pub(crate) struct UploadPolicy {
+    pub(crate) pacer: Option<Pacer>,
+    pub(crate) blocked: Option<Box<SourceFilter>>,
+}
+impl UploadPolicy {
+    pub(crate) fn excluded(&self) -> Result<std::collections::HashSet<String>, DaemonError> {
+        self.blocked
+            .as_ref()
+            .map_or_else(|| Ok(Default::default()), |f| f())
     }
 }
 
@@ -106,7 +122,7 @@ pub(crate) fn upload_all<T: SyncTransport + Sync>(
     artifacts: &[QueuedArtifact],
     jobs: &[usize],
     workers: usize,
-    pacer: Option<&Pacer>,
+    policy: &UploadPolicy,
     plan: &WirePlan,
     mut seen: impl FnMut(&QueuedArtifact, &Outcome),
 ) -> Vec<Option<Outcome>> {
@@ -123,7 +139,7 @@ pub(crate) fn upload_all<T: SyncTransport + Sync>(
                     let index = next.fetch_add(1, Ordering::SeqCst);
                     let Some(&job) = jobs.get(index) else { break };
                     let base = plan.bases.get(&job);
-                    let outcome = upload_one(transport, &artifacts[job], base, plan, pacer);
+                    let outcome = upload_one(transport, &artifacts[job], base, plan, policy);
                     if matches!(outcome, Outcome::PassWide(_)) {
                         stop.store(true, Ordering::SeqCst);
                     }
@@ -147,15 +163,21 @@ fn upload_one<T: SyncTransport>(
     artifact: &QueuedArtifact,
     base: Option<&AppendBase>,
     plan: &WirePlan,
-    pacer: Option<&Pacer>,
+    policy: &UploadPolicy,
 ) -> Outcome {
     let bytes = match read_verified(artifact, plan.capabilities.jsonl_ceiling()) {
         Ok(bytes) => bytes,
         Err(outcome) => return outcome,
     };
     let size = bytes.len() as u64;
-    if let Some(pacer) = pacer {
+    if let Some(pacer) = &policy.pacer {
         pacer.wait();
+    }
+    // A user may turn off the source while the worker is waiting for its slot.
+    match policy.excluded() {
+        Ok(blocked) if blocked.contains(&artifact.source) => return Outcome::Disabled,
+        Err(error) => return Outcome::PassWide(error),
+        _ => {}
     }
     match send_artifact(transport, artifact, bytes, base, &plan.capabilities) {
         Ok(()) => Outcome::Uploaded(size),

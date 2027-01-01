@@ -215,13 +215,26 @@ impl Controller {
 
     pub(crate) fn set_source(self, id: String, on: bool, name: String) {
         let setup = self.setup;
+        if setup.working.get() {
+            return;
+        }
+        setup.problem.set(None);
+        setup.outcome.set(None);
         setup.working.set(true);
+        let auto = id == "auto";
         self.work(
             move |paths| sources::set(paths, &id, on),
             move |result| match result {
                 Ok((rows, note)) => {
                     let verb = if on { "Turned on" } else { "Turned off" };
-                    let said = format!("{verb} {name}. This applies from the next capture.");
+                    let said = format!("{verb} {name}.");
+                    if let Some(mut status) = self.status.get() {
+                        status.stores = Some(rows.clone());
+                        if auto {
+                            status.auto_sources = Some(on);
+                        }
+                        self.status.set(Some(status));
+                    }
                     self.finish(Ok(
                         note.map_or(said.clone(), |note| format!("{said} {note}"))
                     ));

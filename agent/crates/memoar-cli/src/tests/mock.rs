@@ -33,6 +33,9 @@ pub(crate) struct RecordedRequest {
 #[derive(Default)]
 pub(crate) struct MockOptions {
     pub(crate) request_count: usize,
+    /// Capture can flush partial batches on a timer. In those tests, the session
+    /// list request ends delivery and request_count is only an upper bound.
+    pub(crate) stop_at_session_list: bool,
     pub(crate) conversion_bundle: Option<Value>,
     pub(crate) workspace: String,
     /// Connections accepted and dropped without a reply, before any request
@@ -95,6 +98,7 @@ pub(crate) fn spawn_mock(
     use std::net::TcpListener;
     let MockOptions {
         request_count,
+        stop_at_session_list,
         conversion_bundle,
         workspace,
         dropped_connections,
@@ -300,6 +304,9 @@ pub(crate) fn spawn_mock(
                 response.len()
             );
             let _ = stream.write_all(&response);
+            if stop_at_session_list && method == "GET" && path.starts_with("/v1/sessions?") {
+                break;
+            }
         }
     });
     (endpoint, requests, handle)

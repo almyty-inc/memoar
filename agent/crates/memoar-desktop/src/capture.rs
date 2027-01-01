@@ -30,6 +30,8 @@ pub struct Status {
     /// again starts from the address that was used last.
     pub endpoint: Option<String>,
     pub machine_id: Option<String>,
+    #[serde(skip)]
+    pub auto_sources: Option<bool>,
     /// Artifacts waiting in the local queue, which survives being offline.
     pub queued: Option<u64>,
     /// Artifacts the archive did not take yet, tried again on the next capture.
@@ -160,8 +162,9 @@ pub fn status(paths: &Paths, state: &State) -> Status {
                 external_sync: text(&output.data, &["captureOwner"]).as_deref() == Some("cli"),
                 endpoint: text(&output.data, &["endpoint"]),
                 machine_id: text(&output.data, &["machineId"]),
-                queued: number(&output.data, &["queue", "pending"]),
-                retrying: number(&output.data, &["queue", "retry"]),
+                auto_sources: flag(&output.data, &["autoSources"]),
+                queued: number(&output.data, &["waitingPaths", "pending"]),
+                retrying: number(&output.data, &["waitingPaths", "retry"]),
                 uploaded_total: number(&output.data, &["queue", "synced"]),
                 sources,
                 last_sync_at: last.at,

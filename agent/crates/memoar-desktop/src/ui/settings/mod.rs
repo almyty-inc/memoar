@@ -26,8 +26,8 @@ const PAGES: [(Route, &str, &str, &str); 7] = [
     (
         Route::Server,
         "open-server",
-        "Server",
-        "The archive this computer uploads to.",
+        "Archive",
+        "View your sync destination or switch archives.",
     ),
     (
         Route::Agents,
@@ -90,7 +90,7 @@ fn entry(
 ) -> impl IntoElement {
     let (route, id, name, line) = page;
     let l = look();
-    row(first)
+    super::style::action_row(first)
         .test_id(id)
         .role(|| AccessibilityRole::Button)
         .label(move || name.to_owned())
@@ -115,7 +115,7 @@ fn entry(
 
 fn menu(ctl: Controller) -> impl IntoElement {
     let confirm = signal(false);
-    let mut list = super::style::group();
+    let mut list = super::style::action_group();
     for (index, page) in PAGES.into_iter().enumerate() {
         list = list.child(entry(ctl, index == 0, page));
     }

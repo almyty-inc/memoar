@@ -76,19 +76,35 @@ impl OfflineQueue {
         limit: usize,
         now: DateTime<Utc>,
     ) -> Result<Vec<QueuedArtifact>, DaemonError> {
+        self.pending_except(limit, now, &Default::default())
+    }
+
+    /// Apply source preferences before LIMIT so paused rows cannot starve enabled sources.
+    pub(crate) fn pending_except(
+        &self,
+        limit: usize,
+        now: DateTime<Utc>,
+        blocked: &std::collections::HashSet<String>,
+    ) -> Result<Vec<QueuedArtifact>, DaemonError> {
         let mut statement = self.connection.prepare(
             "SELECT sha256, size, source, source_path, local_path, modified_at,
                     status, attempts, last_error, redacted, redaction_count, redaction_key,
                     content_type, file_name
              FROM artifacts
              WHERE status IN ('pending', 'retry')
+               AND source NOT IN (SELECT value FROM json_each(?4))
                AND attempts < ?2
                AND (next_attempt_at IS NULL OR next_attempt_at <= ?3)
              ORDER BY attempts ASC, queued_at ASC
              LIMIT ?1",
         )?;
         let rows = statement.query_map(
-            params![limit as i64, MAX_ATTEMPTS, now.to_rfc3339()],
+            params![
+                limit as i64,
+                MAX_ATTEMPTS,
+                now.to_rfc3339(),
+                serde_json::json!(blocked).to_string()
+            ],
             row_to_artifact,
         )?;
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
@@ -103,6 +119,22 @@ impl OfflineQueue {
             |row| row.get(0),
         )?;
         Ok(value.max(0) as u64)
+    }
+
+    /// One waiting item per path, even after many offline edits. Keep the physical
+    /// queue counts separate for diagnostics.
+    pub fn waiting_paths(
+        &self,
+        blocked: &std::collections::HashSet<String>,
+    ) -> Result<(u64, u64), DaemonError> {
+        let (pending,retry):(i64,i64)=self.connection.query_row(
+            "SELECT COUNT(*) FILTER (WHERE status='pending'), COUNT(*) FILTER (WHERE status='retry')
+             FROM (SELECT status, ROW_NUMBER() OVER (PARTITION BY source,source_path ORDER BY queued_at DESC,rowid DESC) AS rev
+             FROM artifacts WHERE source NOT IN (SELECT value FROM json_each(?1))) WHERE rev=1",
+            [serde_json::json!(blocked).to_string()],
+            |r| Ok((r.get(0)?,r.get(1)?)),
+        )?;
+        Ok((pending.max(0) as u64, retry.max(0) as u64))
     }
 
     pub fn counts(&self) -> Result<QueueCounts, DaemonError> {

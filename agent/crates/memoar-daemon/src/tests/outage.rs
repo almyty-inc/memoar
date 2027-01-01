@@ -200,3 +200,66 @@ fn an_outage_preserves_confirmed_batches_and_a_large_file_can_resume() {
     assert_eq!(recovery.drain(&queue, "machine").unwrap().uploaded, 2);
     assert!(queue.pending(10).unwrap().is_empty());
 }
+
+#[test]
+fn disabled_sources_do_not_block_other_uploads_or_lose_their_place() {
+    let temp = tempfile::tempdir().unwrap();
+    let queue = queue_with(&temp, 4);
+    let chat = temp.path().join("chat");
+    fs::write(&chat, "chat").unwrap();
+    queue.enqueue("chatgpt-web", &chat).unwrap();
+    let blocked = HashSet::from(["fixture".to_string()]);
+    assert_eq!(queue.waiting_paths(&blocked).unwrap(), (1, 0));
+    let transport = || OutageTransport {
+        succeed: 10,
+        uploads: Mutex::new(0),
+        refuse_delta: None,
+    };
+    let engine = SyncEngine::with_batch_limit(transport(), 2)
+        .with_source_filter(move || Ok(blocked.clone()));
+    assert_eq!(engine.drain(&queue, "machine").unwrap().uploaded, 1);
+    assert_eq!(queue.uploaded_paths("chatgpt-web").unwrap().len(), 1);
+    assert_eq!(queue.counts().unwrap().pending, 4);
+    assert_eq!(
+        SyncEngine::new(transport())
+            .drain(&queue, "machine")
+            .unwrap()
+            .uploaded,
+        4
+    );
+}
+
+#[test]
+fn opting_out_after_batch_selection_prevents_upload_and_manifest() {
+    let temp = tempfile::tempdir().unwrap();
+    let queue = queue_with(&temp, 2);
+    let checks = std::sync::atomic::AtomicUsize::new(0);
+    let engine = SyncEngine::new(OutageTransport {
+        succeed: 0,
+        uploads: Mutex::new(0),
+        refuse_delta: None,
+    })
+    .with_source_filter(move || {
+        Ok(
+            if checks.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                HashSet::new()
+            } else {
+                HashSet::from(["fixture".to_owned()])
+            },
+        )
+    });
+    assert_eq!(engine.drain(&queue, "machine").unwrap().uploaded, 0);
+    assert_eq!(*engine_uploads(&engine), 0);
+    assert_eq!(queue.counts().unwrap().pending, 2);
+    assert_eq!(queue.counts().unwrap().retry, 0);
+}
+
+#[test]
+fn offline_edits_count_once_per_path() {
+    let temp = tempfile::tempdir().unwrap();
+    let queue = queue_with(&temp, 1);
+    let file = temp.path().join("session-0.jsonl");
+    fs::write(&file, "continued").unwrap();
+    queue.enqueue("fixture", &file).unwrap();
+    assert_eq!(queue.waiting_paths(&HashSet::new()).unwrap(), (1, 0));
+}

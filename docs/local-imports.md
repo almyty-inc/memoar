@@ -1,6 +1,16 @@
 # Local session imports
 
-Desktop and CLI share the same source settings and upload queue. Each local reader is off until enabled. Use `memoar sources list` to see the sources available on a machine. For example, `memoar sources enable gemini-cli` allows the next capture to send Gemini transcripts to the configured archive. Run `memoar sync --plan` to inspect the capture window and project filters. A running background service can already capture enabled sources. Disabling a source stops new captures. It does not delete archived chats or cancel pending uploads.
+Desktop and CLI share the same source settings and upload queue. The overview lists detected coding agents automatically. Use **Connect account** for chat providers. Detection alone does not grant access to chat accounts.
+
+In **Settings → Sources**, choose how Memoar handles coding agents.
+
+- **Automatic** (`memoar sources enable auto`) enables detected coding agents, including the readers below. This includes agents installed later. Explicit opt-outs stay off.
+- **Manual** (`memoar sources disable auto`) keeps currently detected and enabled agents and explicit selections. Newly detected agents appear with sync off.
+- Until you choose a mode, existing source defaults remain in effect. The local readers listed below require explicit activation in this mode.
+
+Use `memoar sources list` to review the selection and `memoar sources enable gemini-cli` to enable one agent. A running service can start syncing enabled sources immediately. Run `memoar sync --plan` to inspect the capture window and project filters.
+
+Turning off a source with its switch or `memoar sources disable gemini-cli` prevents new uploads from its queue, including retries. An upload already in flight may finish. Pending items stay local until the source is enabled again. Sessions already archived stay in the archive.
 
 The readers build canonical bundles locally. The queued source keeps its own name for per-provider counts. Both the upload and its manifest use the existing `canonical-bundle` format. The archive assigns ownership and the machine from the authenticated ingest request. Upgrade the archive before enabling these readers on self-hosted clients.
 

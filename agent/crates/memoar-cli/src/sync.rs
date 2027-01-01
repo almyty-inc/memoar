@@ -244,12 +244,18 @@ impl Sweep<'_> {
             .map_err(|error| machine_refusal(&api, &config.machine_id, error))?;
         let (token, expires_at) = issue_machine_token(&api, &config.machine_id)
             .map_err(|error| machine_refusal(&api, &config.machine_id, error))?;
+        let profile = paths.clone();
         let engine = SyncEngine::new(capture_transport(
             config,
             credential,
             &token,
             expires_at.as_deref(),
         ))
+        .with_source_filter(move || {
+            load_config(&profile)
+                .map(|config| config.blocked_sources())
+                .map_err(|e| memoar_daemon::DaemonError::Transport(e.message))
+        })
         .with_workers(self.workers)
         .with_upload_rate(self.uploads_per_minute)
         .with_requeue(config.redaction);
@@ -276,7 +282,7 @@ impl Sweep<'_> {
     }
 }
 
-fn enabled_sources(config: &Config) -> HashSet<String> {
+pub(crate) fn enabled_sources(config: &Config) -> HashSet<String> {
     let mut enabled: HashSet<String> = SOURCES
         .iter()
         .filter(|source| config.enabled(source.id))

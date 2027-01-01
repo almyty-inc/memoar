@@ -53,7 +53,7 @@ test("settings lists every page and Overview returns", async () => {
   await app.press("id:open-settings");
   await app.waitFor("id:open-privacy");
   const texts = app.texts();
-  for (const page of ["Server", "Connect your agents", "Sources", "Privacy", "Capture rules", "Continue here", "Check setup"]) {
+  for (const page of ["Archive", "Connect your agents", "Sources", "Privacy", "Capture rules", "Continue here", "Check setup"]) {
     expect(texts).toContain(page);
   }
   await app.press("id:overview");
@@ -76,17 +76,27 @@ test("the server page names the server and checks another", async () => {
   const app = await start();
   await openSettings(app, "server");
   expect(app.texts()).toContain("127.0.0.1:47613");
-  expect(app.texts()).toContain("http://127.0.0.1:47613");
+  expect(app.shows("id:new-server")).toBeFalsy();
+  expect(app.shows("id:web-url-setting")).toBeFalsy();
+  expect(app.texts()).not.toContain("Machine ID");
+  await app.press("id:change-archive");
+  await app.waitFor("id:new-server");
   await app.type("id:new-server", "127.0.0.1:47613");
   await app.press("id:check-server");
   await app.waitFor("id:server-found", SLOW);
-  // Offered, not pressed: it opens the real browser.
-  expect(app.shows("id:switch-server")).toBeTruthy();
+  await app.waitFor("text:You’re already using this archive.");
+  expect(app.shows("id:switch-server")).toBeFalsy();
+  await app.clear("id:new-server");
+  await app.waitUntil(() => !app.shows("id:server-found"), SLOW);
+  expect(app.shows("id:server-found")).toBeFalsy();
 });
 
 test("the web app address can be set for a server of your own", async () => {
   const app = await start();
   await openSettings(app, "server");
+  await app.press("id:archive-details");
+  await app.waitFor("id:web-url-setting");
+  expect(app.shows("id:new-server")).toBeFalsy();
   await app.type("id:web-url-setting", "http://127.0.0.1:47614");
   await app.press("id:save-web-url");
   await app.waitFor("text:http://127.0.0.1:47614");
@@ -126,6 +136,19 @@ test("connect all found shows its change and can be cancelled", async () => {
   // Cancelled, never applied: other agents found here are outside scratch.
   await app.press("id:cancel-change");
   await app.waitFor("id:agent-claude-code");
+});
+
+test("automatic source sync can be changed without disabling detected agents", async () => {
+  const app = await start();
+  await openSettings(app, "sources");
+  await app.waitFor("id:auto-manual", SLOW);
+  await app.press("id:auto-manual");
+  await app.waitFor("id:source-auto", SLOW);
+  await app.press("id:source-auto");
+  await app.waitFor("text:Sync new coding agents when detected. Individual exclusions stay off.", SLOW);
+  await app.press("id:source-auto");
+  await app.waitFor("text:New agents appear in Sources. Turn them on individually.", SLOW);
+  expect(app.texts()).toContain("1 session file");
 });
 
 test("a source is turned off and on", async () => {

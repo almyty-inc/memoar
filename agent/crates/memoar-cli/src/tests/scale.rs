@@ -7,7 +7,7 @@ use std::fs::{self, File};
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use super::mock::{configured_paths, spawn_mock_api};
+use super::mock::{MockOptions, configured_paths, spawn_mock, spawn_mock_api};
 use crate::args::SyncArgs;
 use crate::config::{RuntimePaths, load_config, save_config};
 use crate::error::EXIT_DISK_LOW;
@@ -72,12 +72,19 @@ fn dir_bytes(path: &Path) -> u64 {
 }
 
 fn run(paths: &RuntimePaths, since: Option<&str>, uploads: usize) -> Value {
-    let (endpoint, _, server) = spawn_mock_api(requests_for(uploads), None);
+    // Each timed checkpoint may close a batch before 32 uploads. A full
+    // drain ends at the memory sweep even if each upload got its own batch.
+    let (endpoint, requests, server) = spawn_mock(MockOptions {
+        request_count: uploads * 4 + 1,
+        stop_at_session_list: true,
+        ..Default::default()
+    });
     let mut config = load_config(paths).unwrap();
     config.endpoint = endpoint;
     save_config(paths, &config).unwrap();
     let output = sync(&fast(since), false, paths).unwrap();
     server.join().unwrap();
+    assert!(requests.lock().unwrap().len() >= requests_for(uploads));
     output.data
 }
 
