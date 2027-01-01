@@ -1,5 +1,6 @@
 import { Inject, Injectable, Optional } from "@nestjs/common";
 import type { ArchivedSession, TenantContext } from "../archive-store.js";
+import { searchStageDuration } from "../metrics/metrics.registry.js";
 import { sessionSummary } from "../sessions.js";
 import type { NoteMatch } from "../store/interfaces.js";
 import { ARCHIVE_STORE, RERANKER, SEARCH_BACKEND, SEMANTIC_SEARCH_PROVIDER } from "../tokens.js";
@@ -49,6 +50,16 @@ function combine(protectedHits: number, lists: readonly (readonly SearchCandidat
   }
   return [...fused.values()].sort((left, right) => right.fused - left.fused || left.session.id.localeCompare(right.session.id))
     .map(({ fused: score, ...candidate }) => ({ ...candidate, score }));
+}
+
+/** Records how long a hybrid leg took, whether it succeeded or not. */
+async function timedStage<T>(stage: "lexical" | "semantic", work: Promise<T>): Promise<T> {
+  const started = performance.now();
+  try {
+    return await work;
+  } finally {
+    searchStageDuration.observe({ stage }, (performance.now() - started) / 1000);
+  }
 }
 
 function asError(reason: unknown): Error {
@@ -115,8 +126,8 @@ export class SearchService {
     // With a reranker, both legs supply its depth, and the page is cut after it.
     const depth = this.reranker ? Math.max(limit, RERANK_DEPTH) : limit;
     const [lexical, semantic] = await Promise.allSettled([
-      this.backend.lexical(context, query, filters, depth),
-      this.semantic.search(context, query, filters, depth),
+      timedStage("lexical", this.backend.lexical(context, query, filters, depth)),
+      timedStage("semantic", this.semantic.search(context, query, filters, depth)),
     ]);
     if (lexical.status === "rejected") throw asError(lexical.reason);
     if (semantic.status === "rejected") {

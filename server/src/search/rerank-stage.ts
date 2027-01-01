@@ -1,5 +1,20 @@
 import type { SearchCandidate } from "./backends.js";
-import type { Reranker } from "./rerank.js";
+import { searchRerankOutcomes, searchRerankScored, searchStageDuration } from "../metrics/metrics.registry.js";
+import type { Reranker, RerankOutcome } from "./rerank.js";
+
+/** Counts what one rerank call did, so a budget too small for the CPU is visible. */
+export function rerankOutcomeLabel(outcome: RerankOutcome, candidates: number): string {
+  if (outcome.scored >= candidates) return "full";
+  if (outcome.scored > 0) return "partial";
+  return outcome.skipped ?? "budget";
+}
+
+function recordRerank(outcome: RerankOutcome, candidates: number, seconds: number): void {
+  if (candidates === 0) return;
+  searchRerankOutcomes.inc({ outcome: rerankOutcomeLabel(outcome, candidates) });
+  searchRerankScored.observe(outcome.scored);
+  searchStageDuration.observe({ stage: "rerank" }, seconds);
+}
 
 /** First-stage results a cross encoder may reorder. The budget decides how many it actually scores. */
 export const RERANK_DEPTH = 30;
@@ -18,10 +33,12 @@ const RRF_K = 60;
  */
 export async function rerankCandidates(reranker: Reranker, query: string, candidates: readonly SearchCandidate[]): Promise<SearchCandidate[]> {
   const head = candidates.slice(0, RERANK_DEPTH);
+  const started = performance.now();
   const outcome = await reranker.rerank(query, head.map((candidate) => ({
     id: candidate.session.id,
     text: `${candidate.session.title}\n${candidate.highlight}`,
   })));
+  recordRerank(outcome, head.length, (performance.now() - started) / 1000);
   if (outcome.scored === 0) return [...candidates];
   const scored = head.slice(0, outcome.scored);
   const encoderRank = new Map(outcome.order.slice(0, outcome.scored).map((id, index) => [id, index]));
