@@ -19,10 +19,9 @@ const other: SessionSummary = {
 };
 
 it('lists the commits with their turns and files, and opens another session behind the same commit', async () => {
-  const archive: CommitArchive = {
-    forSession: vi.fn().mockResolvedValue([link]),
-    forCommit: vi.fn().mockResolvedValue([{ link, session: { ...other, id: 's1' } }, { link, session: other }]),
-  };
+  const forCommit = vi.fn<CommitArchive['forCommit']>()
+    .mockResolvedValue([{ link, session: { ...other, id: 's1' } }, { link, session: other }]);
+  const archive: CommitArchive = { forSession: vi.fn().mockResolvedValue([link]), forCommit };
   const open = vi.fn();
   render(<SessionCommits sessionId="s1" archive={archive} onOpen={open} />);
   const user = userEvent.setup();
@@ -32,7 +31,7 @@ it('lists the commits with their turns and files, and opens another session behi
   expect(screen.getByText(/acme\/widget · .* · turns 2–5 · 1 file/)).toBeTruthy();
   expect(screen.getByText('Pull request').getAttribute('href')).toBe(link.pullRequests[0]);
   await user.click(screen.getByText('Other sessions'));
-  expect(archive.forCommit).toHaveBeenCalledWith(link.commitSha);
+  expect(forCommit).toHaveBeenCalledWith(link.commitSha);
   await user.click(await screen.findByText('Review pass'));
   expect(open).toHaveBeenCalledWith('s2');
 });
