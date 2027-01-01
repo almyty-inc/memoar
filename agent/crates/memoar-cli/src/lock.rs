@@ -157,7 +157,15 @@ impl DesktopLease {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if paused && current.is_none() {
-            *current = acquire(paths, &PAUSE).ok();
+            // Every upload probes this lock right before its request, and a
+            // probe holds it for one system call. Try past those moments.
+            for _ in 0..100 {
+                *current = acquire(paths, &PAUSE).ok();
+                if current.is_some() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
         } else if !paused {
             *current = None;
         }

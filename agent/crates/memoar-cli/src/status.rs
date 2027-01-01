@@ -16,7 +16,7 @@ pub(crate) fn status(paths: &RuntimePaths) -> Result<CommandOutput, AppError> {
     let queue = OfflineQueue::open(&paths.queue_file()).map_err(map_queue_error)?;
     let counts = queue.counts().map_err(map_queue_error)?;
     let (pending, retry) = queue
-        .waiting_paths(&config.blocked_sources())
+        .waiting_paths(&crate::hold::held_sources(paths, &config))
         .map_err(map_queue_error)?;
     let activity = queue.activity().map_err(map_queue_error)?;
     let (policy, origin) = effective_policy(&config, Some(&queue), None)?;
