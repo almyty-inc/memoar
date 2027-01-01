@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { CandidateQuery, CandidateWithText, JudgmentKey, NewCandidate, PassageSpan, RecallCandidateStore } from "../../src/recall/store.js";
+import type { CandidateQuery, CandidateScope, CandidateWithText, JudgmentKey, NewCandidate, PassageSpan, RecallCandidateStore } from "../../src/recall/store.js";
 import type { CandidateRecord } from "../../src/recall/types.js";
 import type { TenantContext } from "../../src/store/context.js";
 
@@ -45,7 +45,7 @@ export class MemoryRecallStore implements RecallCandidateStore {
     for (const [sessionId, spans] of this.spans) for (const span of spans) texts.set(`${sessionId}|${span.hash}`, span.text);
     const text = (row: CandidateRecord) => texts.get(`${row.sessionId}|${row.spanHash}`);
     return Promise.resolve(this.rows
-      .filter((row) => row.workspace === query.workspace && row.role !== "none" && row.writtenAt <= query.before
+      .filter((row) => inScope(row, query.scope) && row.role !== "none" && row.writtenAt <= query.before
         && row.writtenAt >= query.after && row.modelRevision === query.modelRevision
         && row.promptHash === query.promptHash && (query.includeStale || !row.stale) && text(row) !== undefined)
       .sort((left, right) => right.writtenAt.localeCompare(left.writtenAt))
@@ -60,6 +60,13 @@ export class MemoryRecallStore implements RecallCandidateStore {
     }
     return Promise.resolve();
   }
+}
+
+/** The in-memory twin of the Postgres scope filter. */
+function inScope(row: CandidateRecord, scope: CandidateScope): boolean {
+  if (scope.tier === "workspace") return row.workspace === scope.workspace;
+  if (scope.tier === "related") return scope.repoKey !== null && row.repoKey === scope.repoKey;
+  return true;
 }
 
 /** A span with a hash derived from its text. */

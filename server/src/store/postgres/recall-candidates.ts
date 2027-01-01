@@ -1,29 +1,36 @@
 import { uuidV7 } from "../../ids.js";
-import type { CandidateQuery, CandidateWithText, JudgmentKey, NewCandidate, PassageSpan, RecallCandidateStore } from "../../recall/store.js";
+import type { CandidateQuery, CandidateScope, CandidateWithText, JudgmentKey, NewCandidate, PassageSpan, RecallCandidateStore } from "../../recall/store.js";
 import type { CandidateRecord, Outcome, SpanRole } from "../../recall/types.js";
 import type { TenantContext } from "../context.js";
 import type { TenantRunner } from "./runner.js";
 
-/** Rows per insert statement: 17 parameters each, far under the bind limit. */
+/** Rows per insert statement. The rows travel as 19 arrays, so the bind count is fixed. */
 const INSERT_BATCH = 500;
 
 interface CandidateRow {
   id: string; sessionId: string; passageOrdinal: number; turnStart: number; turnEnd: number; spanHash: string;
   role: SpanRole; outcome: Outcome; changingFacts: boolean; score: number; mechanism: string; modelRevision: string;
-  promptHash: string; workspace: string; branch: string | null; files: string[]; writtenAt: Date; stale: boolean;
+  promptHash: string; workspace: string; repoKey: string | null; branch: string | null; files: string[]; writtenAt: Date; stale: boolean;
   staleBy: string | null; text?: string;
 }
 
 const COLUMNS = `c.id, c."sessionId", c."passageOrdinal", c."turnStart", c."turnEnd", c."spanHash", c.role, c.outcome,
-  c."changingFacts", c.score, c.mechanism, c."modelRevision", c."promptHash", c.workspace, c.branch, c.files,
+  c."changingFacts", c.score, c.mechanism, c."modelRevision", c."promptHash", c.workspace, c."repoKey", c.branch, c.files,
   c."writtenAt", c.stale, c."staleBy"`;
+
+/** The condition a scope tier puts on `c`, and its one parameter, always `$2`. */
+function scopeFilter(scope: CandidateScope): [string, string] | null {
+  if (scope.tier === "workspace") return [`c.workspace = $2`, scope.workspace];
+  if (scope.tier === "related") return scope.repoKey === null ? null : [`c."repoKey" = $2`, scope.repoKey];
+  return [`$2::text IS NOT NULL`, "archive"];
+}
 
 function toRecord(row: CandidateRow): CandidateRecord {
   return {
     id: row.id, sessionId: row.sessionId, passageOrdinal: row.passageOrdinal, turnStart: row.turnStart,
     turnEnd: row.turnEnd, spanHash: row.spanHash, role: row.role, outcome: row.outcome,
     changingFacts: row.changingFacts, score: Number(row.score), mechanism: row.mechanism,
-    modelRevision: row.modelRevision, promptHash: row.promptHash, workspace: row.workspace, branch: row.branch,
+    modelRevision: row.modelRevision, promptHash: row.promptHash, workspace: row.workspace, repoKey: row.repoKey, branch: row.branch,
     files: row.files, writtenAt: new Date(row.writtenAt).toISOString(), stale: row.stale, staleBy: row.staleBy,
   };
 }
@@ -66,22 +73,22 @@ export class PostgresRecallCandidateStore implements RecallCandidateStore {
         const column = <K extends keyof NewCandidate>(key: K) => batch.map((row) => row[key]);
         const inserted: CandidateRow[] = await manager.query(`
           INSERT INTO recall_candidates AS c (id, "tenantId", "sessionId", "passageOrdinal", "turnStart", "turnEnd", "spanHash",
-            role, outcome, "changingFacts", score, mechanism, "modelRevision", "promptHash", workspace, branch, files, "writtenAt")
+            role, outcome, "changingFacts", score, mechanism, "modelRevision", "promptHash", workspace, "repoKey", branch, files, "writtenAt")
           SELECT x.id, $1, x.sid, x.ordinal, x.start, x.finish, x.hash, x.role, x.outcome, x.changing, x.score,
-                 x.mechanism, x.revision, x.prompt, x.workspace, x.branch,
+                 x.mechanism, x.revision, x.prompt, x.workspace, x.repo, x.branch,
                  CASE WHEN x.files = '' THEN '{}'::text[] ELSE string_to_array(x.files, E'\\n') END, x.written
             FROM unnest($2::uuid[], $3::uuid[], $4::int[], $5::int[], $6::int[], $7::text[], $8::text[], $9::text[],
                         $10::boolean[], $11::real[], $12::text[], $13::text[], $14::text[], $15::text[], $16::text[],
-                        $17::text[], $18::timestamptz[])
+                        $17::text[], $18::timestamptz[], $19::text[])
               AS x(id, sid, ordinal, start, finish, hash, role, outcome, changing, score, mechanism, revision,
-                   prompt, workspace, branch, files, written)
+                   prompt, workspace, branch, files, written, repo)
           ON CONFLICT ON CONSTRAINT recall_candidates_judgment DO NOTHING
           RETURNING ${COLUMNS}
         `, [
           context.tenantId, batch.map(() => uuidV7()), column("sessionId"), column("passageOrdinal"), column("turnStart"),
           column("turnEnd"), column("spanHash"), column("role"), column("outcome"), column("changingFacts"), column("score"),
           column("mechanism"), column("modelRevision"), column("promptHash"), column("workspace"), column("branch"),
-          batch.map((row) => row.files.join("\n")), column("writtenAt"),
+          batch.map((row) => row.files.join("\n")), column("writtenAt"), column("repoKey"),
         ]);
         written.push(...inserted.map(toRecord));
       }
@@ -102,6 +109,9 @@ export class PostgresRecallCandidateStore implements RecallCandidateStore {
   }
 
   candidates(context: TenantContext, query: CandidateQuery): Promise<CandidateWithText[]> {
+    const scoped = scopeFilter(query.scope);
+    if (!scoped) return Promise.resolve([]);
+    const [filter, value] = scoped;
     return this.runner.inTenant(context, async (manager) => {
       const rows: CandidateRow[] = await manager.query(`
         SELECT ${COLUMNS}, p.text
@@ -111,13 +121,13 @@ export class PostgresRecallCandidateStore implements RecallCandidateStore {
              WHERE p."tenantId" = c."tenantId" AND p."sessionId" = c."sessionId" AND p."contentHash" = c."spanHash"
              LIMIT 1
           ) p
-         WHERE c."tenantId" = $1 AND c.workspace = $2 AND c.mechanism = $3 AND c."modelRevision" = $4
+         WHERE c."tenantId" = $1 AND ${filter} AND c.mechanism = $3 AND c."modelRevision" = $4
            AND c."promptHash" = $5 AND c.role <> 'none' AND c."writtenAt" <= $6 AND c."writtenAt" >= $7
            AND ($8 OR NOT c.stale)
          ORDER BY c."writtenAt" DESC, c.id
          LIMIT $9
       `, [
-        context.tenantId, query.workspace, query.mechanism, query.modelRevision, query.promptHash,
+        context.tenantId, value, query.mechanism, query.modelRevision, query.promptHash,
         query.before, query.after, query.includeStale, query.limit,
       ]);
       return rows.map((row) => ({ ...toRecord(row), text: row.text ?? "" }));

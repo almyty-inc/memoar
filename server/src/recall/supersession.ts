@@ -1,5 +1,6 @@
 import type { TenantContext } from "../store/context.js";
 import { overlapOf, tokens } from "./deciders/rules.js";
+import { hasWorkspace } from "./scope.js";
 import type { CandidateWithText, JudgmentKey, RecallCandidateStore } from "./store.js";
 import type { CandidateRecord, Decider } from "./types.js";
 
@@ -22,10 +23,11 @@ const DAY_MS = 86_400_000;
 const MOST_WINDOW_ROWS = 5_000;
 
 /**
- * Marks older candidates stale when a newer one in the same workspace
- * replaces or contradicts them. Pairwise, within a bounded window, and only
- * between candidates of the same role: a decision replaces a decision, a
- * constraint a constraint. Only the candidate row changes.
+ * Marks older candidates stale when a newer one replaces or contradicts
+ * them: within the same workspace, or within the archive for sessions that
+ * have none. Pairwise, within a bounded window, and only between candidates
+ * of the same role: a decision replaces a decision, a constraint a
+ * constraint. Only the candidate row changes.
  */
 export class SupersessionPass {
   constructor(
@@ -51,7 +53,9 @@ export class SupersessionPass {
     // old session after newer ones, so a fresh candidate can be the one replaced.
     const window = await this.store.candidates(context, {
       ...key,
-      workspace,
+      // A session without a workspace has no narrower pool: its candidates are
+      // compared across the archive, within the same bounded window.
+      scope: { tier: hasWorkspace(workspace) ? "workspace" : "archive", workspace, repoKey: null },
       before: new Date(Math.max(...times) + reach).toISOString(),
       after: new Date(Math.min(...times) - reach).toISOString(),
       limit: Math.min(MOST_WINDOW_ROWS, this.options.windowSize * Math.max(4, fresh.length)),

@@ -78,6 +78,8 @@ export interface CandidateRecord {
   readonly modelRevision: string;
   readonly promptHash: string;
   readonly workspace: string;
+  /** What the related tier compares: a normalized git remote or a repository root. Null without a workspace. */
+  readonly repoKey: string | null;
   readonly branch: string | null;
   readonly files: readonly string[];
   readonly writtenAt: string;

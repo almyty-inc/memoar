@@ -1,4 +1,5 @@
 import type { TenantContext } from "../store/context.js";
+import type { ScopeTier } from "./scope.js";
 import type { CandidateRecord, Outcome, SpanRole } from "./types.js";
 
 /** A passage of a stored session, as the candidate pass reads it. */
@@ -30,6 +31,7 @@ export interface NewCandidate extends JudgmentKey {
   readonly changingFacts: boolean;
   readonly score: number;
   readonly workspace: string;
+  readonly repoKey: string | null;
   readonly branch: string | null;
   readonly files: readonly string[];
   readonly writtenAt: string;
@@ -40,8 +42,19 @@ export interface CandidateWithText extends CandidateRecord {
   readonly text: string;
 }
 
-export interface CandidateQuery extends JudgmentKey {
+/**
+ * Which candidates a query reaches. `workspace`: that workspace path.
+ * `related`: that repository key, in any workspace. `archive`: every
+ * candidate of the tenant, sessions without a workspace included.
+ */
+export interface CandidateScope {
+  readonly tier: ScopeTier;
   readonly workspace: string;
+  readonly repoKey: string | null;
+}
+
+export interface CandidateQuery extends JudgmentKey {
+  readonly scope: CandidateScope;
   /** Only candidates written at or before this instant. */
   readonly before: string;
   /** Only candidates written at or after this instant. */

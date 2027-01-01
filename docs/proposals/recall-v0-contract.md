@@ -1,230 +1,76 @@
-# Recall v0 contract proposal
+# Recall v0 contract
 
-Recall adds four things to the contract: an annotation kind `candidate`, a `RecallEvent` record, a `recall` settings block and a feedback endpoint. All four are additive. `contracts/VERSION` stays at 0.5.3, and clients find out what a deployment supports from `GET /capabilities`, as they do for `ingest.zstd` and `ingest.append`.
+Recall adds an annotation kind `candidate`, a `RecallEvent` record, a `recall` settings block with scope tiers, and a feedback endpoint. All of it is additive. `contracts/VERSION` stays at 0.5.3, and clients find out what a deployment supports from `GET /capabilities`.
 
-Status: proposal. Nothing here is in `contracts/` yet. It needs an acknowledgement in `#memoar` first. The slice 1 server code stores candidates in its own table and serves nothing over HTTP or MCP until the proposal is acknowledged.
+Status: acknowledged in `#memoar` (Frane, 2027-01-01), scope amendment included. The schemas live in `contracts/source/canonical.model.json` and `contracts/openapi.yaml`. This document explains them. Where the two disagree, the contract files win.
 
 ## 1. Annotation kind `candidate`
 
-A candidate is a span of a past session that a local decision model judged worth surfacing again. It cites the verbatim span. It never carries a rewrite, a paraphrase or a summary of it. The server writes candidates. Clients never write them.
+A candidate is a span of a past session that a local decision model judged worth surfacing again. It cites the verbatim span and never carries a rewrite, a paraphrase or a summary of it. The server writes candidates and clients never do.
 
-`canonical.schema.json`, `$defs`:
+Canonical additions: `AnnotationKind` gains `candidate`, plus `RecallCandidateRole` (fact, decision, constraint, preference), `RecallOutcome` (worked, failed, abandoned, open), `RecallScopeTier` (workspace, related, archive), `RecallSpan` and `RecallCandidateValue`.
 
-```json
-"AnnotationKind": { "enum": ["tag", "collection", "pin", "note", "summary", "redaction_mask", "candidate"] },
-"RecallCandidateRole": { "enum": ["fact", "decision", "constraint", "preference"] },
-"RecallOutcome": { "enum": ["worked", "failed", "abandoned", "open"] },
-"RecallSpan": {
-  "type": "object",
-  "additionalProperties": false,
-  "required": ["sessionId", "turnStart", "turnEnd", "spanHash"],
-  "properties": {
-    "sessionId": { "$ref": "#/$defs/Uuid" },
-    "turnStart": { "type": "integer", "minimum": 0 },
-    "turnEnd": { "type": "integer", "minimum": 0 },
-    "passageOrdinal": { "type": "integer", "minimum": 1 },
-    "spanHash": { "type": "string", "minLength": 1 }
-  }
-},
-"RecallCandidateValue": {
-  "type": "object",
-  "additionalProperties": false,
-  "required": ["span", "role", "outcome", "changingFacts", "score", "mechanism", "modelRevision", "promptHash",
-               "workspace", "branch", "files", "writtenAt", "stale", "staleBy"],
-  "properties": {
-    "span": { "$ref": "#/$defs/RecallSpan" },
-    "role": { "$ref": "#/$defs/RecallCandidateRole" },
-    "outcome": { "$ref": "#/$defs/RecallOutcome" },
-    "changingFacts": { "type": "boolean" },
-    "score": { "type": "number", "minimum": 0, "maximum": 1 },
-    "mechanism": { "type": "string", "enum": ["local-encoder", "embedding-threshold", "logit-readout", "remote", "rules"] },
-    "modelRevision": { "type": "string", "minLength": 1 },
-    "promptHash": { "type": "string", "minLength": 1 },
-    "workspace": { "type": "string", "minLength": 1 },
-    "branch": { "type": ["string", "null"] },
-    "files": { "type": "array", "maxItems": 32, "items": { "type": "string", "maxLength": 300 } },
-    "writtenAt": { "type": "string", "format": "date-time" },
-    "stale": { "type": "boolean" },
-    "staleBy": { "oneOf": [{ "$ref": "#/$defs/Uuid" }, { "type": "null" }] }
-  }
-}
-```
+`RecallCandidateValue` fields:
 
-An `Annotation` of kind `candidate` carries a `RecallCandidateValue` as `value`. `turnId` names the turn at `span.turnStart` where the server knows it.
+- `span` cites the passage the candidate was judged on: session, turn range, passage ordinal and passage content hash. `get_excerpt` over the same turn range returns the original text.
+- `role`, `outcome` and `changingFacts` answer the typed ingest questions. Spans judged as nothing worth keeping are bookkeeping and are never served.
+- `score` is the decider's score for the role answer. It is not a probability, and nothing calls it "confidence" until a per-workspace calibrator fitted on feedback reaches ECE <= 0.10 on held-out feedback.
+- `mechanism`, `modelRevision` and `promptHash` identify the decider. A judgment is unique per (span, modelRevision, promptHash), so a new model or question set judges every span again.
+- `workspace`, `repoKey`, `branch`, `files` and `writtenAt` say where and when the span was written. `repoKey` is what the related tier compares, null without a workspace.
+- `stale` and `staleBy` are set when a newer candidate of the same role replaces or contradicts this one. Only the annotation changes.
 
-Field meanings:
+Rules:
 
-- `span` cites the passage the candidate was judged on: session, turn range, passage ordinal and the passage content hash. `get_excerpt` with the same turn range returns the original text.
-- `role`, `outcome` and `changingFacts` are the answers to the typed ingest questions. Spans judged as nothing worth keeping are not candidates and are never served.
-- `score` is the decider's score for the role answer. It is not a probability. Nothing calls it "confidence" until a per-workspace calibrator fitted on feedback reaches ECE <= 0.10 on held-out feedback.
-- `mechanism`, `modelRevision` and `promptHash` identify the decider. A judgment is unique per (span, modelRevision, promptHash), so a new model or a new question set judges every span again.
-- `workspace`, `branch`, `files` and `writtenAt` say where and when the span was written. `files` are the paths the span mentions, at most 32.
-- `stale` is set when a newer candidate of the same role in the same workspace replaces or contradicts this one. `staleBy` names that candidate. Only the annotation changes. The captured turns never do.
-
-Rules for the existing endpoints:
-
-- `GET /annotations` leaves candidates out unless the request asks for `kind=candidate`. A session can hold thousands of them.
-- `POST /annotations` and MCP `add_annotation` refuse `kind: candidate` with 422.
+- Candidates are served only by `GET /recall/candidates`. `GET /annotations` never lists them, and `POST /annotations` and MCP `add_annotation` do not accept the kind.
 - Only sessions with `redactionStatus: clear` have candidates. A session that gains scanner findings loses its candidates.
-- Candidates of a team-visible session are visible to the team only where the tenant opted in with `recall.teamScope`.
+- Sessions without a workspace (web chats, imports) get candidates like any other. The archive tier reaches them.
+- Candidates of team-visible sessions reach the team only where the tenant set `recall.teamScope`.
 
-New endpoint for the local index (slice 2 uses it):
+## 2. Scope tiers
 
-```yaml
-/recall/candidates:
-  get:
-    operationId: listRecallCandidates
-    description: >-
-      Candidates of one workspace for the machine's local index, newest first,
-      each with the verbatim text of the passage it cites. Scope archive:read.
-    parameters:
-      - { name: workspace, in: query, required: true, schema: { type: string, minLength: 1 } }
-      - { name: cursor, in: query, schema: { type: string } }
-      - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }
-      - { name: includeStale, in: query, schema: { type: boolean, default: false } }
-    responses:
-      '200':
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [items]
-              properties:
-                items:
-                  type: array
-                  items:
-                    type: object
-                    required: [annotation, text]
-                    properties:
-                      annotation: { $ref: '#/components/schemas/Annotation' }
-                      text: { type: string, description: Verbatim passage text. Never a rewrite. }
-                nextCursor: { type: [string, 'null'] }
-```
+Three tiers, narrowest first:
 
-## 2. `RecallEvent`
+| Tier | Reaches |
+|---|---|
+| `workspace` | candidates written in the same workspace path |
+| `related` | the same repository: the same normalized git remote (ssh and https forms match), or, without a remote, the same checkout root with a trailing `worktrees/<name>` folder removed |
+| `archive` | every candidate of the tenant, sessions without a workspace included |
 
-One record per prompt the hook saw, fired or not. The cue never leaves the machine. Only its hash does.
+Collections and tags are not used for `related` yet: nothing ties them to a workspace today. The tier keeps its name so they can join it later without a contract change.
 
-```yaml
-RecallEvent:
-  type: object
-  required: [id, machineId, agent, workspace, cueHash, fired, decider, items, injectedTokens, latencyMs, createdAt]
-  properties:
-    id: { $ref: '#/components/schemas/Uuid' }
-    machineId: { $ref: '#/components/schemas/Uuid' }
-    agent: { type: string, maxLength: 100, description: Capture tool name, as in Session.source.tool. }
-    workspace: { type: string }
-    branch: { type: [string, 'null'] }
-    cueHash: { type: string, pattern: '^[0-9a-f]{64}$', description: sha256 of the cue. The cue itself is never sent. }
-    fired: { type: boolean }
-    abstain:
-      type: [string, 'null']
-      enum: [nothing_relevant, secret_shaped_prompt, budget_exhausted, disabled, error, null]
-    decider:
-      type: object
-      required: [mechanism, modelRevision, promptHash]
-      properties:
-        mechanism: { type: string }
-        modelRevision: { type: string }
-        promptHash: { type: string }
-    items:
-      type: array
-      maxItems: 32
-      items:
-        type: object
-        required: [candidateId, role, score, injected, tokens]
-        properties:
-          candidateId: { $ref: '#/components/schemas/Uuid' }
-          role: { type: string }
-          score: { type: number, minimum: 0, maximum: 1 }
-          injected: { type: boolean }
-          tokens: { type: integer, minimum: 0 }
-    injectedTokens: { type: integer, minimum: 0 }
-    latencyMs: { type: integer, minimum: 0 }
-    cache:
-      type: [object, 'null']
-      description: Prompt-cache usage of the turn, where the agent reports it.
-      properties:
-        readTokens: { type: integer, minimum: 0 }
-        writeTokens: { type: integer, minimum: 0 }
-    feedback: { type: [string, 'null'], enum: [useful, not_relevant, null] }
-    createdAt: { type: string, format: date-time }
-```
-
-Endpoints:
-
-- `POST /recall/events` takes a `RecallEvent` without `id`, `feedback` and `createdAt`. Scope `ingest:write`, so a machine credential can post. Returns 201 with the stored event.
-- `GET /recall/events` lists events newest first. Query `workspace`, `fired`, `cursor`, `limit` (at most 200). Scope `archive:read`.
+Selection tries the narrowest allowed tier first. Each tier has its own `minScore`, which must not decrease as the scope widens, and its own share of the token budget, renormalized over the tiers a prompt may try. Selection widens to the next tier only while the current tier left its share unused with nothing more above its threshold. Unused budget carries over. A prompt from a session without a workspace starts at `archive`.
 
 ## 3. Settings block `recall`
 
-`TenantSettings` gains an optional `recall` block. `PUT /settings` accepts it in part, like `redaction` and `retention`.
+`TenantSettings` gains `recall` (`RecallSettings`). `PUT /settings` accepts `RecallSettingsUpdate`: omitted fields keep their values, `scope` merges field by field, `overrides` replaces the list.
 
-```yaml
-RecallSettings:
-  type: object
-  properties:
-    enabled: { type: boolean, default: false }
-    decider: { type: string, enum: [local-encoder, embedding-threshold, logit-readout, remote], default: local-encoder }
-    budgetTokens: { type: integer, minimum: 50, maximum: 2000, default: 350 }
-    minScore: { type: number, minimum: 0, maximum: 1, default: 0.5 }
-    teamScope: { type: boolean, default: false, description: Candidates of team-visible sessions reach the team. }
-    overrides:
-      type: array
-      maxItems: 100
-      description: Per machine or per workspace. The most specific match wins.
-      items:
-        type: object
-        properties:
-          machineId: { $ref: '#/components/schemas/Uuid' }
-          workspace: { type: string }
-          enabled: { type: boolean }
-          budgetTokens: { type: integer, minimum: 50, maximum: 2000 }
-          minScore: { type: number, minimum: 0, maximum: 1 }
-```
+- `enabled`: false by default. While false, the recall endpoints answer 403 `recall_disabled`.
+- `decider`, `budgetTokens` (default 350), `teamScope` (default false).
+- `scope`: `max` (default `archive`), `escalate` (default true), `requestMax` (default `archive`), `minScoreByTier` (defaults 0.5, 0.6, 0.7) and `budgetShareByTier` (defaults 0.5, 0.3, 0.2).
+- `overrides`: per machine, per workspace or both, at most 100. Each may set `enabled`, `budgetTokens` and any part of `scope`. The most specific match wins.
 
-## 4. Feedback endpoint
+A tenant that sets `scope.max` to `workspace` gets no automatic recall for web chats, which start at `archive`.
 
-```yaml
-/recall/events/{eventId}/feedback:
-  post:
-    operationId: postRecallFeedback
-    description: >-
-      Says whether a recall was useful. The last answer wins. This is the
-      signal the per-workspace calibrator is fitted on. Scope archive:write.
-    requestBody:
-      required: true
-      content:
-        application/json:
-          schema:
-            type: object
-            required: [verdict]
-            properties:
-              verdict: { type: string, enum: [useful, not_relevant] }
-              candidateId: { $ref: '#/components/schemas/Uuid', description: One item of the event, or the whole event when absent. }
-    responses:
-      '204': { description: Recorded }
-      '404': { description: No such event in this tenant }
-```
+## 4. Candidates endpoint
 
-## 5. Capabilities
+`GET /recall/candidates?workspace=&scope=&cursor=&limit=&includeStale=` returns candidates newest first, each with its verbatim passage text and the tier it came from. `scope` is an explicit request for a wider tier, capped by `scope.requestMax`. Without it, the server uses the tenant's `scope.max`. The response names the scope it granted. This is the per-request escalation path that `memoar recall check` and MCP will use, and the marker in the injected block names the tier that fired and how to widen it.
 
-`GET /capabilities` gains:
+## 5. `RecallEvent`
 
-```json
-"recall": { "candidates": true, "events": false, "feedback": false, "deciders": ["local-encoder"] }
-```
+One record per prompt the hook saw, fired or not. The cue never leaves the machine, only its sha256. Fields: `machineId`, `agent`, `workspace`, `branch`, `cueHash`, `fired`, `abstain`, `firedTier`, `triedTiers`, `requestedScope`, `decider`, `items` (candidateId, role, score, injected, tokens, tier), `injectedTokens`, `latencyMs`, `cache` (read and write tokens where the agent reports them), `feedback`, `feedbackCandidateId`, `createdAt`.
 
-`candidates` is true when the ingest worker has a decider configured. `events` and `feedback` stay false until slice 2 serves them. A client that finds no `recall` key treats every flag as false.
+- `POST /recall/events`, scope `ingest:write`, so a machine credential can post.
+- `GET /recall/events?workspace=&fired=&cursor=&limit=`, scope `archive:read`.
 
-## What slice 1 ships before the acknowledgement
+## 6. Feedback endpoint
 
-- Migration `RecallCandidates1700000037000` adds `recall_candidates` with forced row-level security, like every tenant table. Rows judged `none` are kept there so a growing transcript is not judged again on every upload. They are bookkeeping and would never be served.
-- The ingest worker and `reprocess` run the candidate pass after a session's passages are saved, when `MEMOAR_RECALL_DECIDER` names a decider. It is off by default.
-- The supersession pass sets `stale` and `staleBy` pairwise within a bounded window of the same workspace.
-- Nothing is served over HTTP or MCP, and `/capabilities` does not change, until this proposal is acknowledged. Mapping a `recall_candidates` row to a `RecallCandidateValue` is a field-for-field rename.
+`POST /recall/events/{eventId}/feedback` with `{ verdict: useful | not_relevant, candidateId? }` answers 204. The last answer wins. It is the signal the calibrator is fitted on.
 
-Server configuration, all optional:
+## 7. Capabilities
+
+`GET /capabilities` gains `recall: { candidates, events, feedback, scopes, deciders }`. `candidates` is true when the ingest worker has a decider configured. A client that finds no `recall` key treats every flag as false.
+
+## Server configuration
 
 | Variable | Meaning |
 |---|---|
@@ -233,9 +79,22 @@ Server configuration, all optional:
 | `MEMOAR_RECALL_MODEL_DIR` | The operator-provided model directory. There is no default and nothing is downloaded. Every file is checked against its pinned digest. |
 | `MEMOAR_RECALL_MOST_SPANS` | The most spans one ingest judges, default 500. The next upload or a reprocess judges the rest. |
 
+Storage: migration `RecallCandidates1700000038000` adds `recall_candidates` and `recall_events` and the `recall` column of `account_settings`, with forced row-level security on both tables.
+
+## Amendment: scope tiers (diff against the posted proposal)
+
+1. New canonical enum `RecallScopeTier`: `workspace`, `related`, `archive`. `RecallCandidateValue` gains `repoKey` (string or null).
+2. `RecallSettings` drops the top-level `minScore` and gains `scope`: `max`, `escalate`, `requestMax`, `minScoreByTier`, `budgetShareByTier`. Defaults: max `archive`, escalate true, requestMax `archive`, minScore 0.5 / 0.6 / 0.7, shares 0.5 / 0.3 / 0.2. Overrides carry `scope` as a partial instead of `minScore`.
+3. `GET /recall/candidates` gains `scope` (the tier asked for, capped by `requestMax`). Each item gains `tier`, and the response gains `scope` (the tier granted).
+4. `RecallEvent` gains `firedTier`, `triedTiers` and `requestedScope`, and each item gains `tier`. It also gains `feedbackCandidateId`, so per-item feedback is kept.
+5. Sessions without a workspace now get candidates. Their supersession runs within the archive tier, in the same bounded window.
+6. `GET /annotations` never lists candidates. The `kind=candidate` query parameter from the posted proposal is dropped: candidates are served only by `GET /recall/candidates`.
+7. Capabilities `recall` gains `scopes`.
+8. The migration is renumbered to `1700000038000`.
+
 ## Design notes
 
 - Selection follows decision-aware context selection (arXiv 2606.08151): the injected text is chosen by typed judgments about what the agent is about to do, not by how much a span looks like the prompt. Similarity alone is the baseline to beat, `EmbeddingThresholdDecider`.
-- Select, don't condense. A candidate is a pointer to verbatim turns. The pack in slice 2 carries verbatim spans or verbatim lines with their citation.
+- Select, don't condense. A candidate points at verbatim turns, and the pack carries verbatim spans or verbatim lines with their citation.
 - Deciders are named by mechanism: `LocalEncoderDecider`, `EmbeddingThresholdDecider`, `LogitReadoutDecider`, `RemoteDecider`, and `RulesDecider` for tests.
-- Candidates are neutral. No session is left out or ranked down by its kind, source or content. Only the secret scanner's findings keep a session out.
+- Candidates are neutral. No session is left out or ranked down by its kind, source or content. Only the secret scanner's findings keep a session out, and the scope tiers decide how far a prompt reaches, not which sessions count.

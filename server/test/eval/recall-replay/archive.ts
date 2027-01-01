@@ -24,14 +24,14 @@ export interface StoredSession extends ListedSession { title: string; turns: Sli
 const PLACEHOLDERS = new Set(["/memoar/no-workspace", "/memoar/imports"]);
 
 /** One read through the CLI, tried again after a pause when the archive drops the connection. */
-export function callTool<T>(tool: string, args: Record<string, unknown>, attempts = 5): T {
+export function callTool<T>(tool: string, args: Record<string, unknown>, attempts = 8): T {
   for (let attempt = 1; ; attempt += 1) {
     try {
       const output = execFileSync("memoar", ["mcp", "call", tool, JSON.stringify(args)], { maxBuffer: 512 * 2 ** 20, encoding: "utf8" });
       return JSON.parse(output) as T;
     } catch (error) {
       if (attempt >= attempts) throw error;
-      execFileSync("sleep", [String(5 * attempt)]);
+      execFileSync("sleep", [String(15 * attempt)]);
     }
   }
 }

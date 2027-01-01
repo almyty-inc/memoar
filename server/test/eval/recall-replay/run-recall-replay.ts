@@ -13,6 +13,7 @@ import { join, resolve } from "node:path";
 import { EmbeddingThresholdDecider } from "../../../src/recall/deciders/embedding-threshold.js";
 import { BI_ENCODER_DEFAULTS, LocalEncoderDecider } from "../../../src/recall/deciders/local-encoder.js";
 import { biEncoderPairs } from "../../../src/recall/deciders/pair-scorers.js";
+import { hasWorkspace } from "../../../src/recall/scope.js";
 import { CHANGING_STATEMENT, OUTCOME_STATEMENTS, ROLE_STATEMENTS } from "../../../src/recall/questions.js";
 import { fetchSession, listSessions, replayWorkspaces, type StoredSession } from "./archive.js";
 import { promptsOf, samplePrompts, spansOf } from "./corpus.js";
@@ -36,14 +37,23 @@ function loadSessions(): StoredSession[] {
   return index.ids.map((id) => JSON.parse(readFileSync(join(out, "sessions", `${id}.json`), "utf8")) as StoredSession);
 }
 
+/**
+ * MEMOAR_REPLAY_ARCHIVE=1 adds every clear session without a workspace (web
+ * chats, imports), the archive tier's pool. MEMOAR_REPLAY_SHARD=i/n fetches
+ * every n-th session, so n processes can fetch side by side.
+ */
 function fetchPhase(): void {
   const headers = listSessions();
   const workspaces = new Set(replayWorkspaces(headers, Number(process.env.MEMOAR_REPLAY_MIN_TURNS ?? 2000)));
-  const chosen = headers.filter((session) => workspaces.has(session.workspace) && session.redactionStatus === "clear");
+  const archive = process.env.MEMOAR_REPLAY_ARCHIVE === "1";
+  const chosen = headers.filter((session) => session.redactionStatus === "clear"
+    && (workspaces.has(session.workspace) || (archive && !hasWorkspace(session.workspace))));
+  const [shard = 0, shards = 1] = (process.env.MEMOAR_REPLAY_SHARD ?? "0/1").split("/").map(Number);
   log(`${workspaces.size} workspaces, ${chosen.length} sessions, ${chosen.reduce((sum, s) => sum + s.turnCount, 0)} turns`);
   chosen.forEach((header, index) => {
+    if (index % shards !== shard) return;
     const stored = fetchSession(out, header);
-    log(`[${index + 1}/${chosen.length}] ${stored.turns.length} turns`);
+    if (index % 50 === shard) log(`[${index + 1}/${chosen.length}] ${stored.turns.length} turns`);
   });
   writeFileSync(join(out, "corpus.json"), JSON.stringify({ ids: chosen.map((session) => session.id) }));
 }

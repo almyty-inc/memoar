@@ -11,11 +11,15 @@ const TENANT = `"tenantId" = nullif(current_setting('memoar.tenant_id', true), '
  * captured turns it cites. Rows judged `none` are kept too: they are what
  * stops a growing transcript from being judged again on every upload.
  *
- * `stale` is set by the supersession pass when a newer candidate in the same
- * workspace replaces or contradicts this one. Only the annotation changes.
+ * `repoKey` is what the related scope tier compares: a normalized git remote
+ * or a repository root. Null for sessions without a workspace.
+ *
+ * `stale` is set by the supersession pass when a newer candidate replaces or
+ * contradicts this one: within the workspace, or within the archive for
+ * sessions without one. Only the annotation changes.
  */
-export class RecallCandidates1700000037000 implements MigrationInterface {
-  name = "RecallCandidates1700000037000";
+export class RecallCandidates1700000038000 implements MigrationInterface {
+  name = "RecallCandidates1700000038000";
 
   async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`
@@ -35,6 +39,7 @@ export class RecallCandidates1700000037000 implements MigrationInterface {
         "modelRevision" text NOT NULL,
         "promptHash" text NOT NULL,
         workspace text NOT NULL,
+        "repoKey" text,
         branch text,
         files text[] NOT NULL DEFAULT '{}',
         "writtenAt" timestamptz NOT NULL,
@@ -48,6 +53,11 @@ export class RecallCandidates1700000037000 implements MigrationInterface {
       CREATE INDEX recall_candidates_workspace_idx ON recall_candidates ("tenantId", workspace, "writtenAt" DESC)
        WHERE role <> 'none'
     `);
+    await queryRunner.query(`
+      CREATE INDEX recall_candidates_repo_idx ON recall_candidates ("tenantId", "repoKey", "writtenAt" DESC)
+       WHERE role <> 'none' AND "repoKey" IS NOT NULL
+    `);
+    await queryRunner.query(`CREATE INDEX recall_candidates_archive_idx ON recall_candidates ("tenantId", "writtenAt" DESC) WHERE role <> 'none'`);
     await queryRunner.query(`CREATE INDEX recall_candidates_session_idx ON recall_candidates ("sessionId")`);
     await queryRunner.query(`ALTER TABLE recall_candidates ENABLE ROW LEVEL SECURITY`);
     await queryRunner.query(`ALTER TABLE recall_candidates FORCE ROW LEVEL SECURITY`);

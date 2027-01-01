@@ -1,6 +1,7 @@
 import type { TenantContext } from "../store/context.js";
 import { filesIn } from "./files.js";
 import type { JudgmentKey, NewCandidate, PassageSpan, RecallCandidateStore } from "./store.js";
+import { repoKey } from "./scope.js";
 import { SupersessionPass } from "./supersession.js";
 import type { CandidateRecord, Decider } from "./types.js";
 
@@ -20,7 +21,7 @@ export const CANDIDATE_PASS_DEFAULTS: CandidatePassOptions = { batch: 32, mostSp
 export interface CandidateSession {
   readonly id: string;
   readonly redactionStatus?: string | undefined;
-  readonly workspace: { readonly path: string; readonly branch?: string | undefined };
+  readonly workspace: { readonly path: string; readonly branch?: string | undefined; readonly gitRemote?: string | undefined };
 }
 
 export interface CandidatePassResult {
@@ -41,7 +42,9 @@ const NOTHING: CandidatePassResult = { judged: 0, candidates: 0, pruned: 0, supe
  * is not judged again, so a transcript uploaded again as it grows costs only
  * its new tail, and reprocessing a session changes nothing unless its
  * passages or the decider changed. A session with secret-scanner findings
- * gets no candidates, and loses any it had.
+ * gets no candidates, and loses any it had. Sessions without a workspace,
+ * web chats among them, get candidates like any other: the archive tier
+ * reaches them.
  */
 export class CandidatePass {
   private readonly supersession: SupersessionPass;
@@ -82,6 +85,7 @@ export class CandidatePass {
         turnEnd: span.turnEnd,
         spanHash: span.hash,
         workspace: session.workspace.path,
+        repoKey: repoKey(session.workspace),
         branch: session.workspace.branch ?? null,
         files: judgments[index]!.role === "none" ? [] : filesIn(span.text),
         writtenAt: span.writtenAt,
