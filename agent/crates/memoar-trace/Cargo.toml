@@ -1,0 +1,20 @@
+[package]
+name = "memoar-trace"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Links captured sessions to the git commits they produced, as Agent Trace records."
+
+[dependencies]
+chrono.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+# v5: a record's id is derived from its session and commit, so the same
+# link found twice is the same record.
+uuid = { workspace = true, features = ["v5"] }
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -4,6 +4,7 @@ members = [
   "crates/memoar-connectors",
   "crates/memoar-daemon",
   "crates/memoar-materializer",
+  "crates/memoar-trace",
   "crates/memoar-cli",
 ]
 # The desktop application is a workspace of its own: NSH generates runner
