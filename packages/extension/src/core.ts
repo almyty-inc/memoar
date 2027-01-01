@@ -5,7 +5,7 @@
  * The background loads the packaged `core.wasm` once; the tests load it from
  * disk with `loadCore`. Everything below needs it loaded.
  */
-import init, { initSync, isTextMedia as coreIsTextMedia, Pass, redact as coreRedact, scheduled as coreScheduled, services as coreServices } from "../generated/memoar_account_sync_wasm.js";
+import init, { initSync, isTextMedia as coreIsTextMedia, Pass, redact as coreRedact, scheduled as coreScheduled, services as coreServices, uploadsAllowed as coreUploadsAllowed } from "../generated/memoar_account_sync_wasm.js";
 
 export { Pass };
 
@@ -48,6 +48,11 @@ export function redact(bytes: Uint8Array, masks: Masks): Uint8Array {
 
 export function isTextMedia(contentType: string | null | undefined): boolean {
   return coreIsTextMedia(contentType ?? undefined);
+}
+
+/** Whether what a service queued may be uploaded: switched on and not paused. */
+export function uploadsAllowed(state: string): boolean {
+  return coreUploadsAllowed(state);
 }
 
 /** Whether a scheduled pass is due for this state, at `now` in epoch milliseconds. */

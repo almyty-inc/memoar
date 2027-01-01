@@ -1,36 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { type Account, bindingOf } from "../src/archive/sign-in.js";
-import { Controller } from "../src/controller.js";
 import { handle, type BackgroundHost } from "../src/messages.js";
-import { MemoryKv, ScopedKv } from "../src/store/kv.js";
-import { Outbox } from "../src/store/outbox.js";
 import { viewOf } from "../src/store/state-store.js";
 import { status } from "../src/status.js";
-import { FakeArchive, urlOf } from "./archive-fake.js";
-import { chatgptRoute, FakeService, ok, type Route } from "./fakes.js";
-
-const accountA: Account = { endpoint: "https://a.example.test/v1", apiKey: "memoar_a", apiKeyId: "ka", machineId: "machine-a", machineName: "n", email: null, owner: "user-a" };
-const accountB: Account = { endpoint: "https://b.example.test/v1", apiKey: "memoar_b", apiKeyId: "kb", machineId: "machine-b", machineName: "n", email: null, owner: "user-b" };
-const DAY = 86_400_000;
-
-function setup(route: Route = chatgptRoute(3)) {
-  const kv = new MemoryKv();
-  const archives = new Map([[accountA.endpoint, new FakeArchive()], [accountB.endpoint, new FakeArchive()]]);
-  const service = new FakeService(route);
-  let now = Date.UTC(2027, 0, 1, 12);
-  const controller = new Controller({
-    kv,
-    now: () => now,
-    sleep: () => Promise.resolve(),
-    seed: () => 7,
-    transport: () => service,
-    fetcher: (input, init) => archives.get(`${new URL(urlOf(input)).origin}/v1`)!.fetch(input, init),
-  });
-  return { kv, archives, service, controller, advance: (ms: number) => { now += ms; }, now: () => now };
-}
-
-const archiveOf = (archives: Map<string, FakeArchive>, account: Account) => archives.get(account.endpoint)!;
-const outboxOf = (kv: MemoryKv, account: Account) => new Outbox(new ScopedKv(kv, bindingOf(account)));
+import { FakeArchive } from "./archive-fake.js";
+import { chatgptRoute, ok } from "./fakes.js";
+import { accountA, accountB, archiveOf, DAY, outboxOf, setup } from "./harness.js";
 
 describe("the controller", () => {
   it("does nothing before sign-in, then syncs a switched-on service and uploads it masked to that archive", async () => {

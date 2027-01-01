@@ -63,11 +63,11 @@ export class Outbox {
   }
 
   /** What may be offered now, oldest path first, bounded by count and bytes. */
-  async due(now: number, limit: number, maxBytes: number): Promise<OutboxEntry[]> {
+  async due(now: number, limit: number, maxBytes: number, allowed: (entry: OutboxEntry) => boolean = () => true): Promise<OutboxEntry[]> {
     const batch: OutboxEntry[] = [];
     let bytes = 0;
     for (const entry of await this.all()) {
-      if (entry.refused !== undefined || (entry.retryAt !== null && entry.retryAt > now)) continue;
+      if (entry.refused !== undefined || (entry.retryAt !== null && entry.retryAt > now) || !allowed(entry)) continue;
       // Always admit the first, so one large artifact still makes progress.
       if (batch.length > 0 && bytes + entry.size > maxBytes) break;
       batch.push(entry);

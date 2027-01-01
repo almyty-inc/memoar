@@ -11,8 +11,8 @@
  */
 import { ArchiveApi, type Fetcher } from "./archive/api.js";
 import { type Account, bindingOf } from "./archive/sign-in.js";
-import { Uploader } from "./archive/uploader.js";
-import { type Masks, scheduled } from "./core.js";
+import { type UploadGate, Uploader } from "./archive/uploader.js";
+import { type Masks, scheduled, uploadsAllowed } from "./core.js";
 import { browserServices, type BrowserService, serviceById, serviceForUrl } from "./services.js";
 import { type Kv, ScopedKv } from "./store/kv.js";
 import { Outbox } from "./store/outbox.js";
@@ -51,6 +51,8 @@ export class Controller {
   private readonly running = new Map<string, Promise<void>>();
   /** The binding of the signed-in account, as last read. */
   private current: string | null = null;
+  /** Services paused or switched off per account, so running work sees it before the next read. */
+  private readonly held = new Map<string, Set<string>>();
 
   constructor(private readonly host: ControllerHost) {
     this.settings = new Settings(host.kv);
@@ -73,19 +75,40 @@ export class Controller {
     this.running.clear();
   }
 
+  /** Holds a service back at once, for passes and uploads already running, or lets it go. */
+  private hold(binding: string, id: string, held: boolean): void {
+    const ids = this.held.get(binding) ?? new Set<string>();
+    if (held) ids.add(id);
+    else ids.delete(id);
+    this.held.set(binding, ids);
+  }
+
+  private isHeld(binding: string, id: string): boolean {
+    return this.held.get(binding)?.has(id) === true;
+  }
+
   async connect(id: string): Promise<void> {
     const session = await this.session();
     if (!session || !serviceById(id)) return;
     await session.states.update(id, { connected: true, paused: false, clearSignIn: true });
+    this.hold(session.binding, id, false);
     void this.syncNow(id);
   }
 
+  /** Forgets the progress. What waits for upload stays, held back until the service is on again. */
   async disconnect(id: string): Promise<void> {
-    await (await this.session())?.states.reset(id);
+    const session = await this.session();
+    if (!session) return;
+    this.hold(session.binding, id, true);
+    await session.states.reset(id);
   }
 
   async setPaused(id: string, paused: boolean): Promise<void> {
-    await (await this.session())?.states.update(id, { paused });
+    const session = await this.session();
+    if (!session) return;
+    if (paused) this.hold(session.binding, id, true);
+    await session.states.update(id, { paused });
+    if (!paused) this.hold(session.binding, id, false);
   }
 
   /** One pass for one service now, within its allowance, unless one is running. */
@@ -112,7 +135,7 @@ export class Controller {
       saveState: (next) => session.states.save(service.id, next),
       now: () => this.host.now(),
       sleep: (ms) => this.host.sleep(ms),
-      alive: session.alive,
+      alive: () => session.alive() && !this.isHeld(session.binding, service.id),
     }, this.host.seed?.() ?? Math.floor(Math.random() * 2 ** 32), this.host.limits);
     await this.upload(session);
   }
@@ -154,6 +177,21 @@ export class Controller {
     if (!active || !active.alive()) return;
     const api = new ArchiveApi(active.account.endpoint, this.host.fetcher);
     const masks: Masks = await this.settings.masks();
-    await new Uploader(api, active.account.apiKey, active.account.machineId, active.outbox, masks, active.alive, () => this.host.now()).drain();
+    // Only services switched on and not paused upload. Another service's queue
+    // stays as it is, and goes up once the person turns that service on again.
+    const owners = new Map<string, string>();
+    for (const service of browserServices()) {
+      if (!uploadsAllowed(await active.states.load(service.id))) continue;
+      owners.set(service.source, service.id);
+      owners.set(service.fileSource, service.id);
+    }
+    const gate: UploadGate = {
+      alive: active.alive,
+      allows: (source) => {
+        const id = owners.get(source);
+        return id !== undefined && !this.isHeld(active.binding, id);
+      },
+    };
+    await new Uploader(api, active.account.apiKey, active.account.machineId, active.outbox, masks, gate, () => this.host.now()).drain();
   }
 }

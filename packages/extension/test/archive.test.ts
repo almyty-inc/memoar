@@ -3,7 +3,7 @@ import { ArchiveApi, ArchiveError } from "../src/archive/api.js";
 import { endpointPattern, EndpointError, HOSTED_ENDPOINT, isHosted, normalizeEndpoint } from "../src/archive/endpoint.js";
 import { conversationPath, encodeSourcePath, filePath, sha256Hex, storedFileName, uuidV7 } from "../src/archive/paths.js";
 import { bindingOf, EXTENSION_SCOPES, signIn, SignInError, signOut, type SignInHost } from "../src/archive/sign-in.js";
-import { Uploader } from "../src/archive/uploader.js";
+import { OPEN, Uploader } from "../src/archive/uploader.js";
 import { MemoryKv } from "../src/store/kv.js";
 import { Outbox, toBase64 } from "../src/store/outbox.js";
 import { FakeArchive, type Handler, urlOf } from "./archive-fake.js";
@@ -141,17 +141,17 @@ describe("uploading", () => {
     await queued(outbox, "p/1.json", "one", sha(1));
     const down = new FakeArchive((call) => (call.method === "PUT" ? { status: 503 } : undefined));
     let now = 1000;
-    const report = await new Uploader(new ArchiveApi(HOST, down.fetch), "k", "m", outbox, NONE, () => true, () => now).drain();
+    const report = await new Uploader(new ArchiveApi(HOST, down.fetch), "k", "m", outbox, NONE, OPEN, () => now).drain();
     expect(report.stopped).toMatch(/503/u);
     expect(await outbox.due(now, 10, 1e9)).toEqual([]);
     now += 61_000;
     expect(await outbox.due(now, 10, 1e9)).toHaveLength(1);
     const liar = new FakeArchive((call) => (call.path === "/ingest/manifests" ? { status: 202, body: { batchId: "other", accepted: 1, duplicate: 0 } } : undefined));
-    expect((await new Uploader(new ArchiveApi(HOST, liar.fetch), "k", "m", outbox, NONE, () => true, () => now).drain()).stopped).toMatch(/receipt/u);
+    expect((await new Uploader(new ArchiveApi(HOST, liar.fetch), "k", "m", outbox, NONE, OPEN, () => now).drain()).stopped).toMatch(/receipt/u);
     const locked = new FakeArchive();
     locked.rejectToken = true;
     now += 10 * 60_000;
-    expect((await new Uploader(new ArchiveApi(HOST, locked.fetch), "k", "m", outbox, NONE, () => true, () => now).drain()).stopped).toBeTruthy();
+    expect((await new Uploader(new ArchiveApi(HOST, locked.fetch), "k", "m", outbox, NONE, OPEN, () => now).drain()).stopped).toBeTruthy();
   });
 
   it("reads capabilities, defaulting to the plain shape", async () => {
@@ -176,7 +176,7 @@ describe("the queue under stricter masks", () => {
     expect([...archive.stored.values()].map((upload) => upload.sourcePath)).toEqual(["p/files/b"]);
     expect(await outbox.all()).toEqual([]);
     await queued(outbox, "p/3.json", "three", sha(3));
-    const stopped = await new Uploader(new ArchiveApi(HOST, archive.fetch), "k", "m", outbox, NONE, () => false).drain();
+    const stopped = await new Uploader(new ArchiveApi(HOST, archive.fetch), "k", "m", outbox, NONE, { alive: () => false, allows: () => true }).drain();
     expect(stopped.stopped).toBe("signed out");
     expect(await outbox.all()).toHaveLength(1);
   });

@@ -18,6 +18,19 @@ const MAX_BATCHES = 64;
 /** Renew a machine token this long before it expires. */
 const RENEW_MARGIN = 60_000;
 
+/**
+ * What may go up right now. `alive` turns false once the person signed out
+ * or switched account, which stops the drain. `allows` turns false for a
+ * source whose service is paused or switched off: its entries stay in the
+ * outbox, untouched, and are neither sent nor declared.
+ */
+export interface UploadGate {
+  alive(): boolean;
+  allows(source: string): boolean;
+}
+
+export const OPEN: UploadGate = { alive: () => true, allows: () => true };
+
 export interface DrainReport {
   uploaded: number;
   duplicates: number;
@@ -35,8 +48,7 @@ export class Uploader {
     private readonly machineId: string,
     private readonly outbox: Outbox,
     private readonly masks: Masks,
-    /** False once the person signed out or switched account: the drain stops. */
-    private readonly alive: () => boolean = () => true,
+    private readonly gate: UploadGate = OPEN,
     private readonly clock: () => number = Date.now,
   ) {}
 
@@ -95,8 +107,8 @@ export class Uploader {
     const report: DrainReport = { uploaded: 0, duplicates: 0, failed: 0, stopped: null };
     try {
       for (let pass = 0; pass < MAX_BATCHES; pass += 1) {
-        if (!this.alive()) { report.stopped = "signed out"; break; }
-        const due = await this.outbox.due(this.clock(), BATCH_LIMIT, BATCH_BYTES);
+        if (!this.gate.alive()) { report.stopped = "signed out"; break; }
+        const due = await this.outbox.due(this.clock(), BATCH_LIMIT, BATCH_BYTES, (entry) => this.gate.allows(entry.source));
         if (due.length === 0) break;
         const batch = (await Promise.all(due.map((entry) => this.reconcile(entry)))).filter((entry): entry is OutboxEntry => entry !== null);
         if (batch.length === 0) continue;
@@ -112,10 +124,11 @@ export class Uploader {
 
   private async pass(batch: OutboxEntry[], report: DrainReport): Promise<string | null> {
     const missing = await this.api.missing(await this.credential(), this.machineId, batch.map((entry) => entry.sha256));
-    const claimed: OutboxEntry[] = [];
+    let claimed: OutboxEntry[] = [];
     let stop: string | null = null;
     for (const entry of batch) {
-      if (!this.alive()) return "signed out";
+      if (!this.gate.alive()) return "signed out";
+      if (!this.gate.allows(entry.source)) continue;
       if (!missing.has(entry.sha256)) { claimed.push(entry); report.duplicates += 1; continue; }
       try {
         await this.put(entry);
@@ -129,7 +142,9 @@ export class Uploader {
         if (refused === undefined) { stop = error instanceof Error ? error.message : String(error); break; }
       }
     }
-    if (claimed.length === 0 || !this.alive()) return stop ?? (this.alive() ? null : "signed out");
+    if (!this.gate.alive()) return "signed out";
+    claimed = claimed.filter((entry) => this.gate.allows(entry.source));
+    if (claimed.length === 0) return stop;
     const batchId = uuidV7(this.clock());
     const receipt = await this.api.manifest(await this.credential(), this.machineId, batchId, claimed.map((entry) => ({
       sha256: entry.sha256, size: entry.size, source: entry.source, sourcePath: entry.sourcePath, modifiedAt: entry.modifiedAt,
