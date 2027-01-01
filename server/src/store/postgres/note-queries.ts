@@ -1,5 +1,6 @@
 import type { EntityManager } from "typeorm";
 import { noteTextSql } from "../../annotations/note-text.js";
+import { spanFields } from "../../annotations/source-span.js";
 import type { NoteMatch } from "../interfaces.js";
 import { likePattern } from "./runner.js";
 
@@ -34,8 +35,8 @@ export async function noteCountsFor(manager: EntityManager, tenantId: string, se
 export async function searchNotesFor(manager: EntityManager, tenantId: string, query: string, limit: number): Promise<NoteMatch[]> {
   const trimmed = query.trim();
   if (trimmed === "") return [];
-  const rows = await manager.query<{ id: string; sessionId: string; kind: "note" | "summary"; text: string }[]>(`
-    SELECT id, "sessionId", kind, ${NOTE_TEXT} AS text
+  const rows = await manager.query<{ id: string; sessionId: string; kind: "note" | "summary"; text: string; span: unknown; source: unknown }[]>(`
+    SELECT id, "sessionId", kind, ${NOTE_TEXT} AS text, value -> 'span' AS span, value -> 'source' AS source
       FROM annotations
      WHERE "tenantId" = $1 AND kind IN ('note', 'summary')
        AND ${NOTE_TEXT} <> ''
@@ -43,5 +44,8 @@ export async function searchNotesFor(manager: EntityManager, tenantId: string, q
      ORDER BY "createdAt" DESC, id DESC
      LIMIT $4
   `, [tenantId, trimmed, likePattern(trimmed), limit]);
-  return rows.map((row) => ({ annotationId: row.id, sessionId: row.sessionId, kind: row.kind, text: row.text }));
+  return rows.map((row) => ({
+    annotationId: row.id, sessionId: row.sessionId, kind: row.kind, text: row.text,
+    ...spanFields({ sessionId: row.sessionId, value: { span: row.span, source: row.source } }),
+  }));
 }

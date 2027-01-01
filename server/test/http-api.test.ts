@@ -128,7 +128,10 @@ describe("HTTP surface: request validation", () => {
     const annotationId = str(created.body, "id");
     const updated = await api.request("PATCH", `/annotations/${annotationId}`, { body: { value: { text: "edited" } } });
     expect(updated.status).toBe(200);
-    expect(updated.body.value).toEqual({ text: "edited" });
+    // The edit replaces the words. The turns the note came from stay cited.
+    const span = (created.body.value as Record<string, unknown>).span;
+    expect(span).toMatchObject({ sessionId: FIXTURE_SESSION_ID, turnStart: 0 });
+    expect(updated.body.value).toEqual({ text: "edited", span });
 
     expect((await api.request("DELETE", `/annotations/${annotationId}`)).status).toBe(204);
     expect((await api.request("DELETE", `/annotations/${annotationId}`)).status).toBe(404);

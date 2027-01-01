@@ -3,6 +3,7 @@ import type { Annotation, AnnotationKind } from "../../../libs/canonical/src/gen
 import { uuidV7 } from "../../ids.js";
 import type { TenantContext } from "../context.js";
 import { isNoteKind, noteText, type NoteKind } from "../../annotations/note-text.js";
+import { keepSpan, spanFields, withSpan } from "../../annotations/source-span.js";
 import type { AnnotationStore, CollectionStore, NoteMatch } from "../interfaces.js";
 import type { CollectionRecord } from "../records.js";
 import type { MemorySessionStore } from "./sessions.js";
@@ -43,21 +44,24 @@ export class MemoryAnnotationStore implements AnnotationStore {
       .filter(({ text }) => terms.every((term) => text.toLocaleLowerCase("en-US").includes(term)))
       .sort((left, right) => right.annotation.createdAt.localeCompare(left.annotation.createdAt) || right.annotation.id.localeCompare(left.annotation.id))
       .slice(0, limit)
-      .map(({ annotation, text }) => ({ annotationId: annotation.id, sessionId: annotation.sessionId, kind: annotation.kind as NoteKind, text }));
+      .map(({ annotation, text }) => ({
+        annotationId: annotation.id, sessionId: annotation.sessionId, kind: annotation.kind as NoteKind, text, ...spanFields(annotation),
+      }));
   }
 
   async createAnnotation(
     context: TenantContext,
     input: Parameters<AnnotationStore["createAnnotation"]>[1],
   ): Promise<Annotation> {
-    if (!await this.sessions.getSession(context, input.sessionId)) throw new Error("session_not_found");
+    const session = await this.sessions.getSession(context, input.sessionId);
+    if (!session) throw new Error("session_not_found");
     const now = new Date().toISOString();
     const annotation: Annotation & { tenantId: string } = {
       id: uuidV7(),
       tenantId: context.tenantId,
       sessionId: input.sessionId,
       kind: input.kind,
-      value: copy(input.value),
+      value: copy(withSpan(session, input)),
       createdAt: now,
       updatedAt: now,
       ...(input.turnId ? { turnId: input.turnId } : {}),
@@ -94,7 +98,7 @@ export class MemoryAnnotationStore implements AnnotationStore {
   async updateAnnotation(context: TenantContext, annotationId: string, value: Record<string, unknown>): Promise<Annotation | null> {
     const annotation = this.tables.annotations.get(key(context.tenantId, annotationId));
     if (!annotation) return null;
-    annotation.value = copy(value);
+    annotation.value = copy(keepSpan(annotation, value));
     annotation.updatedAt = new Date().toISOString();
     return publicAnnotation(annotation);
   }
