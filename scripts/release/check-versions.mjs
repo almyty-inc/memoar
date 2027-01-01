@@ -86,6 +86,7 @@ if (flag('--all')) {
     'agent/Cargo.toml [workspace.package] version': cargo,
     'agent/Cargo.lock memoar-cli': lockVersion(read('agent/Cargo.lock'), 'memoar-cli'),
     'agent/crates/memoar-desktop/Cargo.toml': read('agent/crates/memoar-desktop/Cargo.toml').match(/^version\s*=\s*"([^"]+)"/m)?.[1],
+    'agent/crates/memoar-desktop/Cargo.lock memoar-desktop': lockVersion(read('agent/crates/memoar-desktop/Cargo.lock'), 'memoar-desktop'),
     'agent/crates/memoar-desktop/nsh.json': json('agent/crates/memoar-desktop/nsh.json'),
     'packages/npx/lib/platform.js AGENT_VERSION': agentVersion(read('packages/npx/lib/platform.js')),
     'packages/npx/package.json': json('packages/npx/package.json'),
