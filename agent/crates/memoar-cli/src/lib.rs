@@ -7,6 +7,7 @@ mod capture_policy;
 mod capture_state;
 mod capture_step;
 pub mod chats;
+mod commits;
 mod config;
 mod convert;
 mod credential;
@@ -110,6 +111,7 @@ pub fn execute(cli: &Cli, paths: &RuntimePaths) -> Result<CommandOutput, AppErro
         Command::Sync(args) => sync(args, cli.json, paths),
         Command::Redaction(args) => redaction(args, paths),
         Command::Policy(args) => crate::capture_policy::policy(args, paths),
+        Command::Commits(args) => crate::commits::commits(args, paths),
         Command::Search(args) => search(args, paths),
         Command::View(args) => view(args, paths),
         Command::Pack(args) => pack(args, paths),

@@ -1224,6 +1224,7 @@ dependencies = [
  "memoar-connectors",
  "memoar-daemon",
  "memoar-materializer",
+ "memoar-trace",
  "ratatui",
  "reqwest",
  "rpassword",
