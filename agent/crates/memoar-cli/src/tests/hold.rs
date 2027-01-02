@@ -1,14 +1,17 @@
 //! A pause in Memoar Desktop and a paused or disconnected chat account hold
 //! back uploads on every path the CLI sends from.
 
-use memoar_daemon::{Hold, OfflineQueue};
+use memoar_daemon::memory::MemorySync;
+use memoar_daemon::{DaemonError, Hold, OfflineQueue, SyncTransport};
 use std::fs;
 
-use super::mock::{configured_paths, spawn_mock_api};
+use super::mock::{configured_paths, spawn_mock_api, spawn_mock_api_with_workspace};
 use crate::args::SyncArgs;
-use crate::config::RuntimePaths;
+use crate::config::{RuntimePaths, load_config, load_credential};
 use crate::hold::upload_hold;
+use crate::machine::capture_transport;
 use crate::sync::sync;
+use crate::sync_archive::sweep_memory;
 
 fn account_state(paths: &RuntimePaths, id: &str, state: &str) {
     let dir = paths.data_dir.join("account-sync").join(id);
@@ -145,4 +148,103 @@ fn a_paused_or_disconnected_chat_account_holds_its_chats_and_attachments_during_
         assert!(sent(&requests.lock().unwrap()).contains(&"/v1/ingest/manifests".to_owned()));
         assert!(queue.pending(10).unwrap().is_empty());
     }
+}
+
+/// The instruction-file step runs after the queue is sent. A pause that came
+/// in between stops it before the session list is asked for, so neither the
+/// workspaces question nor any memory file goes.
+#[test]
+fn a_desktop_pause_holds_the_workspace_question_and_the_memory_files() {
+    let temp = tempfile::tempdir().unwrap();
+    let workspace = temp.path().join("fixture-home/repo");
+    fs::create_dir_all(&workspace).unwrap();
+    fs::write(workspace.join("AGENTS.md"), "project rules").unwrap();
+    let (endpoint, requests, _server) =
+        spawn_mock_api_with_workspace(10, None, workspace.display().to_string());
+    let paths = configured_paths(&temp, &endpoint);
+    fs::create_dir_all(paths.home.join(".claude")).unwrap();
+    fs::write(paths.home.join(".claude/CLAUDE.md"), "be terse").unwrap();
+    let (config, credential) = (
+        load_config(&paths).unwrap(),
+        load_credential(&paths).unwrap(),
+    );
+    let desktop = crate::desktop_lease(&paths).unwrap();
+    desktop.set_paused(&paths, true);
+    let mut memory = MemorySync::new();
+
+    let report = sweep_memory(
+        &mut memory,
+        &config,
+        &credential,
+        &paths,
+        ("machine-token", None),
+    )
+    .unwrap();
+
+    assert_eq!((report.found, report.uploaded), (0, 0));
+    assert!(
+        requests.lock().unwrap().is_empty(),
+        "{:?}",
+        requests.lock().unwrap()
+    );
+
+    // Resumed: the same step asks for the workspaces and sends both files.
+    desktop.set_paused(&paths, false);
+    let report = sweep_memory(
+        &mut memory,
+        &config,
+        &credential,
+        &paths,
+        ("machine-token", None),
+    )
+    .unwrap();
+    assert_eq!(report.uploaded, 2);
+    let paths_seen: Vec<String> = requests
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|r| r.path.clone())
+        .collect();
+    assert!(
+        paths_seen
+            .iter()
+            .any(|path| path.starts_with("/v1/sessions")),
+        "{paths_seen:?}"
+    );
+}
+
+/// The transport every CLI upload goes through reads the hold itself, right
+/// before each request: a paused chat account's chat and attachment are held
+/// at the wire, and a pause in Desktop holds the rest too.
+#[test]
+fn the_sync_transport_holds_a_paused_accounts_rows_at_the_wire() {
+    let temp = tempfile::tempdir().unwrap();
+    let (endpoint, requests, _server) = spawn_mock_api(10, None);
+    let paths = configured_paths(&temp, &endpoint);
+    let queue = OfflineQueue::open(&paths.queue_file()).unwrap();
+    queue_chat(&paths, &queue);
+    account_state(&paths, "claude", r#"{"connected":true,"paused":true}"#);
+    let (config, credential) = (
+        load_config(&paths).unwrap(),
+        load_credential(&paths).unwrap(),
+    );
+    let transport = capture_transport(&config, &credential, "machine-token", None, &paths);
+
+    for row in queue.pending(10).unwrap() {
+        let error = transport.upload(&row, b"bytes".to_vec()).unwrap_err();
+        assert!(matches!(error, DaemonError::Held), "{error}");
+    }
+    assert!(sent(&requests.lock().unwrap()).is_empty());
+
+    let mut other = queue.pending(1).unwrap().remove(0);
+    other.source = "claude-code".to_owned();
+    let desktop = crate::desktop_lease(&paths).unwrap();
+    desktop.set_paused(&paths, true);
+    assert!(matches!(
+        transport.upload(&other, b"x".to_vec()),
+        Err(DaemonError::Held)
+    ));
+    desktop.set_paused(&paths, false);
+    transport.upload(&other, b"x".to_vec()).unwrap();
+    assert_eq!(sent(&requests.lock().unwrap()).len(), 1);
 }

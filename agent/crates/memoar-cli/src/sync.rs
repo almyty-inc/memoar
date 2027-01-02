@@ -1,11 +1,9 @@
-use chrono::Utc;
 use memoar_connectors::SOURCES;
 use memoar_daemon::{CapturePolicy, CaptureSummary, OfflineQueue, check_space, memory::MemorySync};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
 use crate::CommandOutput;
-use crate::api::ApiClient;
 use crate::args::SyncArgs;
 use crate::capture_policy::{Origin, disk_json, effective_policy, space_floor};
 use crate::capture_step::{backfill_value, capture_step};
@@ -15,10 +13,9 @@ use crate::delivery::Delivery;
 use crate::error::{AppError, map_queue_error};
 use crate::hold::refuse_if_paused;
 use crate::lock::acquire_sync_lock;
-use crate::machine::capture_transport;
 use crate::plan_report::plan;
 use crate::progress::ProgressMode;
-use crate::sync_archive::archived_workspaces;
+use crate::sync_archive::sweep_memory;
 use crate::watch::watch;
 
 pub(crate) fn sync(
@@ -253,7 +250,6 @@ pub(crate) fn sync_pending(sweep: &mut Sweep, captured: CaptureSummary) -> Resul
         report,
         ..
     } = delivery;
-    let api = ApiClient::new(&config.endpoint, Some(credential));
     // The instruction files the agents on this machine read, for the projects
     // this account already has sessions in, with the redaction the user asked
     // for. They are not transcripts and do not go through the queue: what
@@ -261,13 +257,10 @@ pub(crate) fn sync_pending(sweep: &mut Sweep, captured: CaptureSummary) -> Resul
     // built here so its "this file has not changed" cache survives a watch
     // cycle.
     let memory = match &mut sweep.memory {
-        Some(memory) => memory.run(
-            &capture_transport(config, credential, &token, expires_at.as_deref()),
-            &paths.home,
-            &archived_workspaces(&api, &paths.home),
-            &config.machine_id,
-            &Utc::now().to_rfc3339(),
-        ),
+        Some(memory) => {
+            let expires_at = expires_at.as_deref();
+            sweep_memory(memory, config, credential, paths, (&token, expires_at))?
+        }
         None => Default::default(),
     };
     let disk = check_space(

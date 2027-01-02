@@ -4,16 +4,18 @@ use chrono::{DateTime, Utc};
 use reqwest::blocking::Client;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::capabilities::IngestCapabilities;
 use crate::error::DaemonError;
+use crate::hold::HoldCheck;
 use crate::manifest::{IngestManifest, IngestReceipt, SyncTransport};
 use crate::patient::send_patiently;
 use crate::queue::QueuedArtifact;
 use crate::wire::UploadBody;
 
+mod gate;
 mod ingest;
 /// The machine token the transport is currently using, and when it dies.
 struct Credential {
@@ -55,7 +57,9 @@ pub struct HttpTransport {
     credential: Mutex<Credential>,
     mint: Option<TokenMinter>,
     /// How a wait for a rate limit is spent. A field so a test can skip it.
-    pause: fn(Duration),
+    pause: Arc<dyn Fn(Duration) + Send + Sync>,
+    /// The upload hold, asked right before every request goes out.
+    hold: Option<Box<HoldCheck>>,
 }
 
 /// The largest artifact the archive accepts, mirroring `MEMOAR_MAX_ARTIFACT_BYTES`
@@ -116,14 +120,21 @@ impl HttpTransport {
                 expires_at: expires_at.and_then(parse_expiry),
             }),
             mint,
-            pause: std::thread::sleep,
+            pause: Arc::new(std::thread::sleep),
+            hold: None,
         }
     }
 
     /// The same transport, recording rate-limit waits instead of sleeping.
     #[cfg(test)]
-    pub(crate) fn without_pauses(mut self) -> Self {
-        self.pause = |_| {};
+    pub(crate) fn without_pauses(self) -> Self {
+        self.with_wait(|_| {})
+    }
+
+    /// The same transport, spending each rate-limit wait in `wait`.
+    #[cfg(test)]
+    pub(crate) fn with_wait(mut self, wait: impl Fn(Duration) + Send + Sync + 'static) -> Self {
+        self.pause = Arc::new(wait);
         self
     }
     /// The token to start a request with, re-minted if the one held is within
@@ -154,32 +165,35 @@ impl HttpTransport {
         Ok(token)
     }
 
-    fn authorize(
-        &self,
-        request: reqwest::blocking::RequestBuilder,
-    ) -> Result<reqwest::blocking::RequestBuilder, DaemonError> {
-        Ok(request.bearer_auth(self.usable_token()?))
-    }
-
     /// Posts JSON to a path under the endpoint and refuses anything but success.
+    /// Only a pause of everything holds it.
     pub(crate) fn post_json<B: Serialize>(
         &self,
         path: &str,
         body: &B,
     ) -> Result<reqwest::blocking::Response, DaemonError> {
         let request = self
-            .authorize(self.client.post(format!("{}{path}", self.endpoint)))?
+            .client
+            .post(format!("{}{path}", self.endpoint))
             .json(body);
-        self.send(request)
+        self.send(request, &[])
     }
 
-    /// Sends, waits out a rate limit, and refuses anything but success.
+    /// Authorizes, sends, waits out a rate limit, and refuses anything but
+    /// success. Held when the hold blocks everything or any of `sources`.
+    ///
+    /// The hold is asked before the credential, so a held request mints
+    /// nothing, and again right before every send, after the credential and
+    /// after each rate-limit wait. A pause that comes while a token is minted
+    /// or while a `Retry-After` runs out is seen before the bytes go.
     fn send(
         &self,
         request: reqwest::blocking::RequestBuilder,
+        sources: &[&str],
     ) -> Result<reqwest::blocking::Response, DaemonError> {
-        let response =
-            send_patiently(request, self.pause).map_err(|error| transport_error(&error))?;
+        self.clear(sources)?;
+        let request = request.bearer_auth(self.usable_token()?);
+        let response = send_patiently(request, &*self.pause, &|| self.clear(sources))?;
         require_success(response)
     }
 }
@@ -196,9 +210,10 @@ fn parse_expiry(value: &str) -> Option<DateTime<Utc>> {
 impl SyncTransport for HttpTransport {
     fn missing(&self, machine_id: &str, hashes: &[String]) -> Result<HashSet<String>, DaemonError> {
         let request = self
-            .authorize(self.client.post(format!("{}/ingest/delta", self.endpoint)))?
+            .client
+            .post(format!("{}/ingest/delta", self.endpoint))
             .json(&serde_json::json!({ "machineId": machine_id, "hashes": hashes }));
-        let response = self.send(request)?;
+        let response = self.send(request, &[])?;
         #[derive(Deserialize)]
         struct Delta {
             missing: Vec<String>,
@@ -218,18 +233,24 @@ impl SyncTransport for HttpTransport {
     }
 
     fn upload_body(&self, artifact: &QueuedArtifact, body: UploadBody) -> Result<(), DaemonError> {
-        let request = self.artifact_request(artifact, body, &ingest::file_headers(artifact))?;
-        self.send(request).map(|_| ())
+        let request = self.artifact_request(artifact, body, &ingest::file_headers(artifact));
+        self.send(request, &[artifact.source.as_str()]).map(|_| ())
     }
 
     fn submit_manifest(&self, manifest: &IngestManifest) -> Result<IngestReceipt, DaemonError> {
+        self.submit_manifest_from(manifest, &[])
+    }
+
+    fn submit_manifest_from(
+        &self,
+        manifest: &IngestManifest,
+        sources: &[&str],
+    ) -> Result<IngestReceipt, DaemonError> {
         let request = self
-            .authorize(
-                self.client
-                    .post(format!("{}/ingest/manifests", self.endpoint)),
-            )?
+            .client
+            .post(format!("{}/ingest/manifests", self.endpoint))
             .json(manifest);
-        self.send(request)?
+        self.send(request, sources)?
             .json::<IngestReceipt>()
             .map_err(|error| DaemonError::Protocol(error.to_string()))
     }
@@ -241,7 +262,7 @@ impl SyncTransport for HttpTransport {
 /// the reason — connection reset, timed out, TLS — in its source chain. Seven
 /// large transcripts retried twenty times against an error message that never
 /// said why; the queue recorded the URL and nothing else.
-fn transport_error(error: &reqwest::Error) -> DaemonError {
+pub(crate) fn transport_error(error: &reqwest::Error) -> DaemonError {
     let mut message = error.to_string();
     let mut source: Option<&(dyn std::error::Error + 'static)> = std::error::Error::source(error);
     while let Some(cause) = source {

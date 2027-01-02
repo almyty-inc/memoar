@@ -37,8 +37,15 @@ pub(crate) fn declare<T: SyncTransport>(
             })
             .collect(),
     };
-    let receipt = match transport.submit_manifest(&manifest) {
+    let mut sources: Vec<&str> = claimed.iter().map(|a| a.source.as_str()).collect();
+    sources.sort_unstable();
+    sources.dedup();
+    let receipt = match transport.submit_manifest_from(&manifest, &sources) {
         Ok(receipt) => receipt,
+        // Held right before it went: the rows stay pending as they are. The
+        // bytes are in the archive by their hash, so the pass after the hold
+        // lifts finds them there and declares them then.
+        Err(DaemonError::Held) => return Ok(report),
         Err(error) => {
             let claimed: Vec<QueuedArtifact> = claimed.into_iter().cloned().collect();
             record_failure(queue, &claimed, &error)?;
@@ -75,13 +82,15 @@ pub(crate) fn declare<T: SyncTransport>(
 }
 
 /// Charges these artifacts an attempt for a failure that was theirs, and only
-/// records the reason for one that stopped the whole pass.
+/// records the reason for one that stopped the whole pass. A hold is neither.
 pub(crate) fn record_failure(
     queue: &OfflineQueue,
     artifacts: &[QueuedArtifact],
     error: &DaemonError,
 ) -> Result<(), DaemonError> {
-    if error.is_pass_wide() {
+    if matches!(error, DaemonError::Held) {
+        Ok(())
+    } else if error.is_pass_wide() {
         queue.mark_deferred(artifacts, &error.to_string())
     } else {
         queue.mark_retry_all(artifacts, &error.to_string())

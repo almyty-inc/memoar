@@ -166,8 +166,12 @@ fn upload_one<T: SyncTransport>(
         Err(error) => return Outcome::PassWide(error),
         _ => {}
     }
+    // The transport asks the hold again right before each send, a retry after
+    // a rate limit and the whole file after a refused append included. What
+    // it holds waits like a row held here.
     match send_artifact(transport, artifact, bytes, base, &plan.capabilities) {
         Ok(()) => Outcome::Uploaded(size),
+        Err(DaemonError::Held) => Outcome::Disabled,
         Err(error) if error.is_pass_wide() => Outcome::PassWide(error),
         Err(error) => Outcome::Failed(error),
     }

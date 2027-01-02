@@ -11,6 +11,9 @@
 use reqwest::blocking::{RequestBuilder, Response};
 use std::time::Duration;
 
+use crate::error::DaemonError;
+use crate::transport::transport_error;
+
 /// The longest a single wait may be, whatever `Retry-After` says.
 const LONGEST_WAIT: Duration = Duration::from_secs(120);
 
@@ -25,17 +28,24 @@ const DEFAULT_WAIT: Duration = Duration::from_secs(30);
 /// Sends `request`, and sends it again after each 429 or 503 the archive
 /// answers with, for as long as `PATIENCE` allows. Whatever else comes back,
 /// including a transport failure, is returned as it is.
+///
+/// `clear` is the upload hold. It is asked right before every send, the first
+/// and each one after a wait, because a pause can come while this waits out a
+/// `Retry-After`. A hold ends the request with [`DaemonError::Held`] and
+/// nothing goes out. The wait already spent is not held against anything.
 pub(crate) fn send_patiently(
     request: RequestBuilder,
-    sleep: impl Fn(Duration),
-) -> Result<Response, reqwest::Error> {
+    sleep: &dyn Fn(Duration),
+    clear: &dyn Fn() -> Result<(), DaemonError>,
+) -> Result<Response, DaemonError> {
     let mut request = request;
     let mut waited = Duration::ZERO;
     loop {
         // A body that cannot be cloned is a stream, and a stream cannot be
         // sent twice. The bodies here are bytes and JSON, which can.
         let again = request.try_clone();
-        let response = request.send()?;
+        clear()?;
+        let response = request.send().map_err(|error| transport_error(&error))?;
         let status = response.status().as_u16();
         let Some(next) = again.filter(|_| matches!(status, 429 | 503)) else {
             return Ok(response);

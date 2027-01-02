@@ -73,7 +73,9 @@ pub(crate) fn extends(bytes: &[u8], base: &AppendBase) -> bool {
 ///
 /// An append is tried when the archive takes one and the content extends
 /// `base`. The archive answers 409 `base_mismatch` when it does not hold the
-/// base as described, and then the whole file goes up once instead.
+/// base as described, and then the whole file goes up once instead. That is
+/// a request of its own, so the transport asks the upload hold again before
+/// it, and a hold that came meanwhile keeps the whole file back.
 pub(crate) fn send_artifact<T: SyncTransport + ?Sized>(
     transport: &T,
     artifact: &QueuedArtifact,

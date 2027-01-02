@@ -21,6 +21,11 @@ pub enum DaemonError {
     /// implicated.
     #[error("the archive could not be reached: {0}")]
     Unreachable(String),
+    /// The upload hold said no right before a request would have gone out, so
+    /// nothing was sent. It is nobody's failure: no attempt is charged and no
+    /// backoff follows, and the next request after the hold lifts goes as usual.
+    #[error("held back: uploads are paused or this source is held")]
+    Held,
     /// The archive answered, and the answer was not a success.
     #[error("HTTP {status}: {}", problem_detail(.body))]
     Http { status: u16, body: String },

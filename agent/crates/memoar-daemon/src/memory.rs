@@ -174,6 +174,9 @@ impl MemorySync {
                         report.recorded += 1;
                     }
                 }
+                // Held right before it went: not a failure, and nothing
+                // after it goes either. The next sweep reads it again.
+                Err(DaemonError::Held) => break,
                 // Left out of the cache, so the next sweep tries it again.
                 Err(_) => report.failed += 1,
             }

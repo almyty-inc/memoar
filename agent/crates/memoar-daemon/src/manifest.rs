@@ -41,6 +41,18 @@ pub trait SyncTransport {
     fn upload(&self, artifact: &QueuedArtifact, bytes: Vec<u8>) -> Result<(), DaemonError>;
     fn submit_manifest(&self, manifest: &IngestManifest) -> Result<IngestReceipt, DaemonError>;
 
+    /// Declares `manifest`, whose rows come from `sources`, the engine's own
+    /// source ids. A transport that holds uploads by source reads them right
+    /// before it sends. One that does not declares it as `submit_manifest`.
+    fn submit_manifest_from(
+        &self,
+        manifest: &IngestManifest,
+        sources: &[&str],
+    ) -> Result<IngestReceipt, DaemonError> {
+        let _ = sources;
+        self.submit_manifest(manifest)
+    }
+
     /// What the archive accepts beyond a whole uncompressed file. Asked once
     /// per sync run. A transport that cannot tell reports nothing extra.
     fn ingest_capabilities(&self) -> IngestCapabilities {

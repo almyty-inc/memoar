@@ -181,6 +181,8 @@ impl<T: SyncTransport + Sync> SyncEngine<T> {
             .collect();
         let missing = match self.transport.missing(machine_id, &hashes) {
             Ok(missing) => missing,
+            // Held at the wire: nothing was asked, nothing is charged.
+            Err(DaemonError::Held) => return Ok(SyncReport::default()),
             Err(error) => {
                 record_failure(queue, artifacts, &error)?;
                 return Err(error);

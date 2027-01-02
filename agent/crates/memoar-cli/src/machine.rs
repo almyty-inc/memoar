@@ -86,15 +86,20 @@ pub(crate) fn verify_machine(api: &ApiClient, machine_id: &str) -> Result<(), Ap
 /// 401 after accepting every byte. The transport now mints again whenever the
 /// token it holds is close to death, using the account credential — which,
 /// since `login` stores an API key, does not itself expire.
+/// The transport every upload of a sync goes through. It reads the upload
+/// hold of `paths` right before each request, a retry or a re-minted token
+/// included, so a pause in Desktop or of a chat account stops it at the wire.
 pub(crate) fn capture_transport(
     config: &Config,
     credential: &Credential,
     token: &str,
     expires_at: Option<&str>,
+    paths: &RuntimePaths,
 ) -> HttpTransport {
     let endpoint = config.endpoint.clone();
     let machine_id = config.machine_id.clone();
     let credential = credential.clone();
+    let profile = paths.clone();
     HttpTransport::with_minter(
         &config.endpoint,
         token,
@@ -104,6 +109,9 @@ pub(crate) fn capture_transport(
             issue_machine_token(&api, &machine_id).map_err(|error| minter_error(&error))
         })),
     )
+    .with_hold(move || {
+        crate::hold::upload_hold(&profile).map_err(|error| DaemonError::Transport(error.message))
+    })
 }
 
 /// A failed mint, in the daemon's terms.

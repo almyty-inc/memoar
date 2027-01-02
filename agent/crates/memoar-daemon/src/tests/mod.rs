@@ -4,6 +4,7 @@ mod compressed;
 mod fake;
 mod file_headers;
 mod hold;
+mod hold_wire;
 mod ingest;
 mod legacy;
 mod outage;
