@@ -25,6 +25,12 @@ export interface LocalRerankerModel {
   readonly license: string;
   readonly defaultDir: string;
   readonly spec: CrossEncoderSpec;
+  /**
+   * Default MEMOAR_RERANK_DEPTH, from the evaluation in docs/search.md. Ten
+   * keeps the first stage as it is without a reranker: fetching thirty per
+   * leg changed the fused top ten and cost keyword recall@5 (0.96 to 0.88).
+   */
+  readonly depth: number;
   readonly digests: ModelDigests;
 }
 
@@ -89,12 +95,15 @@ export const LOCAL_EMBEDDING_MODELS: Readonly<Record<string, LocalEmbeddingModel
 
 export const LOCAL_RERANKERS: Readonly<Record<string, LocalRerankerModel>> = {
   // Alibaba gte-multilingual-reranker-base, int8, Apache-2.0, 70+ languages.
+  // The strongest licensed candidate on the evaluation, at about 3.5 times
+  // the cost of mMiniLM per pair.
   "gte-multilingual": {
     id: "gte-multilingual",
     source: "onnx-community/gte-multilingual-reranker-base@ee64367e35a2db0da46bb6497e13a18f8bd585cb",
     license: "Apache-2.0",
     defaultDir: "/app/models/gte-multilingual-reranker",
     spec: { model: "model_quantized.onnx", maxTokens: 512 },
+    depth: 10,
     digests: {
       "model_quantized.onnx": "ccf51dba7f8aa9205753761cfaa68c55f741792501463a3bf25d7e5bcdac7c35",
       "tokenizer.json": "3ffb37461c391f096759f4a9bbbc329da0f36952f88bab061fcf84940c022e98",
@@ -109,6 +118,7 @@ export const LOCAL_RERANKERS: Readonly<Record<string, LocalRerankerModel>> = {
     license: "Apache-2.0",
     defaultDir: "/app/models/mmarco-minilm",
     spec: { model: process.arch === "arm64" ? "model_qint8_arm64.onnx" : "model_quint8_avx2.onnx", maxTokens: 512 },
+    depth: 10,
     digests: {
       "model_qint8_arm64.onnx": "1825907d6c1a9001ff78124780bbde20a614a8c3df3b63409cf3c72c6fe5c8b4",
       "model_quint8_avx2.onnx": "6c2513767fb63d008a4377bef7a7a3555433d9436342bb53e35a3a72ffc52d4b",

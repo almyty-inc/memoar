@@ -21,6 +21,8 @@ export interface RerankOutcome {
  */
 export interface Reranker {
   readonly name: string;
+  /** Leading first-stage results offered to the reranker. Defaults to RERANK_DEPTH. */
+  readonly depth?: number | undefined;
   rerank(query: string, candidates: readonly RerankCandidate[]): Promise<RerankOutcome>;
 }
 
@@ -41,6 +43,8 @@ export interface BudgetOptions {
    * pair cost.
    */
   readonly load?: () => Promise<unknown>;
+  /** See Reranker.depth. */
+  readonly depth?: number;
 }
 
 const DEFAULTS: BudgetOptions = { budgetMs: 300, chunk: 6, minPairs: 3 };
@@ -65,6 +69,10 @@ export class BudgetedReranker implements Reranker {
   constructor(readonly name: string, private readonly scorer: PairScorer, options: Partial<BudgetOptions> = {}) {
     this.options = { ...DEFAULTS, ...options };
     this.ready = !options.load;
+  }
+
+  get depth(): number | undefined {
+    return this.options.depth;
   }
 
   /** Starts loading the model, resolves when reranking can run. */

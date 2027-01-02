@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { SearchCandidate } from "../src/search/backends.js";
 import { BudgetedReranker } from "../src/search/rerank.js";
 import { registry } from "../src/metrics/metrics.registry.js";
-import { rerankCandidates, rerankOutcomeLabel } from "../src/search/rerank-stage.js";
+import { RERANK_DEPTH, rerankCandidates, rerankDepth, rerankOutcomeLabel } from "../src/search/rerank-stage.js";
 import { TEST_SESSION } from "./fixtures/archive.js";
 
 const candidate = (id: string, highlight: string): SearchCandidate => ({ session: { ...TEST_SESSION, id, title: id }, score: 1, highlight });
@@ -15,6 +15,20 @@ describe("reranking the leading results", () => {
     expect(order[0]).toBe("a");
     expect(order.indexOf("d")).toBeLessThan(3);
     expect([...order].sort()).toEqual(["a", "b", "c", "d", "e"]);
+  });
+
+  it("offers only the reranker's depth and keeps everything below it in place", async () => {
+    const seen: number[] = [];
+    // The encoder reverses the head. Fused with the first stage, the ends tie
+    // and keep their first-stage order, and the middle one drops behind them.
+    const reranker = new BudgetedReranker("fake", (_query, passages) => {
+      seen.push(passages.length);
+      return Promise.resolve(passages.map((_, index) => index));
+    }, { budgetMs: 10_000, depth: 3 });
+    expect(rerankDepth(reranker)).toBe(3);
+    expect(rerankDepth({ name: "plain", rerank: reranker.rerank.bind(reranker) })).toBe(RERANK_DEPTH);
+    expect((await rerankCandidates(reranker, "question", list)).map((item) => item.session.id)).toEqual(["a", "c", "b", "d", "e"]);
+    expect(seen).toEqual([3]);
   });
 
   it("leaves the order alone when the reranker could score nothing", async () => {

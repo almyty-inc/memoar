@@ -4,7 +4,7 @@ import { searchStageDuration } from "../metrics/metrics.registry.js";
 import { sessionSummary } from "../sessions.js";
 import type { NoteMatch } from "../store/interfaces.js";
 import { ARCHIVE_STORE, RERANKER, SEARCH_BACKEND, SEMANTIC_SEARCH_PROVIDER } from "../tokens.js";
-import { RERANK_DEPTH, rerankCandidates } from "./rerank-stage.js";
+import { rerankCandidates, rerankDepth } from "./rerank-stage.js";
 import type { Reranker } from "./rerank.js";
 import { augmentWithNotes, type NoteAugment, type NoteSearchStore } from "./note-hits.js";
 import { commitCandidates, withCommitHits, type CommitSearchStore } from "./commit-hits.js";
@@ -127,7 +127,7 @@ export class SearchService {
     // failure landing while an embedding call was still in flight was an
     // unhandled rejection, not a failed request.
     // With a reranker, both legs supply its depth, and the page is cut after it.
-    const depth = this.reranker ? Math.max(limit, RERANK_DEPTH) : limit;
+    const depth = this.reranker ? Math.max(limit, rerankDepth(this.reranker)) : limit;
     const [lexical, semantic] = await Promise.allSettled([
       timedStage("lexical", this.backend.lexical(context, query, filters, depth)),
       timedStage("semantic", this.semantic.search(context, query, filters, depth)),

@@ -95,7 +95,7 @@ CPU through ONNX Runtime:
   hundred thousand passages takes weeks. This model takes hours and is what
   memoar.dev runs.
 
-The image includes EmbeddingGemma, potion-multilingual and the mmarco-minilm reranker under
+The image includes EmbeddingGemma, potion-multilingual and the gte-multilingual and mmarco-minilm rerankers under
 /app/models. Build with `--build-arg MEMOAR_LOCAL_MODELS=0` to leave them out.
 To mount Granite or your own copies, place the files pinned in
 server/src/search/local-models.ts in a directory and set
@@ -103,11 +103,15 @@ server/src/search/local-models.ts in a directory and set
 before use. The ONNX Runtime telemetry upload is switched off in process.
 
 A cross-encoder reranker can reorder the best passages. Set
-`MEMOAR_RERANKER=mmarco-minilm` (or `gte-multilingual` from a mounted directory) and, if needed,
-`MEMOAR_RERANKER_DIR`. `MEMOAR_RERANK_BUDGET_MS` (default 300) caps each call.
-On one CPU the budget covers only a few passages, so the reranker scores as
-many of the leading results as fit and leaves the rest in their order. It is
-off by default.
+`MEMOAR_RERANKER=gte-multilingual` (or the smaller `mmarco-minilm`) and, if
+needed, `MEMOAR_RERANKER_DIR`. `MEMOAR_RERANK_BUDGET_MS` (default 300) caps
+each call, `MEMOAR_RERANK_DEPTH` (default 10) sets how many leading results it
+may reorder, `MEMOAR_RERANK_THREADS` (default 1) its ONNX Runtime threads and
+`MEMOAR_RERANK_MAX_TOKENS` (default 512) the length of each query and passage
+pair. When the budget runs out the reranker keeps what it scored and leaves
+the rest in their order. It is off by default. For gte-multilingual give the
+pod two or four CPUs, as many threads, 128 tokens and about 1 GB more memory.
+docs/search.md has the measurements.
 
 Use `MEMOAR_TEST_LOCAL_MODELS` for the optional real-model tests in
 server/test/local-models-real.test.ts, and server/test/eval/run-retrieval-eval.ts

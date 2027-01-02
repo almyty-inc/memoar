@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { Tokenizer } from "@huggingface/tokenizers";
 import { describe, expect, it } from "vitest";
 import { DeterministicEmbeddingProvider, embeddingProviderFromEnv } from "../src/search/embeddings.js";
-import { localEmbeddingProviderFromEnv, rerankerFromEnv } from "../src/search/local-providers.js";
+import { localEmbeddingProviderFromEnv, rerankerFromEnv, rerankSettingsFromEnv } from "../src/search/local-providers.js";
 import { LOCAL_EMBEDDING_MODELS, LOCAL_RERANKERS } from "../src/search/local-models.js";
 import { ModelChecksumError, readVerified, verifyStreamed } from "../src/search/model-files.js";
 import { embedPassages, embedQuery, fitDimensions, LocalOnnxEmbeddingProvider } from "../src/search/onnx-embedding-provider.js";
@@ -50,6 +50,21 @@ describe("local provider selection", () => {
     expect(rerankerFromEnv({ MEMOAR_RERANKER: "disabled" })).toBeNull();
     expect(() => rerankerFromEnv({ MEMOAR_RERANKER: "cursed" })).toThrow(/Unknown MEMOAR_RERANKER/);
     expect(() => rerankerFromEnv({ MEMOAR_RERANKER: "gte-multilingual", MEMOAR_RERANKER_DIR: "./missing-model" })).toThrow(/ENOENT/);
+    expect(() => rerankerFromEnv({ MEMOAR_RERANKER: "gte-multilingual", MEMOAR_RERANK_DEPTH: "0" })).toThrow(/MEMOAR_RERANK_DEPTH must be a positive integer/);
+  });
+
+  it("tunes depth, threads and pair length from the environment, with the model's defaults", () => {
+    const gte = LOCAL_RERANKERS["gte-multilingual"]!;
+    expect(rerankSettingsFromEnv({}, gte)).toEqual({ budgetMs: 300, depth: 10, threads: 1, maxTokens: 512 });
+    expect(rerankSettingsFromEnv({ MEMOAR_RERANK_DEPTH: "30" }, LOCAL_RERANKERS["mmarco-minilm"]!)).toMatchObject({ depth: 30 });
+    expect(rerankSettingsFromEnv({
+      MEMOAR_RERANK_BUDGET_MS: "650", MEMOAR_RERANK_DEPTH: "15", MEMOAR_RERANK_THREADS: "4", MEMOAR_RERANK_MAX_TOKENS: "128",
+    }, gte)).toEqual({ budgetMs: 650, depth: 15, threads: 4, maxTokens: 128 });
+    // A pair longer than the model was trained on is never requested.
+    expect(rerankSettingsFromEnv({ MEMOAR_RERANK_MAX_TOKENS: "4096" }, gte).maxTokens).toBe(512);
+    for (const [name, value] of [["MEMOAR_RERANK_THREADS", "1.5"], ["MEMOAR_RERANK_MAX_TOKENS", "-1"], ["MEMOAR_RERANK_BUDGET_MS", "soon"]] as const) {
+      expect(() => rerankSettingsFromEnv({ [name]: value }, gte)).toThrow(new RegExp(`${name} must be a positive`));
+    }
   });
 
   it("pins every file a model loads", () => {

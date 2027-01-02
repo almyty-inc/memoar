@@ -38,14 +38,16 @@ download at runtime, in every language and script.
    found ranks above one only a single leg found. Up to 0.7.0 the top five
    lexical hits of a multi-word query were kept ahead of the fusion, which
    cost ranking quality on keyword queries and questions alike (see below).
-5. **Reranking, optional.** With `MEMOAR_RERANKER=mmarco-minilm`, a
-   multilingual cross encoder (mMARCO mMiniLMv2, Bonifacio et al. 2021, after
-   Nogueira and Cho 2019) reads the query with each of the top 30 results'
-   best passage. Its order is fused with the first-stage order by reciprocal
-   rank. `MEMOAR_RERANK_BUDGET_MS` caps the call: it scores as many leading
-   results as the budget affords and leaves the rest in place. Off by default,
-   and best left off on a small CPU: with a 300 ms budget on one core it
-   scored 6 of 30 candidates and lowered recall@5 (see below).
+5. **Reranking, optional.** With `MEMOAR_RERANKER=gte-multilingual` (or the
+   weaker `mmarco-minilm`), a multilingual cross encoder (after Nogueira and
+   Cho 2019) reads the query with each of the top 10 results' best passage.
+   Its order is fused with the first-stage order by reciprocal rank.
+   `MEMOAR_RERANK_BUDGET_MS` caps the call: it scores as many leading results
+   as the budget affords and leaves the rest in place.
+   `MEMOAR_RERANK_DEPTH` (default 10), `MEMOAR_RERANK_THREADS` (default 1)
+   and `MEMOAR_RERANK_MAX_TOKENS` (default 512) tune it. Off by default, and
+   it needs two or more cores to score ten results in well under a second
+   (see "Choosing the reranker" below).
    `memoar_search_rerank_total` counts calls by outcome (full, partial,
    budget, busy, error) and `memoar_search_stage_duration_seconds` times each
    stage.
@@ -164,6 +166,67 @@ take 78, 147 and 171 ms at p50. What each change did:
 - Fewer bonus points for sessions with many matching passages, or weaker
   length normalization, did not help.
 
+### Choosing the reranker
+
+gte-multilingual on the top 10, fused by rank, is the only variant that
+clearly improved questions without losing keyword queries. It needs two or
+more cores. On the same replica and 47 queries, with the first stage of the
+current ranking, each model scored every candidate offline, one thread, pairs
+capped at 128 tokens. The cost per pair was measured on an Apple M2 Pro core
+while the machine ran other work, so read it as relative.
+
+| Variant | All R@5 / MRR / nDCG@10 | Keywords R@5 / MRR | Questions R@5 / MRR | ms per pair |
+| --- | --- | --- | --- | --- |
+| no reranker | 0.74 / 0.59 / 0.64 | 0.96 / 0.72 | 0.50 / 0.45 | |
+| mmarco-minilm, top 10 | 0.77 / 0.60 / 0.64 | 0.96 / 0.76 | 0.55 / 0.41 | 33 |
+| gte-multilingual, top 10 | 0.77 / 0.65 / 0.68 | 0.96 / 0.77 | 0.55 / 0.52 | 116 |
+| gte-multilingual, top 10, its order alone | 0.74 / 0.60 / 0.64 | 0.92 / 0.69 | 0.55 / 0.49 | 116 |
+| bge-reranker-v2-m3, top 10 | 0.77 / 0.59 / 0.63 | 0.96 / 0.70 | 0.55 / 0.47 | 300 |
+| jina-reranker-v2-base-multilingual, top 10 | 0.77 / 0.58 / 0.63 | 0.96 / 0.73 | 0.55 / 0.41 | 101 |
+| hs-rerank-1, top 10 | 0.77 / 0.60 / 0.65 | 0.96 / 0.72 | 0.55 / 0.47 | 47 |
+| 30 per leg, no reranker | 0.70 / 0.57 / 0.62 | 0.88 / 0.68 | 0.50 / 0.45 | |
+| 30 per leg, mmarco-minilm, all 30 | 0.81 / 0.59 / 0.65 | 0.96 / 0.71 | 0.64 / 0.46 | 33 |
+| 30 per leg, gte-multilingual, all 30 | 0.77 / 0.66 / 0.70 | 0.92 / 0.77 | 0.59 / 0.53 | 116 |
+
+The server code with its budget, end to end on the same queries, pairs
+capped at 128 tokens, on the same busy machine (load average 50 to 120 on 10
+cores):
+
+| Setting | All R@5 / MRR / nDCG@10 | Keywords R@5 / MRR | Questions R@5 / MRR | Scored, p50 | Rerank p50 / p95 |
+| --- | --- | --- | --- | --- | --- |
+| no reranker | 0.74 / 0.59 / 0.63 | 0.96 / 0.71 | 0.50 / 0.45 | | |
+| mmarco-minilm, 1 thread, 400 ms | 0.77 / 0.59 / 0.64 | 0.96 / 0.76 | 0.55 / 0.41 | 10 | 316 / 424 ms |
+| gte-multilingual, 1 thread, 800 ms | 0.74 / 0.64 / 0.67 | 0.96 / 0.79 | 0.50 / 0.48 | 5 | 720 / 1,083 ms |
+| gte-multilingual, 2 threads, 900 ms | 0.77 / 0.65 / 0.68 | 0.96 / 0.77 | 0.55 / 0.52 | 10 | 664 / 923 ms |
+| gte-multilingual, 4 threads, 600 ms | 0.74 / 0.64 / 0.67 | 0.96 / 0.79 | 0.50 / 0.48 | 6 | 525 / 1,093 ms |
+
+The four-thread run met a load average above 85 and got no more done than
+two threads. Its per-pair cost offline was 39 ms, which fits all ten in about
+400 ms on free cores.
+
+gte-multilingual moved 9 queries up and 3 down, mmarco-minilm 7 up and 6
+down. The questions it cannot help have no known session in the top 10 at all
+(Arabic, Spanish, French, Italian, Polish and Russian here). That is a recall
+problem of the first stage.
+
+- **Depth.** The old default fetched 30 results per leg for the reranker. The
+  deeper lists alone changed the fused top 10 and cost keyword recall@5 0.96
+  to 0.88, which is most of the loss measured in 0.7.0. At depth 10 the first
+  stage is the same as without a reranker.
+- **Pair length.** Titles plus best-passage excerpts are 101 tokens at the
+  median and 183 at most. 128 tokens saves about 10 to 25 percent, because
+  batches pad to their longest pair, and left quality within one query.
+- **Threads.** gte-multilingual per pair: 116 ms on one thread, 63 ms on two,
+  39 ms on four. mmarco-minilm: 33, 21 and 16 ms. CPU time per pair grows
+  with threads (gte 108, 118, 137 ms), so a thread only pays with a free core.
+- **Quantization.** All candidates are already int8 ONNX graphs.
+- **Memory.** Loading adds about 1 GB of resident memory for gte-multilingual
+  and 0.55 GB for mmarco-minilm, more than the files (341 and 118 MB): ONNX
+  Runtime keeps the 250,000-token embedding table as 32-bit floats.
+- **Licences.** gte-multilingual, bge-reranker-v2-m3 and mmarco-minilm are
+  Apache-2.0, hs-rerank-1 is MIT. jina-reranker-v2-base-multilingual is
+  CC-BY-NC-4.0, which rules out commercial use, so it is not offered.
+
 ## References
 
 - S. Robertson and H. Zaragoza, "The Probabilistic Relevance Framework: BM25
@@ -174,4 +237,7 @@ take 78, 147 and 171 ms at p50. What each change did:
 - L. Bonifacio et al., "mMARCO: A Multilingual Version of the MS MARCO Passage
   Ranking Dataset", arXiv:2108.13897, 2021. Model:
   cross-encoder/mmarco-mMiniLMv2-L12-H384-v1.
+- X. Zhang et al., "mGTE: Generalized Long-Context Text Representation and
+  Reranking Models for Multilingual Text Retrieval", arXiv:2407.19669, 2024.
+  Model: Alibaba-NLP/gte-multilingual-reranker-base.
 - MinishLab, potion-multilingual-128M, a Model2Vec static embedding model.

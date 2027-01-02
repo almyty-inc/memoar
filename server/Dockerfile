@@ -13,9 +13,9 @@ ADD --chmod=0444 --checksum=sha256:e67e803f624fb4d67dea1c730d06e1067e1b14d830e2c
 FROM potion-${MEMOAR_POTION} AS model
 
 # Multilingual embedder and reranker, selected at runtime with
-# MEMOAR_EMBEDDINGS_PROVIDER=embeddinggemma and MEMOAR_RERANKER=mmarco-minilm.
-# Digests match server/src/search/local-models.ts. MEMOAR_LOCAL_MODELS=0 builds
-# an image without them (about 360 MB smaller). The ARG is declared at the
+# MEMOAR_EMBEDDINGS_PROVIDER=embeddinggemma and MEMOAR_RERANKER=mmarco-minilm
+# or gte-multilingual. Digests match server/src/search/local-models.ts.
+# MEMOAR_LOCAL_MODELS=0 builds an image without them (about 700 MB smaller). The ARG is declared at the
 # top because FROM lines only see global build arguments.
 FROM scratch AS local-models-0
 COPY server/LOCAL-MODELS-NOTICE /models/NOTICE
@@ -45,6 +45,13 @@ ADD --chmod=0444 --checksum=sha256:e7fbfbfa6347b4e414c1cee50d142e2c2f9a895dad68b
 # The reranker repository publishes one int8 graph per CPU family.
 ADD --chmod=0444 --checksum=sha256:6c2513767fb63d008a4377bef7a7a3555433d9436342bb53e35a3a72ffc52d4b ${MMARCO}/onnx/model_quint8_avx2.onnx /models/mmarco-minilm/model_quint8_avx2.onnx
 ADD --chmod=0444 --checksum=sha256:1825907d6c1a9001ff78124780bbde20a614a8c3df3b63409cf3c72c6fe5c8b4 ${MMARCO}/onnx/model_qint8_arm64.onnx /models/mmarco-minilm/model_qint8_arm64.onnx
+# Stronger multilingual reranker for pods with two or more CPUs,
+# MEMOAR_RERANKER=gte-multilingual. Apache-2.0, int8, 341 MB.
+COPY server/LOCAL-MODELS-NOTICE /models/gte-multilingual-reranker/NOTICE
+ARG GTE_RERANK=https://huggingface.co/onnx-community/gte-multilingual-reranker-base/resolve/ee64367e35a2db0da46bb6497e13a18f8bd585cb
+ADD --chmod=0444 --checksum=sha256:ccf51dba7f8aa9205753761cfaa68c55f741792501463a3bf25d7e5bcdac7c35 ${GTE_RERANK}/onnx/model_quantized.onnx /models/gte-multilingual-reranker/model_quantized.onnx
+ADD --chmod=0444 --checksum=sha256:3ffb37461c391f096759f4a9bbbc329da0f36952f88bab061fcf84940c022e98 ${GTE_RERANK}/tokenizer.json /models/gte-multilingual-reranker/tokenizer.json
+ADD --chmod=0444 --checksum=sha256:6f00514620aff01ba8b7291b2394e98daca5be264cb743805232d9ae27494b2a ${GTE_RERANK}/tokenizer_config.json /models/gte-multilingual-reranker/tokenizer_config.json
 
 # Keep the graph for the platform being built. The other one is downloaded
 # and verified, but it never reaches the image.

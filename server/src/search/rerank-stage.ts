@@ -16,23 +16,29 @@ function recordRerank(outcome: RerankOutcome, candidates: number, seconds: numbe
   searchStageDuration.observe({ stage: "rerank" }, seconds);
 }
 
-/** First-stage results a cross encoder may reorder. The budget decides how many it actually scores. */
+/** First-stage results a cross encoder may reorder unless it names its own depth. The budget decides how many it actually scores. */
 export const RERANK_DEPTH = 30;
 /** The rank constant of reciprocal rank fusion (Cormack, Clarke and Büttcher, SIGIR 2009). */
 const RRF_K = 60;
+
+/** How many first-stage results a search should fetch for this reranker. */
+export function rerankDepth(reranker: Reranker): number {
+  return reranker.depth ?? RERANK_DEPTH;
+}
 
 /**
  * Reorders the leading results with a cross encoder, which reads the query
  * and each result's best passage together.
  *
  * The cross encoder's order is fused with the first stage's by reciprocal
- * rank rather than replacing it: on the evaluation a pure cross-encoder order
- * helped questions and hurt exact keyword queries, whose first-stage rank is
- * already right. Results the budget left unscored keep their place after the
- * scored ones, and a reranker that scored nothing leaves the list unchanged.
+ * rank rather than replacing it: on the evaluation in docs/search.md a pure
+ * cross-encoder order helped questions and hurt exact keyword queries, whose
+ * first-stage rank is already right, with mMiniLM and gte alike. Results the
+ * budget left unscored keep their place after the scored ones, and a reranker
+ * that scored nothing leaves the list unchanged.
  */
 export async function rerankCandidates(reranker: Reranker, query: string, candidates: readonly SearchCandidate[]): Promise<SearchCandidate[]> {
-  const head = candidates.slice(0, RERANK_DEPTH);
+  const head = candidates.slice(0, rerankDepth(reranker));
   const started = performance.now();
   const outcome = await reranker.rerank(query, head.map((candidate) => ({
     id: candidate.session.id,

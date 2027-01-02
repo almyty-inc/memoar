@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { embeddingProviderFromEnv } from "../src/search/embeddings.js";
@@ -6,7 +7,7 @@ import { embedQuery } from "../src/search/onnx-embedding-provider.js";
 
 // Runs only with real model directories: MEMOAR_TEST_LOCAL_MODELS holds
 // embeddinggemma/ and mmarco-minilm/ as the image lays them out, plus
-// potion-multilingual/.
+// potion-multilingual/ and, for its test, gte-multilingual-reranker/.
 const root = process.env.MEMOAR_TEST_LOCAL_MODELS;
 const dot = (a: readonly number[], b: readonly number[]) => a.reduce((sum, value, i) => sum + value * b[i]!, 0);
 
@@ -52,4 +53,23 @@ it.runIf(root)("reranks with the real cross encoder inside its budget", async ()
   expect(outcome.order[0]).toBe("nginx");
   expect(outcome.scored).toBe(3);
   expect(reranker.pairCostMs).toBeGreaterThan(0);
+}, 120_000);
+
+it.runIf(root && existsSync(join(root, "gte-multilingual-reranker")))("reranks with gte-multilingual on two threads and short pairs", async () => {
+  const reranker = rerankerFromEnv({
+    MEMOAR_RERANKER: "gte-multilingual",
+    MEMOAR_RERANKER_DIR: join(root!, "gte-multilingual-reranker"),
+    MEMOAR_RERANK_BUDGET_MS: "5000",
+    MEMOAR_RERANK_THREADS: "2",
+    MEMOAR_RERANK_MAX_TOKENS: "128",
+  })!;
+  expect(reranker.depth).toBe(10);
+  await warmReranker(reranker);
+  const outcome = await reranker.rerank("Warum startet der Worker-Pod wegen Speichermangel neu?", [
+    { id: "bread", text: "Sourdough needs twelve hours of proofing." },
+    { id: "oom", text: "The worker pod was OOMKilled with exit code 137, so we set --max-old-space-size=1536." },
+    { id: "jwt", text: "JsonWebTokenError: jwt not active, allow 30 seconds of clock tolerance." },
+  ]);
+  expect(outcome.order[0]).toBe("oom");
+  expect(outcome.scored).toBe(3);
 }, 120_000);

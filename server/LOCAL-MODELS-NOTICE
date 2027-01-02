@@ -13,6 +13,12 @@ mmarco-minilm
   Licensed under the Apache License, Version 2.0,
   http://www.apache.org/licenses/LICENSE-2.0
 
+gte-multilingual-reranker
+  onnx-community/gte-multilingual-reranker-base, revision ee64367e35a2db0da46bb6497e13a18f8bd585cb,
+  converted from Alibaba-NLP/gte-multilingual-reranker-base.
+  Licensed under the Apache License, Version 2.0,
+  http://www.apache.org/licenses/LICENSE-2.0
+
 The model files are unmodified copies of the files at those revisions. Memoar
 runs them in process with ONNX Runtime. No text is sent to the model authors
 or any other third party.
