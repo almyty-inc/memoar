@@ -83,6 +83,7 @@ impl Sweep<'_> {
             credential,
             &token,
             expires_at.as_deref(),
+            paths,
         ))
         .with_source_filter(move || {
             upload_hold(&profile).map_err(|e| memoar_daemon::DaemonError::Transport(e.message))

@@ -6,7 +6,6 @@ use std::time::Duration;
 
 use super::HttpTransport;
 use crate::capabilities::IngestCapabilities;
-use crate::error::DaemonError;
 use crate::header_path::encode_source_path;
 use crate::queue::QueuedArtifact;
 use crate::wire::UploadBody;
@@ -33,7 +32,8 @@ pub(crate) fn file_headers(artifact: &QueuedArtifact) -> Vec<(&'static str, Stri
     headers
 }
 impl HttpTransport {
-    /// The authorized `PUT /ingest/artifacts/{sha256}` for `body`.
+    /// The `PUT /ingest/artifacts/{sha256}` for `body`, before its credential:
+    /// `send` asks the hold, then authorizes.
     ///
     /// `extra` adds headers a kind of source needs beyond the ones every
     /// artifact carries, such as a file's name and media type.
@@ -42,14 +42,15 @@ impl HttpTransport {
         artifact: &QueuedArtifact,
         body: UploadBody,
         extra: &[(&str, String)],
-    ) -> Result<RequestBuilder, DaemonError> {
+    ) -> RequestBuilder {
         let mut url = format!("{}/ingest/artifacts/{}", self.endpoint, artifact.sha256);
         if let Some(base) = &body.base {
             // A hex digest and a number, so nothing needs escaping.
             url.push_str(&format!("?base={}&offset={}", base.sha256, base.offset));
         }
         let mut request = self
-            .authorize(self.client.put(url))?
+            .client
+            .put(url)
             .header(
                 "x-memoar-source",
                 memoar_connectors::wire_source(&artifact.source),
@@ -65,7 +66,7 @@ impl HttpTransport {
         for (name, value) in extra {
             request = request.header(*name, value);
         }
-        Ok(request.body(body.bytes))
+        request.body(body.bytes)
     }
 
     /// What the archive's `GET /capabilities` says about ingest. The route is

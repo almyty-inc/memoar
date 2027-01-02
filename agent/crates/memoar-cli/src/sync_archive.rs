@@ -1,10 +1,45 @@
 //! What a sync asks of the archive besides the uploads themselves.
 
+use chrono::Utc;
+use memoar_daemon::memory::{MemoryReport, MemorySync};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use crate::api::ApiClient;
+use crate::config::{Config, RuntimePaths};
+use crate::credential::Credential;
 use crate::error::AppError;
+use crate::hold::upload_hold;
+use crate::machine::capture_transport;
+
+/// The instruction-file step of a sync: which projects the archive knows,
+/// then each changed file in them.
+///
+/// It is held like every upload. A pause in Desktop that came while the
+/// queue was sent stops it before the session list is asked for, and the
+/// transport asks the hold again before each file, so a pause that comes in
+/// the middle stops the rest. `token` is the machine token and its expiry.
+pub(crate) fn sweep_memory(
+    memory: &mut MemorySync,
+    config: &Config,
+    credential: &Credential,
+    paths: &RuntimePaths,
+    token: (&str, Option<&str>),
+) -> Result<MemoryReport, AppError> {
+    if upload_hold(paths)?.all {
+        return Ok(MemoryReport::default());
+    }
+    let api = ApiClient::new(&config.endpoint, Some(credential));
+    let workspaces = archived_workspaces(&api, &paths.home);
+    let transport = capture_transport(config, credential, token.0, token.1, paths);
+    Ok(memory.run(
+        &transport,
+        &paths.home,
+        &workspaces,
+        &config.machine_id,
+        &Utc::now().to_rfc3339(),
+    ))
+}
 
 /// The project roots this account has archived sessions in, kept inside the
 /// home this machine captures from.
