@@ -1,16 +1,18 @@
 # Using Memoar
 
-What each screen is for, once there is something in the archive.
+[Create a hosted archive](https://app.memoar.dev/signup) or
+[run your own](getting-started.md). Follow the [installation guide](install.md)
+to connect your first computer.
 
 ## The ideas
 
-**Session** — one conversation with one coding agent, parsed into a shape that
+**Session** — a conversation from a coding agent or chat account, parsed into a shape that
 is the same whichever tool wrote it: turns, and within them blocks (text,
 thinking, tool call, tool result, diff, artifact). Branches are kept, so a
 conversation that forked still reads as one.
 
-**Raw artifact** — the bytes the tool wrote, stored unchanged and addressed by
-their hash. Everything else is derived from it. This is why a parser fix can be
+**Raw artifact** — the bytes Memoar received after any local masking, stored
+under their hash. Everything else is derived from it. This is why a parser fix can be
 replayed over sessions captured months ago.
 
 **Machine** — one computer with an agent signed in. Sessions carry the machine
@@ -193,12 +195,14 @@ as `disk`, and the policy in force as `capturePolicy`. The desktop application
 shows both. [install.md](install.md#a-machine-with-a-large-session-store) has
 the settings and the exit code.
 
-### Sharing is gated on a review
+### Sharing a session
 
-A session cannot leave the archive until a redaction review is complete. The
-review shows every finding and the exact text that will be visible, side by
-side, and you approve or reject each one. Sharing changes visibility;
-conversion changes representation; neither changes the captured session.
+Sessions start private. Before creating a share link, review the preview,
+mask sensitive text and complete the review. [Sharing and conversion](sharing-and-convert.md)
+explains what a recipient can read and what happens when you revoke a link.
+
+If you enable automatic team sharing for a machine, new eligible sessions
+from that machine can become visible to your team without individual review.
 
 ### Converting to another agent
 
@@ -224,10 +228,8 @@ archive, in that order — retrieval discipline is built into the tool surface, 
 an agent works from citations rather than pulling whole sessions. Setup commands
 are in **Settings → API keys & MCP**; the details are in [mcp.md](mcp.md).
 
-## What is missing
+## Account recovery
 
-Stated plainly, because finding out later is worse:
-
-- **No password reset.** Forget your password and there is no way back into that
-  account.
-- **No hosted service.** You run the archive yourself.
+Change a known password in Settings. If you forget it, contact your archive
+operator. There is no self-service email reset. Operators can follow the
+[password reset guide](password-reset.md).

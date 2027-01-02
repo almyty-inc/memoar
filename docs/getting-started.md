@@ -1,26 +1,20 @@
 # Getting started
 
-From nothing to a searchable archive of the coding sessions already sitting on
-your machine.
+[Create a hosted archive](https://app.memoar.dev/signup) and follow the
+[installation guide](install.md) to connect a computer. To run your own
+archive, follow the steps below.
 
-Memoar does not ask your agents to do anything differently. Claude Code, Codex,
-Cursor and the rest already write every session to disk; the capture agent finds
-those files, uploads them, and the archive parses them into one shape you can
-search across all of them.
+Memoar looks for [supported session formats](sources.md) on your computer.
+Choose what to sync before uploading. You can also connect
+[chat accounts](account-sync.md) or import an export.
 
-## What you need
+## 1. Run the archive locally
 
-- **An archive** — the service, either running on your own machine or deployed
-  somewhere you can reach.
-- **The capture agent** — a small program on each computer whose sessions you
-  want archived. One machine, one agent.
-
-## 1. Run the archive
-
-There is no hosted Memoar to sign up for. You run it.
+For a local development stack, install Git, Node.js, npm, Make and Docker
+with Compose. Run these commands from a new checkout.
 
 ```sh
-git clone git@github.com:almyty-inc/memoar.git
+git clone https://github.com/almyty-inc/memoar.git
 cd memoar
 cp .env.example .env
 npm install
@@ -137,6 +131,11 @@ sync from working.
 
 ## 5. Capture
 
+Review the sources, exclusions and [masking settings](#keeping-things-out-of-the-archive)
+before uploading. The first CLI sync defaults to sessions changed in the last
+30 days. Run `npx memoar sync --plan` to preview the selection. To include
+older sessions once, run `npx memoar sync --since all`.
+
 ```sh
 npx memoar sync              # walk every enabled source once
 npx memoar sync --watch      # and keep following them as they grow
@@ -145,10 +144,9 @@ npx memoar sync --watch      # and keep following them as they grow
 `--watch` re-reads files as your agents append to them, so a session you are in
 the middle of stays current in the archive.
 
-What happens to each file: it is hashed, snapshotted, and uploaded; the archive
-stores the **raw bytes** exactly as written, then parses them into a canonical
-session. The raw artifact is kept forever, so a parser improvement can be
-replayed over everything already captured without asking you to re-upload.
+Memoar hashes and uploads the capture after any local masking. The archive
+stores the uploaded bytes and parses them into searchable sessions. A parser
+fix can reprocess the stored capture without a new upload.
 
 Sessions appear on the timeline as they land.
 
