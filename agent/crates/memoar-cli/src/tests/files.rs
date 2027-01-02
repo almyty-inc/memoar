@@ -195,7 +195,12 @@ fn desktop_owns_scheduling_and_an_explicit_backfill_is_never_swallowed() {
     assert_eq!(health()["state"], "not_running");
     assert!(health()["hint"].as_str().unwrap().contains("Resume"));
     desktop.set_paused(&paths, false);
-    assert_eq!(health()["state"], "running");
+    // The released pause lock can outlive its drop briefly, as below.
+    let resumed = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while health()["state"] != "running" {
+        assert!(std::time::Instant::now() < resumed, "not resumed");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
     let running = acquire_sync_lock(&paths).unwrap();
     assert_eq!(crate::lock::capture_owner(&paths), Some("desktop"));
     let report = sync(&one_shot(), true, &paths).unwrap();
