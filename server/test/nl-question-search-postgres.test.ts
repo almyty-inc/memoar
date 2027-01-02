@@ -4,6 +4,7 @@ import type { ArchivedSession } from "../src/archive-store.js";
 import { ENTITIES } from "../src/entities.js";
 import { PostgresArchiveStore } from "../src/postgres-archive-store.js";
 import { DisabledSemanticSearchProvider, PostgresFtsBackend, SearchService } from "../src/search.js";
+import { forgetFullTextIndexUsable, fullTextIndexUsable } from "../src/search/passage-rounds.js";
 import { termStatisticsStale } from "../src/search/passages/term-stats.js";
 import { refreshStaleTermStatistics } from "../src/search/passages/term-stats-refresh.js";
 import { TEST_CONTEXT, TEST_SESSION } from "./fixtures/archive.js";
@@ -103,4 +104,28 @@ suite("natural-language questions in any language", () => {
     expect(result.candidates[0]?.session.id).toBe(ids.get("rls"));
     expect(result.candidates[0]?.precise).toBe(true);
   }, 60_000);
+
+  it("ranks the same whether the full-text index serves the app role or every passage is read once", async () => {
+    const queries = [...NL_QUESTIONS.map((question) => question.question), "ts_match_vq leakproof"];
+    const ranking = async (): Promise<string[]> => {
+      const lists: string[] = [];
+      for (const query of queries) {
+        const result = await search.execute(TEST_CONTEXT, query, "lexical", {}, 5);
+        lists.push(result.candidates.map((candidate) => `${candidate.session.id}${candidate.precise ? "!" : ""}`).join(" "));
+      }
+      return lists;
+    };
+    const usable = () => app!.transaction((manager) => fullTextIndexUsable(manager));
+    expect(await usable(), "the test migration role is not a superuser, so the index stays unusable").toBe(false);
+    const scanned = await ranking();
+    await owner!.query("ALTER FUNCTION ts_match_vq(tsvector, tsquery) LEAKPROOF COST 1000");
+    forgetFullTextIndexUsable();
+    try {
+      expect(await usable()).toBe(true);
+      expect(await ranking()).toEqual(scanned);
+    } finally {
+      await owner!.query("ALTER FUNCTION ts_match_vq(tsvector, tsquery) NOT LEAKPROOF COST 1");
+      forgetFullTextIndexUsable();
+    }
+  }, 120_000);
 });
