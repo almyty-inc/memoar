@@ -13,12 +13,27 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 use uuid::Uuid;
 
-use crate::enqueue::{modified_at, must_snapshot};
+use crate::enqueue::modified_at;
 use crate::error::DaemonError;
 use crate::queue::OfflineQueue;
 
 /// A temporary file older than this was left by a capture that died.
 const STALE_TEMPORARY: Duration = Duration::from_secs(60 * 60);
+
+/// Stores the tools rewrite in place while they run: SQLite databases and
+/// their journals. Reading one back at upload would find different bytes
+/// almost every time, so the bytes hashed at capture are kept.
+pub(crate) fn must_snapshot(path: &Path) -> bool {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    [
+        ".db", ".sqlite", ".sqlite3", ".vscdb", "-wal", "-shm", "-journal",
+    ]
+    .iter()
+    .any(|suffix| name.ends_with(suffix))
+}
 
 #[derive(Debug, Clone, Copy, Default, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

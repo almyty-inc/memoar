@@ -40,7 +40,7 @@ impl OfflineQueue {
             .query_row(
                 "SELECT max(synced_at) FROM artifacts
                  WHERE source_path = ?1 AND status = 'synced' AND synced_at IS NOT NULL",
-                [path.to_string_lossy()],
+                [crate::source_key::source_key(path)],
                 |row| row.get(0),
             )
             .optional()?
