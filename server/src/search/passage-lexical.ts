@@ -1,9 +1,10 @@
 import type { EntityManager } from "typeorm";
 import { corpusTerms } from "./passages/term-stats.js";
-import { atLeastQuery, BM25_B, BM25_K1, firstMinimumMatch, maximumScore, retrievalTerms, type CorpusTerms } from "./passages/term-weights.js";
+import { atLeastQuery, BM25_B, BM25_K1, firstMinimumMatch, maximumScore, retrievalTerms, type CorpusTerms, type WeightedTerm } from "./passages/term-weights.js";
 import { correctableTerms, lexemeQuery, parseQuery, type ParsedQuery } from "./passages/terms.js";
 import type { WeightedLexeme } from "./passages/excerpt.js";
 import { sessionConditions, type SearchFilters } from "./session-filters.js";
+import { fullTextIndexUsable, rankInOneScan, SPREAD_BONUS, TITLE_BONUS, type TermList } from "./passage-rounds.js";
 
 /** One session found through its passages, with the passage that matched best. */
 export interface PassageHit {
@@ -28,10 +29,6 @@ export interface PassageLexicalResult {
  * first ones are narrow: they ask for several rare terms together.
  */
 const SCANNED_PASSAGES = 10_000;
-/** How much each further matching passage of a session adds: a little, on a log scale. */
-const SPREAD_BONUS = 0.05;
-/** How much a title that resembles the query adds. */
-const TITLE_BONUS = 0.3;
 /** Similar archive words tried for each misspelled query word. */
 const CORRECTIONS_PER_WORD = 3;
 
@@ -132,6 +129,24 @@ function weightedLexemes(corpus: CorpusTerms): WeightedLexeme[] {
 const matchedCount = (found: ReadonlyMap<string, Row>): number => [...found.values()].filter((row) => row.matched).length;
 
 /**
+ * The rounds one after another, one statement each. Each narrow round is a
+ * quick lookup in the full-text index, so this is the fast way where Postgres
+ * can use the index, and a scan of the whole archive per round where it cannot.
+ */
+async function runRounds(manager: EntityManager, tenantId: string, query: string, retrieval: readonly WeightedTerm[], first: number, scoring: Scoring, filters: SearchFilters, limit: number, found: Map<string, Row>): Promise<boolean> {
+  let precise = false;
+  for (let minimum = first; minimum >= 1; minimum -= 1) {
+    const rows = await runRound(manager, tenantId, query, atLeastQuery(retrieval, minimum), scoring, filters, limit);
+    merge(found, rows);
+    if (minimum === retrieval.length && rows.some((row) => row.matched)) precise = true;
+    if (matchedCount(found) >= limit) break;
+  }
+  return precise;
+}
+
+const termList = (terms: readonly WeightedTerm[]): TermList => ({ queries: terms.map((term) => term.term.tsquery), weights: terms.map((term) => term.idf) });
+
+/**
  * Lexical search over passages, ranked by BM25.
  *
  * Passages are found by the query's rarest terms, in rounds from narrow to
@@ -139,8 +154,10 @@ const matchedCount = (found: ReadonlyMap<string, Row>): number => [...found.valu
  * full. Every round scores with all the query's terms, common ones included
  * at their small weight, so the rounds merge into one ranking. A question in
  * full sentences is searched by its rare words and a short keyword query by
- * all of its words. If nothing matches, the archive's words that look like
- * the query's longest words, for a misspelled query.
+ * all of its words. Where the full-text index serves the app role the rounds
+ * run one by one, and elsewhere in one reading of the passages, with the same
+ * ranking. If nothing matches, the archive's words that look like the query's
+ * longest words, for a misspelled query.
  */
 export async function passageLexical(manager: EntityManager, tenantId: string, query: string, filters: SearchFilters, limit: number): Promise<PassageLexicalResult> {
   const parsed = parseQuery(query);
@@ -154,15 +171,25 @@ export async function passageLexical(manager: EntityManager, tenantId: string, q
     maximum: maximumScore(corpus.terms),
   };
   const found = new Map<string, Row>();
+  const indexed = await fullTextIndexUsable(manager);
   let precise = false;
-  const retrieval = parsed.anyTerm ? [...corpus.terms] : retrievalTerms(corpus.terms);
-  const first = parsed.anyTerm ? 1 : firstMinimumMatch(retrieval.length);
-  for (let minimum = first; minimum >= 1; minimum -= 1) {
-    const rows = await runRound(manager, tenantId, query, atLeastQuery(retrieval, minimum), scoring, filters, limit);
-    merge(found, rows);
-    if (minimum === retrieval.length && rows.some((row) => row.matched)) precise = true;
-    if (matchedCount(found) >= limit) break;
-  }
+  /** Finds passages by the rarest of `terms`, scores them with all, and returns the terms it found by. */
+  const findBy = async (terms: readonly WeightedTerm[]): Promise<WeightedTerm[]> => {
+    const retrieval = parsed.anyTerm ? [...terms] : retrievalTerms(terms);
+    const first = parsed.anyTerm ? 1 : firstMinimumMatch(retrieval.length);
+    if (indexed) {
+      precise = await runRounds(manager, tenantId, query, retrieval, first, scoring, filters, limit, found);
+    } else {
+      const rows = await rankInOneScan(manager, tenantId, query, {
+        retrieval: termList(retrieval), scoring: termList(corpus.terms), first, averageLength: scoring.averageLength, maximum: scoring.maximum,
+      }, filters, limit);
+      merge(found, rows);
+      precise = rows.some((row) => row.complete);
+    }
+    return retrieval;
+  };
+  const rarest = new Set(await findBy(corpus.terms));
+  let left = corpus.terms.filter((term) => !rarest.has(term));
   if (matchedCount(found) === 0) {
     const corrected = await corrections(manager, tenantId, parsed);
     if (corrected) {
@@ -170,6 +197,14 @@ export async function passageLexical(manager: EntityManager, tenantId: string, q
       const extra = corrected.split(" | ").map((lexeme) => ({ lexeme, weight: 1 }));
       if (fixed.length > 0) return { hits: fixed, lexemes: [...lexemes, ...extra], precise: false };
     }
+  }
+  // A term the statistics do not know counts as rare, so the rarest terms of
+  // a query can be ones no passage holds: a Korean word with its particle, a
+  // Chinese character pair across two words. When they find nothing and no
+  // spelling correction does either, the next rarest terms are tried.
+  while (matchedCount(found) === 0 && left.length > 0) {
+    const tried = new Set(await findBy(left));
+    left = left.filter((term) => !tried.has(term));
   }
   const hits = [...found.values()].sort((left, right) => right.score - left.score || left.id.localeCompare(right.id)).slice(0, limit);
   return { hits, lexemes, precise };

@@ -23,17 +23,32 @@ download at runtime, in every language and script.
    add their small weight and the rounds merge into one ranking. A session
    ranks by its best passage, plus a small bonus for further matching
    passages and for a title that resembles the query.
+   Where Postgres can use the full-text index for the app role, the rounds
+   run one after another, each a quick index lookup. Under forced row-level
+   security that needs `ts_match_vq` marked leakproof, which only a superuser
+   can do (migration `FullTextUnderRls`). Without it every round read the
+   whole archive, so search counts each passage's retrieval terms in one
+   reading and applies the rounds' threshold to the counts, with the same
+   ranking. Check a database with
+   `SELECT proleakproof FROM pg_proc WHERE oid = 'ts_match_vq(tsvector, tsquery)'::regprocedure`.
 3. **Semantic leg.** The nearest passage vectors (pgvector HNSW), each session
    by its nearest passage, with a minimum cosine similarity of 0.3.
 4. **Fusion.** Reciprocal rank fusion (Cormack, Clarke and Büttcher 2009) of
-   both legs, with the top five lexical hits of a multi-word query kept ahead
-   and semantic-only hits at half weight.
+   both legs, with semantic-only hits at half weight. A session both legs
+   found ranks above one only a single leg found. Up to 0.7.0 the top five
+   lexical hits of a multi-word query were kept ahead of the fusion, which
+   cost ranking quality on keyword queries and questions alike (see below).
 5. **Reranking, optional.** With `MEMOAR_RERANKER=mmarco-minilm`, a
    multilingual cross encoder (mMARCO mMiniLMv2, Bonifacio et al. 2021, after
    Nogueira and Cho 2019) reads the query with each of the top 30 results'
    best passage. Its order is fused with the first-stage order by reciprocal
    rank. `MEMOAR_RERANK_BUDGET_MS` caps the call: it scores as many leading
-   results as the budget affords and leaves the rest in place. Off by default.
+   results as the budget affords and leaves the rest in place. Off by default,
+   and best left off on a small CPU: with a 300 ms budget on one core it
+   scored 6 of 30 candidates and lowered recall@5 (see below).
+   `memoar_search_rerank_total` counts calls by outcome (full, partial,
+   budget, busy, error) and `memoar_search_stage_duration_seconds` times each
+   stage.
 6. **Highlight.** The window of the best passage where the query's rarest
    terms stand closest together. `pack` quotes the turns of the same passage.
 
@@ -102,6 +117,52 @@ lexemes for 155,000 passages, whose table and indexes take 874 MB).
 The repository carries a synthetic multilingual question fixture
 (`server/test/fixtures/nl-questions.ts`) that the v0.6.0 ranking fails and
 this one passes, with and without a statistics snapshot.
+
+### After 0.7.0: a replica of the production archive
+
+Production search got worse after 0.7.0: MRR over the 47 production queries
+fell from 0.60 to 0.54 and server p50 rose from 1.7 s to 2.6 s. The local
+replica above did not show it, because it held only one laptop's coding
+sessions, none of the web chats most questions are about, and its database
+had the leakproof `@@` that production lacks.
+
+A second replica holds the production archive's 2,992 web chats and 109 of its
+116 coding sessions, read through the API, plus 1,390 sub-agent transcripts
+from the same laptop in place of the sub-agent sessions that `list_sessions`
+does not return: 4,491 sessions and 150,523 passages. The same 47 queries
+with their known sessions (25 keyword queries, 22 questions in 12 languages),
+Postgres on one CPU without the leakproof `@@`, the reranker on one thread.
+v0.6.0 on it gives keyword recall@5 0.88 as in production.
+
+| Version | All recall@5 / MRR / nDCG@10 | Keywords recall@5 / MRR | Questions recall@5 / MRR |
+| --- | --- | --- | --- |
+| v0.6.0 | 0.66 / 0.51 / 0.56 | 0.88 / 0.67 | 0.41 / 0.32 |
+| v0.7.0 | 0.72 / 0.51 / 0.58 | 0.92 / 0.64 | 0.50 / 0.36 |
+| v0.7.0, reranker 300 ms | 0.74 / 0.54 / 0.59 | 0.96 / 0.65 | 0.50 / 0.41 |
+| plain fusion, rounds in one reading | 0.74 / 0.59 / 0.63 | 0.96 / 0.71 | 0.50 / 0.45 |
+| the same, reranker 300 ms | 0.70 / 0.60 / 0.64 | 0.88 / 0.73 | 0.50 / 0.46 |
+
+Latency of hybrid search, the three versions run in turn on every query,
+three times, median per query, on a machine busy with other work: v0.6.0
+p50 1,129 ms, p95 13,413 ms, mean 4,115 ms. v0.7.0 p50 2,716 ms, p95
+5,486 ms, mean 2,865 ms. Plain fusion with the rounds in one reading p50
+1,386 ms, p95 2,108 ms, mean 1,382 ms. With the leakproof `@@` the same three
+take 78, 147 and 171 ms at p50. What each change did:
+
+- Holding the top five lexical hits ahead of the fusion cost the most: plain
+  fusion alone took 0.7.0 from MRR 0.51 to 0.59.
+- Without a leakproof `@@` every BM25 round read the whole archive, about a
+  second each. Counting the retrieval terms in one reading gives the same
+  ranking, p50 close to 0.6.0 and p95 down from 5.5 s to 2.1 s.
+- A Korean question found nothing lexically in 0.7.0: its rarest terms were
+  character pairs no passage holds, which the statistics count as rare.
+  When the rarest terms find nothing and no spelling correction does, the
+  next rarest are tried.
+- The reranker with a 300 ms budget scored 6 of 30 candidates on one core
+  and never all of them. It added 0.01 MRR, lost two keyword queries from
+  the top five and 70 to 250 ms. Scoring all 30 took 1.3 s for 0.03 MRR.
+- Fewer bonus points for sessions with many matching passages, or weaker
+  length normalization, did not help.
 
 ## References
 

@@ -111,6 +111,37 @@ export const jobDuration = new Histogram({
 });
 
 /**
+ * Time per search stage: the lexical and semantic legs, which run together,
+ * and the reranker after them. A slow search says which stage it spent in.
+ */
+export const searchStageDuration = new Histogram({
+  name: "memoar_search_stage_duration_seconds",
+  help: "How long each hybrid search stage takes, by stage.",
+  labelNames: ["stage"] as const,
+  buckets: [0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5],
+  registers: [registry],
+});
+
+/**
+ * What the reranker did per search: scored every candidate, some of them, or
+ * none, and why. A budget that is too small for the CPU shows as `partial` and
+ * `budget` here, not as a quiet loss in ranking quality.
+ */
+export const searchRerankOutcomes = new Counter({
+  name: "memoar_search_rerank_total",
+  help: "Rerank calls by outcome: full, partial, budget, busy or error.",
+  labelNames: ["outcome"] as const,
+  registers: [registry],
+});
+
+export const searchRerankScored = new Histogram({
+  name: "memoar_search_rerank_scored_pairs",
+  help: "Candidates the reranker scored per search.",
+  buckets: [0, 3, 6, 12, 18, 24, 30],
+  registers: [registry],
+});
+
+/**
  * How much work is waiting.
  *
  * A gauge rather than a counter, and read at scrape time rather than kept in
