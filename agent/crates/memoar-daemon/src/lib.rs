@@ -29,6 +29,7 @@ mod secret_url;
 mod secret_value;
 mod settle;
 mod source_bytes;
+mod source_key;
 mod space;
 mod sync;
 mod transport;

@@ -15,10 +15,11 @@ use std::path::Path;
 use std::time::SystemTime;
 
 use crate::artifact::redact_artifact;
-use crate::blobs::write_blob_once;
+use crate::blobs::{must_snapshot, write_blob_once};
 use crate::error::DaemonError;
 use crate::queue::{OfflineQueue, QueueStatus, QueuedArtifact};
 use crate::redaction::RedactionConfig;
+use crate::source_key::source_key;
 use crate::workspace::WorkspaceResolver;
 
 /// Only metadata is held between preparing a file and committing its row.
@@ -91,7 +92,7 @@ impl OfflineQueue {
         let transformed =
             redact_artifact(path, bundle.as_deref().unwrap_or(source_bytes), redaction)?;
         let sha256 = sha256_bytes(&transformed.bytes);
-        let source_path = path.to_string_lossy().into_owned();
+        let source_path = source_key(path);
         // The bytes can be identical even when the path on the wire changed.
         // Re-declare that metadata once. Delta negotiation skips the body.
         let key = redaction_key(redaction);
@@ -186,7 +187,7 @@ impl OfflineQueue {
              AND modified_at = ?3 AND source_size = ?4 AND status = 'synced'
              AND redaction_key IS NOT NULL ORDER BY queued_at DESC LIMIT 1",
                 params![
-                    path.to_string_lossy(),
+                    source_key(path),
                     source,
                     modified_at(&metadata),
                     metadata.len() as i64
@@ -224,7 +225,7 @@ impl OfflineQueue {
                    AND (redaction_key = ?4 OR (status = 'synced' AND redaction_key = ?5))
                  LIMIT 1",
                 params![
-                    path.to_string_lossy(),
+                    source_key(path),
                     modified_at(metadata),
                     metadata.len() as i64,
                     redaction_key(redaction),
@@ -278,21 +279,6 @@ pub(crate) fn redaction_key(redaction: RedactionConfig) -> String {
         u8::from(redaction.home_paths),
         if redaction.home_paths { "-path2" } else { "" }
     )
-}
-
-/// Stores the tools rewrite in place while they run: SQLite databases and
-/// their journals. Reading one back at upload would find different bytes
-/// almost every time, so the bytes hashed at capture are kept.
-pub(crate) fn must_snapshot(path: &Path) -> bool {
-    let name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().to_ascii_lowercase())
-        .unwrap_or_default();
-    [
-        ".db", ".sqlite", ".sqlite3", ".vscdb", "-wal", "-shm", "-journal",
-    ]
-    .iter()
-    .any(|suffix| name.ends_with(suffix))
 }
 
 #[must_use]

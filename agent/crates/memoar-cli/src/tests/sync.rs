@@ -51,8 +51,9 @@ fn check_delivery_order(source: &str) {
     let dir = paths.home.join(".claude/projects/-fixture");
     fs::create_dir_all(&dir).unwrap();
     fs::create_dir_all(&paths.data_dir).unwrap();
+    // Spelled unlike the scan's path, as a mixed-separator path is on Windows.
     let first = if source == "claude-code" {
-        dir.join("old.jsonl")
+        dir.join("./old.jsonl")
     } else {
         paths.data_dir.join("queued.json")
     };
