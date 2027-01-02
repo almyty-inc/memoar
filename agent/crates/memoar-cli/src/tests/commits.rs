@@ -163,6 +163,25 @@ fn commits_upload_sends_links_with_their_trace_record_to_a_machine_token() {
 }
 
 #[test]
+fn commits_upload_sends_nothing_while_desktop_is_paused() {
+    let temp = tempfile::tempdir().unwrap();
+    let (endpoint, requests, server) = spawn_mock_api(0, None);
+    server.join().unwrap();
+    let paths = configured_paths(&temp, &endpoint);
+    let repo = temp.path().join("repo");
+    session_and_repo(&paths.home, &repo);
+    let desktop = crate::desktop_lease(&paths).unwrap();
+    desktop.set_paused(&paths, true);
+    let mut sending = args("all");
+    sending.upload = true;
+
+    let error = commits(&sending, &paths).unwrap_err();
+
+    assert_eq!(error.code, "MEMOAR_PAUSED");
+    assert!(requests.lock().unwrap().is_empty());
+}
+
+#[test]
 fn wire_link_keeps_to_the_contract_limits_and_drops_a_record_for_another_commit() {
     use memoar_trace::{CommitLink, LinkOrigin, LinkedFile, LinkedRange};
     let sha = "0123456789abcdef0123456789abcdef01234567";

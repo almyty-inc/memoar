@@ -13,6 +13,7 @@ use crate::api::ApiClient;
 use crate::config::{RuntimePaths, authenticated_config};
 use crate::credential::Credential;
 use crate::error::AppError;
+use crate::hold::refuse_if_paused;
 use crate::machine::{issue_machine_token, machine_refusal};
 
 /// The most links one request carries, as `CommitLinkUpload` allows.
@@ -62,18 +63,26 @@ pub(crate) fn wire_link(link: &CommitLink) -> Value {
 }
 
 /// Sends `links` and reports what the archive did with them.
+///
+/// A pause in Memoar Desktop holds this upload like every other one: it is
+/// read before the machine token is minted and again before every batch, so
+/// a pause that comes in between sends nothing more. Links not sent go with
+/// the next upload.
 pub(crate) fn upload(paths: &RuntimePaths, links: &[&CommitLink]) -> Result<Value, AppError> {
+    refuse_if_paused(paths)?;
     let (config, token) = authenticated_config(paths)?;
     let api = ApiClient::new(&config.endpoint, Some(&token));
     if !accepts_commit_links(&api.get("/capabilities")?) {
         return Ok(json!({ "supported": false, "sent": 0, "accepted": 0, "unresolved": 0 }));
     }
+    refuse_if_paused(paths)?;
     let (machine_token, _) = issue_machine_token(&api, &config.machine_id)
         .map_err(|error| machine_refusal(&api, &config.machine_id, error))?;
     let machine_api = ApiClient::new(&config.endpoint, Some(&Credential::Bearer(machine_token)));
     let (mut accepted, mut unresolved) = (0_u64, 0_usize);
     for batch in links.chunks(BATCH) {
         let body = json!({ "links": batch.iter().map(|link| wire_link(link)).collect::<Vec<_>>() });
+        refuse_if_paused(paths)?;
         let answer = machine_api.post("/ingest/commit-links", &body)?;
         accepted += answer.get("accepted").and_then(Value::as_u64).unwrap_or(0);
         unresolved += answer
