@@ -171,18 +171,25 @@ export async function passageLexical(manager: EntityManager, tenantId: string, q
     maximum: maximumScore(corpus.terms),
   };
   const found = new Map<string, Row>();
-  const retrieval = parsed.anyTerm ? [...corpus.terms] : retrievalTerms(corpus.terms);
-  const first = parsed.anyTerm ? 1 : firstMinimumMatch(retrieval.length);
-  let precise: boolean;
-  if (await fullTextIndexUsable(manager)) {
-    precise = await runRounds(manager, tenantId, query, retrieval, first, scoring, filters, limit, found);
-  } else {
-    const rows = await rankInOneScan(manager, tenantId, query, {
-      retrieval: termList(retrieval), scoring: termList(corpus.terms), first, averageLength: scoring.averageLength, maximum: scoring.maximum,
-    }, filters, limit);
-    merge(found, rows);
-    precise = rows.some((row) => row.complete);
-  }
+  const indexed = await fullTextIndexUsable(manager);
+  let precise = false;
+  /** Finds passages by the rarest of `terms`, scores them with all, and returns the terms it found by. */
+  const findBy = async (terms: readonly WeightedTerm[]): Promise<WeightedTerm[]> => {
+    const retrieval = parsed.anyTerm ? [...terms] : retrievalTerms(terms);
+    const first = parsed.anyTerm ? 1 : firstMinimumMatch(retrieval.length);
+    if (indexed) {
+      precise = await runRounds(manager, tenantId, query, retrieval, first, scoring, filters, limit, found);
+    } else {
+      const rows = await rankInOneScan(manager, tenantId, query, {
+        retrieval: termList(retrieval), scoring: termList(corpus.terms), first, averageLength: scoring.averageLength, maximum: scoring.maximum,
+      }, filters, limit);
+      merge(found, rows);
+      precise = rows.some((row) => row.complete);
+    }
+    return retrieval;
+  };
+  const rarest = new Set(await findBy(corpus.terms));
+  let left = corpus.terms.filter((term) => !rarest.has(term));
   if (matchedCount(found) === 0) {
     const corrected = await corrections(manager, tenantId, parsed);
     if (corrected) {
@@ -190,6 +197,14 @@ export async function passageLexical(manager: EntityManager, tenantId: string, q
       const extra = corrected.split(" | ").map((lexeme) => ({ lexeme, weight: 1 }));
       if (fixed.length > 0) return { hits: fixed, lexemes: [...lexemes, ...extra], precise: false };
     }
+  }
+  // A term the statistics do not know counts as rare, so the rarest terms of
+  // a query can be ones no passage holds: a Korean word with its particle, a
+  // Chinese character pair across two words. When they find nothing and no
+  // spelling correction does either, the next rarest terms are tried.
+  while (matchedCount(found) === 0 && left.length > 0) {
+    const tried = new Set(await findBy(left));
+    left = left.filter((term) => !tried.has(term));
   }
   const hits = [...found.values()].sort((left, right) => right.score - left.score || left.id.localeCompare(right.id)).slice(0, limit);
   return { hits, lexemes, precise };
