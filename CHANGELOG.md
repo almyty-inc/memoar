@@ -5,6 +5,23 @@ the server and the web app. Every production rollout is a tagged version listed
 here. The contract has its own version in `contracts/VERSION`. See
 `docs/releasing.md` for the rules.
 
+## 0.7.1 (2027-01-02)
+
+### Search
+- Lexical and semantic hits are fused by rank without holding the lexical top five ahead, so the semantic side can lift the right session onto the first page.
+- When the rarest query terms match no passage, search tries the next rarest ones.
+- The reranker is gte-multilingual (Apache-2.0). It reorders the top ten, fused with the first stage by rank. Depth, threads, pair length and budget are configurable with `MEMOAR_RERANK_DEPTH`, `MEMOAR_RERANK_THREADS`, `MEMOAR_RERANK_MAX_TOKENS` and `MEMOAR_RERANK_BUDGET_MS`.
+- Prometheus metrics for each search stage and for how many pairs the reranker scored.
+
+### Browser extension
+- New extension for Chrome, Chromium browsers and Firefox that syncs ChatGPT and Claude web chats with the same Rust sync engine as Desktop, compiled to WebAssembly. Each service is off until switched on.
+- A pause or disconnect is checked again before every upload, also after a credential renewal.
+
+### Desktop and sync
+- A Desktop pause and a paused or disconnected chat account hold uploads at the HTTP boundary: before every request, every rate-limit retry, the full-text fallback after a refused append, and after a token renewal. Workspace and memory uploads are held too. A hold costs no retry attempt.
+- A disconnected chat account's unsent queue rows are discarded.
+- Queued files are keyed by one path spelling, so Windows no longer queues and uploads the same file twice.
+
 ## 0.7.0 (2027-01-01)
 
 ### Search
