@@ -11,6 +11,5 @@ mod policy;
 mod ratelimit;
 mod redaction;
 mod scale;
-mod secret_catalogue;
 mod sync;
 mod transport;

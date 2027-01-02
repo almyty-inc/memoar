@@ -12,7 +12,7 @@
 //! service sent it and queued under the service's source id ([`sink`]), and
 //! the next capture uploads it like any session file. The files its messages
 //! attach are fetched from what the conversations leave of the allowance and
-//! queued under `<source>-file` ([`file_pass`]).
+//! queued under `<source>-file` (`memoar_account_sync::file_pass`).
 //!
 //! A service is one file implementing [`service::Service`]. The pass, the
 //! state, the web view, the queue and the status line are shared. Adding one
@@ -28,11 +28,9 @@ pub(crate) mod control;
 pub mod copilot;
 pub mod deepseek;
 pub mod engine;
-pub mod file_pass;
 pub mod files;
 pub mod gemini;
 pub mod grok;
-mod inventory;
 pub mod kimi;
 pub mod lechat;
 pub mod m365copilot;
@@ -47,12 +45,10 @@ pub mod status;
 pub mod web;
 pub mod zai;
 
-use std::time::Duration;
-
 use service::Service;
 
 /// How often a connected service is read again.
-pub const PASS_INTERVAL: Duration = Duration::from_secs(30 * 60);
+pub use memoar_account_sync::PASS_INTERVAL;
 
 static SERVICES: [&dyn Service; 12] = [
     &chatgpt::Chatgpt,

@@ -12,10 +12,10 @@
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 
-use super::engine::Sink;
-use super::files::{Download, Fetch, FileEntry, FileStatus, MAX_FILE_BYTES};
+use super::files::{Fetch, FileEntry, FileStatus, MAX_FILE_BYTES};
+use super::machine::Io;
 use super::pacing::Budget;
-use super::service::{Account, Service, SyncError, Transport};
+use super::service::{Account, Service, SyncError};
 use super::state::SyncState;
 
 /// The media type to record: the one the download answered with, unless it
@@ -57,7 +57,7 @@ fn sniffed(bytes: &[u8]) -> Option<&'static str> {
 }
 
 /// Lists the attachments of one stored conversation into the state.
-pub(super) fn register(service: &dyn Service, state: &mut SyncState, id: &str, bytes: &[u8]) {
+pub(crate) fn register(service: &dyn Service, state: &mut SyncState, id: &str, bytes: &[u8]) {
     let Some(files) = service.files() else {
         return;
     };
@@ -100,13 +100,13 @@ const FILE_RULES: u32 = 1;
 
 /// Lists the attachments of conversations stored before files were, once per
 /// version of the attachment rules.
-fn index(service: &dyn Service, state: &mut SyncState, sink: &mut dyn Sink) {
+async fn index(service: &dyn Service, state: &mut SyncState, io: &Io) {
     if state.files_indexed && state.files_rules >= FILE_RULES {
         return;
     }
     let ids: Vec<String> = state.known.keys().cloned().collect();
     for id in ids {
-        if let Some(bytes) = sink.stored(&id) {
+        if let Some(bytes) = io.stored(&id).await {
             register(service, state, &id, &bytes);
         }
     }
@@ -116,7 +116,7 @@ fn index(service: &dyn Service, state: &mut SyncState, sink: &mut dyn Sink) {
 }
 
 /// What the file downloads may spend: the credits the conversations left.
-pub(super) struct Leftover {
+pub(crate) struct Leftover {
     pub account: Account,
     pub budget: Budget,
 }
@@ -126,18 +126,17 @@ pub(super) struct Leftover {
 /// # Errors
 /// What ends the pass: signed out, throttled, or a file that could not be
 /// written into the queue.
-pub(super) fn download(
+pub(crate) async fn download(
     service: &dyn Service,
-    transport: &mut dyn Transport,
+    io: &Io,
     state: &mut SyncState,
-    sink: &mut dyn Sink,
     left: Leftover,
     now: DateTime<Utc>,
 ) -> Result<u32, SyncError> {
     let Some(files) = service.files() else {
         return Ok(0);
     };
-    index(service, state, sink);
+    index(service, state, io).await;
     let Leftover {
         account,
         mut budget,
@@ -162,7 +161,7 @@ pub(super) fn download(
             continue;
         };
         if entry.file.size.is_some_and(|size| size > MAX_FILE_BYTES) {
-            set(state, sink, &id, too_large());
+            set(state, io, &id, too_large()).await;
             continue;
         }
         if budget.count < cost {
@@ -175,7 +174,10 @@ pub(super) fn download(
         }
         state.next_slot = Some(budget.slot);
         state.fetched_today += cost;
-        let status = match files.download(transport, &account, &entry.file) {
+        let status = match io
+            .call(|transport| files.download(transport, &account, &entry.file))
+            .await
+        {
             Ok(Fetch::Fetched {
                 bytes,
                 content_type,
@@ -188,12 +190,8 @@ pub(super) fn download(
                         entry.file.media_type.as_deref(),
                         &bytes,
                     );
-                    let download = Download {
-                        file: &entry.file,
-                        bytes: &bytes,
-                        content_type: content_type.as_deref(),
-                    };
-                    sink.store_file(service.info(), &download)
+                    io.store_file(&entry.file, &bytes, content_type.as_deref())
+                        .await
                         .map_err(SyncError::Store)?;
                     kept += 1;
                     FileStatus::Fetched
@@ -201,7 +199,7 @@ pub(super) fn download(
             }
             Ok(Fetch::NotFetched(reason)) => FileStatus::NotFetched { reason },
             Ok(Fetch::Retry { pause }) => {
-                set(state, sink, &id, entry.status.retried(now));
+                set(state, io, &id, entry.status.retried(now)).await;
                 if pause {
                     break;
                 }
@@ -209,11 +207,11 @@ pub(super) fn download(
             }
             Err(error) if error.skips_one() => entry.status.retried(now),
             Err(error) => {
-                sink.checkpoint(state);
+                io.checkpoint(state).await;
                 return Err(error);
             }
         };
-        set(state, sink, &id, status);
+        set(state, io, &id, status).await;
     }
     Ok(kept)
 }
@@ -224,11 +222,11 @@ fn too_large() -> FileStatus {
     }
 }
 
-fn set(state: &mut SyncState, sink: &mut dyn Sink, id: &str, status: FileStatus) {
+async fn set(state: &mut SyncState, io: &Io, id: &str, status: FileStatus) {
     if let Some(entry) = state.files.get_mut(id) {
         entry.status = status;
     }
-    sink.checkpoint(state);
+    io.checkpoint(state).await;
 }
 
 #[cfg(test)]

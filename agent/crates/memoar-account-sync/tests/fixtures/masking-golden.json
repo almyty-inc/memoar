@@ -1,0 +1,21 @@
+{
+  "description": "Email and home path masking that the capture agent (src/redaction.rs, tested in src/tests/redaction_golden.rs) and the browser extension (packages/extension/src/mask/redact.ts, tested in test/masking-golden.test.ts) must both produce. Credentials are held to server/test/fixtures/secret-scanner/corpus.json instead. Every address and name is made up. 'masks' lists the switches that are on. 'masked' is the exact expected text, and 'count' the replacements.",
+  "cases": [
+    { "name": "an address in prose", "masks": ["emailAddresses"], "text": "write to alice@example.test today", "masked": "write to [REDACTED_EMAIL] today", "count": 1 },
+    { "name": "an address after a JSON newline escape keeps the escape", "masks": ["emailAddresses"], "text": "{\"text\":\"line\\nbob@example.test\"}", "masked": "{\"text\":\"line\\n[REDACTED_EMAIL]\"}", "count": 1 },
+    { "name": "an address after a JSON unicode escape keeps the escape", "masks": ["emailAddresses"], "text": "{\"t\":\"\\u000aabc@example.test\"}", "masked": "{\"t\":\"\\u000a[REDACTED_EMAIL]\"}", "count": 1 },
+    { "name": "a top-level domain running into a letter is no address", "masks": ["emailAddresses"], "text": "abc@example.testé", "masked": "abc@example.testé", "count": 0 },
+    { "name": "a local part starting after a letter is no address", "masks": ["emailAddresses"], "text": "élève@example.test", "masked": "élève@example.test", "count": 0 },
+    { "name": "two addresses in one run", "masks": ["emailAddresses"], "text": "x@y.test\nsecond@work.example", "masked": "[REDACTED_EMAIL]\n[REDACTED_EMAIL]", "count": 2 },
+    { "name": "an address between CJK text", "masks": ["emailAddresses"], "text": "雪 name@example.test 雪", "masked": "雪 [REDACTED_EMAIL] 雪", "count": 1 },
+    { "name": "a home directory path", "masks": ["homePaths"], "text": "/Users/alice/project/file.txt", "masked": "/home/[REDACTED_USER]/project/file.txt", "count": 1 },
+    { "name": "a Linux home directory in JSON stops at the escaped quote", "masks": ["homePaths"], "text": "{\"cwd\":\"/home/bob\\\"\"}", "masked": "{\"cwd\":\"/home/[REDACTED_USER]\\\"\"}", "count": 1 },
+    { "name": "a non-ASCII account name", "masks": ["homePaths"], "text": "/Users/jürgen/x", "masked": "/home/[REDACTED_USER]/x", "count": 1 },
+    { "name": "a flattened project directory", "masks": ["homePaths"], "text": "-Users-alice-code-app/session.jsonl", "masked": "[REDACTED_PROJECT]/session.jsonl", "count": 1 },
+    { "name": "a flattened project with a non-ASCII name", "masks": ["homePaths"], "text": "-Users-jürgen-x/", "masked": "[REDACTED_PROJECT]/", "count": 1 },
+    { "name": "a percent-encoded home path in any case", "masks": ["homePaths"], "text": "%2fusers%2fAlice%2Fx", "masked": "%2Fhome%2F[REDACTED_USER]%2Fx", "count": 1 },
+    { "name": "a Windows profile path", "masks": ["homePaths"], "text": "C:\\Users\\alice\\doc", "masked": "C:\\Users\\[REDACTED_USER]\\doc", "count": 1 },
+    { "name": "every switch on", "masks": ["secrets", "emailAddresses", "homePaths"], "text": "{\"path\":\"/home/bob/x\",\"mail\":\"bob@example.test\"}", "masked": "{\"path\":\"/home/[REDACTED_USER]/x\",\"mail\":\"[REDACTED_EMAIL]\"}", "count": 2 },
+    { "name": "every switch off", "masks": [], "text": "/Users/alice carol@example.test", "masked": "/Users/alice carol@example.test", "count": 0 }
+  ]
+}

@@ -10,16 +10,17 @@
   "workspaces": [
     "server",
     "web",
-    "packages/npx"
+    "packages/npx",
+    "packages/extension"
   ],
   "scripts": {
     "contracts:generate": "node contracts/scripts/generate.mjs && node contracts/scripts/generate-fixtures.mjs",
     "contracts:check": "node contracts/scripts/check.mjs",
-    "build": "npm run contracts:check && npm run build --workspace @memoar/server && npm run build --workspace @memoar/web",
+    "build": "npm run contracts:check && npm run build --workspace @memoar/server && npm run build --workspace @memoar/web && npm run build --workspace @memoar/extension",
     "capture:check": "node scripts/check-capture-parser-agreement.mjs",
-    "typecheck": "npm run typecheck --workspace @memoar/server && npm run typecheck --workspace @memoar/web",
-    "test": "npm run contracts:check && npm run capture:check && npm run typecheck && npm test --workspace @memoar/server && npm test --workspace @memoar/web && npm run check --workspace memoar && npm test --workspace memoar",
-    "lint": "eslint server/src server/test server/libs web/src web/e2e packages/npx scripts --max-warnings=0",
+    "typecheck": "npm run typecheck --workspace @memoar/server && npm run typecheck --workspace @memoar/web && npm run typecheck --workspace @memoar/extension",
+    "test": "npm run contracts:check && npm run capture:check && npm run typecheck && npm test --workspace @memoar/server && npm test --workspace @memoar/web && npm test --workspace @memoar/extension && npm run check --workspace memoar && npm test --workspace memoar",
+    "lint": "eslint server/src server/test server/libs web/src web/e2e packages/npx packages/extension/src packages/extension/test packages/extension/scripts scripts --max-warnings=0",
     "dev": "npm run dev --workspace @memoar/server",
     "format:check": "npm run format:check --if-present --workspaces"
   },

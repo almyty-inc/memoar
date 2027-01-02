@@ -1,8 +1,9 @@
 //! Inventory a service once during backfill. Revalidate the head on every
 //! pass and invalidate the snapshot when an account or listing changes.
 use super::{
+    machine::Io,
     pacing::Limits,
-    service::{Account, Service, Summary, SyncError, Transport},
+    service::{Account, Service, Summary, SyncError},
     state::SyncState,
 };
 use serde::{Deserialize, Serialize};
@@ -14,9 +15,9 @@ pub struct Inventory {
     pub items: Vec<Summary>,
 }
 
-pub(super) fn changes(
+pub(crate) async fn changes(
     service: &dyn Service,
-    transport: &mut dyn Transport,
+    io: &Io,
     state: &mut SyncState,
     account: &Account,
     limits: Limits,
@@ -26,7 +27,9 @@ pub(super) fn changes(
     let mut cursor = None;
     let mut complete = false;
     for _ in 0..limits.page_cap {
-        let page = service.list(transport, account, cursor.as_deref())?;
+        let page = io
+            .call(|transport| service.list(transport, account, cursor.as_deref()))
+            .await?;
         if cursor.is_none()
             && let Some(cache) = &state.inventory
             && cache.scope == account.scope

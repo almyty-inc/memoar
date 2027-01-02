@@ -1,5 +1,7 @@
 [workspace]
 members = [
+  "crates/memoar-account-sync",
+  "crates/memoar-account-sync-wasm",
   "crates/memoar-canonical",
   "crates/memoar-connectors",
   "crates/memoar-daemon",

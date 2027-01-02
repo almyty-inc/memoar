@@ -11,8 +11,8 @@
 use serde_json::Value;
 
 use super::{BASE, request};
-use crate::account_sync::files::{self, Answer, Fetch, FileRef, Files};
-use crate::account_sync::service::{Account, Request, SyncError, Transport, encode};
+use crate::files::{self, Answer, Fetch, FileRef, Files};
+use crate::service::{Account, Request, SyncError, Transport, encode};
 
 const ORIGIN: &str = "https://chatgpt.com";
 

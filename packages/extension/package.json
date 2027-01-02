@@ -1,0 +1,23 @@
+{
+  "name": "@memoar/extension",
+  "version": "0.7.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "description": "Memoar browser extension: archives the signed-in person's own chat conversations",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:wasm": "node scripts/build-wasm.mjs",
+    "pretest": "node scripts/build-wasm.mjs",
+    "test": "vitest run --coverage",
+    "pretypecheck": "node scripts/build-wasm.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.3.10",
+    "@vitest/coverage-v8": "^5.1.1",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.1"
+  }
+}

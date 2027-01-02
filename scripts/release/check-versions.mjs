@@ -11,7 +11,7 @@
 // --npm       the launcher is being published. packages/npx/package.json must
 //             equal the version.
 // --all       every place that carries the product version must agree: Cargo,
-//             the desktop app, the launcher, the root, server and web packages.
+//             the desktop app, the launcher, the browser extension, the root, server and web packages.
 //             ci-local runs this on every push.
 //
 // With neither flag only the version format is checked. The resolved version is
@@ -90,6 +90,7 @@ if (flag('--all')) {
     'agent/crates/memoar-desktop/nsh.json': json('agent/crates/memoar-desktop/nsh.json'),
     'packages/npx/lib/platform.js AGENT_VERSION': agentVersion(read('packages/npx/lib/platform.js')),
     'packages/npx/package.json': json('packages/npx/package.json'),
+    'packages/extension/package.json': json('packages/extension/package.json'),
     'package.json': json('package.json'),
     'server/package.json': json('server/package.json'),
     'web/package.json': json('web/package.json'),

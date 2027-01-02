@@ -10,8 +10,8 @@
 
 use serde_json::Value;
 
-use crate::account_sync::files::{self, Answer, Fetch, FileRef, Files};
-use crate::account_sync::service::{Account, Request, SyncError, Transport};
+use crate::files::{self, Answer, Fetch, FileRef, Files};
+use crate::service::{Account, Request, SyncError, Transport};
 
 const ORIGIN: &str = "https://claude.ai";
 /// The assets that are the file itself, best first.

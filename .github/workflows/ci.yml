@@ -30,10 +30,17 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+          # The browser extension runs the shared account sync engine as WebAssembly.
+          targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: agent
+          # Keeps the installed wasm-bindgen CLI between runs.
+          cache-bin: true
       - run: npm ci
+      # Must equal the wasm-bindgen version agent/crates/memoar-account-sync-wasm pins.
+      - run: command -v wasm-bindgen >/dev/null && wasm-bindgen --version | grep -q " 0.2.132$" || cargo install wasm-bindgen-cli --version 0.2.132 --locked --quiet
+      - run: npm run build:wasm --workspace @memoar/extension
       - run: make contracts-check
       - run: node scripts/check-version-pins.mjs
       - run: bash scripts/release/macos-sign.test.sh
